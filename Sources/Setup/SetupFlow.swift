@@ -51,6 +51,7 @@ struct SetupFlow: View {
 
 	@State private var camera = CameraController()
 	@State private var model: EnrollmentModel?
+	@State private var captureCamera: SetupCameraChoice?
 	@State private var step: SetupStep = .welcome
 	@State private var tourRevision = 0
 	@State private var failure: String?
@@ -71,6 +72,7 @@ struct SetupFlow: View {
 	/// moment it succeeds — a live count would drop from four to three underneath the
 	/// progress row while someone was looking at it.
 	@State private var plan = SetupPlan(hasPassword: false, hasPermission: false)
+	@State private var passwordReady = false
 	/// Which way the last move went, so the screens slide with it.
 	@State private var isReturning = false
 
@@ -104,7 +106,12 @@ struct SetupFlow: View {
 					position: position(of: .capture),
 					camera: camera,
 					model: model,
-					onAuthorized: startCamera,
+					availableCameras: {
+						CameraDevice.candidates(allowExternal: true).map {
+							SetupCameraChoice(id: $0.uniqueID, name: $0.localizedName, isUSB: CameraDevice.isUSB($0))
+						}
+					},
+					onStart: startCamera,
 					onBack: purpose == .addFace ? nil : back,
 					// Always closable: a scan that isn't going well needs a way out.
 					onClose: onFinish,
@@ -114,7 +121,12 @@ struct SetupFlow: View {
 			case .password:
 				SetupPasswordStep(
 					position: position(of: .password),
-					onSaved: advance,
+					canCheckSavedPassword: PasswordVault.hasPassword && !PasswordVault.isStale,
+					onSaved: {
+						guard isPresented, step == .password else { return }
+						passwordReady = true
+						advance()
+					},
 					onSkip: advance,
 					onBack: backDestination(from: .password) != nil ? back : nil,
 					onClose: onFinish
@@ -197,19 +209,18 @@ struct SetupFlow: View {
 		// Driven by the frame counter rather than the pose: two identical
 		// consecutive poses are normal and must still advance the state machine.
 		.onChange(of: camera.frameID) { _, _ in
-			guard step == .capture else { return }
+			guard step == .capture, let capturedAt = camera.lastFrameCapturedAt else { return }
 			// A second face pauses capture without counting as no face: progress is
 			// held and the message names whose face to move.
 			let crowded = switch camera.absence {
 			case .multipleFaces: true
 			default: false
 			}
-			model?.consume(camera.faceMissing ? nil : camera.sample, multipleFaces: crowded)
+			model?.consume(camera.faceMissing ? nil : camera.sample, multipleFaces: crowded, capturedAt: capturedAt)
 		}
 		.onChange(of: model?.phase) { _, phase in
 			switch phase {
 			case .complete: save()
-			case .failed(let message): fail(message)
 			default: break
 			}
 		}
@@ -228,6 +239,7 @@ struct SetupFlow: View {
 		// A screen Settings asked for wins over the launch flag, which wins over the start.
 		let requested = SetupRequest.consumePendingStep() ?? Self.consumeLaunchStep()
 		purpose = SetupRequest.presentation.purpose
+		passwordReady = purpose == .onboarding && !AppServices.isUIReview && PasswordVault.isReady
 		plan = makePlan(including: requested)
 		isSinglePage = purpose == .onboarding && store.isEnrolled
 			&& (requested == .password || requested == .permission)
@@ -285,7 +297,7 @@ struct SetupFlow: View {
 	///   `nextStep` that skips straight past it the moment anything advances.
 	private func makePlan(including forced: SetupStep? = nil) -> SetupPlan {
 		if purpose == .addFace { return SetupPlan(hasPassword: false, hasPermission: false, purpose: .addFace) }
-		return SetupPlan(hasPassword: PasswordVault.hasPassword,
+		return SetupPlan(hasPassword: passwordReady,
 			hasPermission: SetupPermissionStatus.current.isReady, including: forced,
 			hasEnrollment: store.isEnrolled, usesWelcomeTour: true)
 	}
@@ -379,7 +391,7 @@ struct SetupFlow: View {
 	private var unfinished: SetupUnfinished {
 		guard purpose == .onboarding else { return SetupUnfinished() }
 		return SetupUnfinished(
-			needsPassword: !PasswordVault.hasPassword,
+			needsPassword: !passwordReady,
 			needsAccessibility: !SetupPermissionStatus.current.isReady
 		)
 	}
@@ -388,12 +400,17 @@ struct SetupFlow: View {
 	///
 	/// Starting the camera before permission exists is what puts the system's own
 	/// prompt on screen at a moment nobody asked for it.
-	private func startCamera() {
+	private func startCamera(_ choice: SetupCameraChoice) {
 		guard isPresented, step == .capture, model == nil else { return }
-		model = EnrollmentModel(embedder: store.embedder)
+		captureCamera = choice
+		let embedder = store.embedder
+		model = EnrollmentModel(embedder: embedder)
 		work.run { revision in
 			guard work.isCurrent(revision), isPresented, step == .capture, model != nil else { return }
-			await camera.start()
+			let warmUp = Task.detached(priority: .userInitiated) { embedder.warmUp() }
+			await warmUp.value
+			guard work.isCurrent(revision), isPresented, step == .capture, model != nil else { return }
+			await camera.startEnrollment(pinnedDeviceID: choice.id, allowUSB: choice.isUSB)
 		}
 	}
 
@@ -407,13 +424,14 @@ struct SetupFlow: View {
 		// Say so rather than returning quietly. Returning left the capture screen up
 		// with a full ring and nothing happening — the enrollment was finished and
 		/// the flow simply stopped, which looks like a hang and loses the work.
-		guard let cameraID = camera.boundDeviceID else {
-			fail("Lost the camera before your face could be saved. Try again.")
+		guard let choice = captureCamera, camera.boundDeviceID == choice.id else {
+			fail(String(localized: "Lost the camera before your face could be saved. Try again."))
 			return
 		}
 		do {
-			try await store.add(prints: model.prints, upperPrints: model.upperPrints, cameraID: cameraID)
+			try await store.add(prints: model.prints, upperPrints: model.upperPrints, cameraID: choice.id)
 			guard work.isCurrent(revision), isPresented, step == .capture else { return }
+			if choice.isUSB { Preferences.shared.allowExternalCamera = true }
 			camera.stop()
 			failure = nil
 			// On to the password rather than straight to the end: the face is saved, which
@@ -424,7 +442,7 @@ struct SetupFlow: View {
 			if next == .done { enableUnlockIfSetupComplete() }
 		} catch {
 			guard work.isCurrent(revision), isPresented, step == .capture else { return }
-			fail("Couldn't save your face: \(error.localizedDescription)")
+			fail(String(localized: "Couldn't save your face: \(error.localizedDescription)"))
 		}
 	}
 
@@ -444,13 +462,14 @@ struct SetupFlow: View {
 		cancelCaptureWork()
 		failure = nil
 		model = nil
+		captureSession += 1
 		isReturning = false
 		withAnimation(stepAnimation) { step = .capture }
-		startCamera()
 	}
 
 	private func cancelCaptureWork() {
 		work.cancel()
 		camera.stop()
+		captureCamera = nil
 	}
 }

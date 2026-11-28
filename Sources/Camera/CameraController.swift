@@ -126,6 +126,14 @@ final class CameraController {
 	// MARK: - Lifecycle
 
 	func start(pinnedDeviceID: String? = nil) async {
+		await start(pinnedDeviceID: pinnedDeviceID, allowExternal: Preferences.shared.allowExternalCamera)
+	}
+
+	func startEnrollment(pinnedDeviceID: String, allowUSB: Bool) async {
+		await start(pinnedDeviceID: pinnedDeviceID, allowExternal: allowUSB)
+	}
+
+	private func start(pinnedDeviceID: String?, allowExternal: Bool) async {
 		guard state != .running, !starting, !Task.isCancelled else { return }
 		let generation = lease.begin()
 		analyzedFrames = 0
@@ -139,7 +147,7 @@ final class CameraController {
 		}) else {
 			// The lease generation was already minted above; release it so nothing
 			// reads an open lease as an active capture.
-			lease.stop()
+			stop()
 			return
 		}
 
@@ -154,7 +162,7 @@ final class CameraController {
 
 		let device: AVCaptureDevice
 		do {
-			device = try CameraDevice.trusted(pinnedID: pinnedDeviceID, allowExternal: Preferences.shared.allowExternalCamera)
+			device = try CameraDevice.trusted(pinnedID: pinnedDeviceID, allowExternal: allowExternal)
 		} catch {
 			stop()
 			state = .failed(String(describing: error))
@@ -422,11 +430,11 @@ private final class SampleProxy: NSObject, AVCaptureVideoDataOutputSampleBufferD
 		// axes decide separately, and a missing landmark estimate lands as
 		// NaN/unavailable — never as a frontal zero the challenge could mistake for
 		// a held-still head.
-		let pose = FacePose.resolved(
-			visionYaw: face.yaw?.doubleValue,
-			visionPitch: face.pitch?.doubleValue,
-			visionRoll: face.roll?.doubleValue,
-			estimate: FacePose.estimate(from: landmarks))
+		let visionYaw = face.yaw?.doubleValue
+		let visionPitch = face.pitch?.doubleValue
+		let visionRoll = face.roll?.doubleValue
+		let pose = FacePose.resolved(visionYaw: visionYaw, visionPitch: visionPitch, visionRoll: visionRoll,
+			estimate: visionYaw == nil || visionPitch == nil || visionRoll == nil ? FacePose.estimate(from: landmarks) : .zero)
 		return FaceSample(landmarks: landmarks, boundingBox: face.boundingBox, pose: pose,
 			quality: quality ?? 0, hasQualityMeasurement: quality != nil, pixelBuffer: buffer)
 	}

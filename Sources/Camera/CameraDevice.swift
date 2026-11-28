@@ -24,6 +24,8 @@ enum CameraDevice {
 	/// FourCC reported by USB-attached cameras (`'usb '`).
 	private static let usbTransport: Int32 = 0x75736220
 
+	static func isUSB(_ device: AVCaptureDevice) -> Bool { device.transportType == usbTransport }
+
 	enum TrustFailure: Error, CustomStringConvertible {
 		case noBuiltInCamera
 		case notBuiltIn(name: String)
@@ -51,7 +53,7 @@ enum CameraDevice {
 			deviceTypes: [.builtInWideAngleCamera],
 			mediaType: .video,
 			position: .front
-		).devices.first { $0.transportType == builtInTransport }
+		).devices.first { $0.transportType == builtInTransport && $0.isConnected && !$0.isSuspended }
 	}
 
 	/// The trusted cameras in preference order: built-in first, then USB when allowed.
@@ -63,7 +65,7 @@ enum CameraDevice {
 			deviceTypes: [.external],
 			mediaType: .video,
 			position: .unspecified
-		).devices.filter { $0.transportType == usbTransport }
+		).devices.filter { isUSB($0) && $0.isConnected && !$0.isSuspended }
 		result.append(contentsOf: usb.filter { device in
 			!result.contains(where: { $0.uniqueID == device.uniqueID })
 		})

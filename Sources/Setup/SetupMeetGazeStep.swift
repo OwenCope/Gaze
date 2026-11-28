@@ -75,7 +75,7 @@ struct GazeExpressionGuide: View {
 	var body: some View {
 		VStack(spacing: compact ? 16 : 24) {
 			HStack(alignment: .center) {
-				Text(lesson.category)
+				Text(LocalizedStringKey(lesson.category))
 					.font(.system(size: 12, weight: .medium))
 					.foregroundStyle(.secondary)
 				Spacer()
@@ -86,10 +86,10 @@ struct GazeExpressionGuide: View {
 					material: colorScheme == .dark ? .ink : .charcoal)
 					.frame(width: compact ? 132 : 180, height: compact ? 132 : 180)
 				VStack(alignment: .leading, spacing: 10) {
-					Text(lesson.title)
+					Text(LocalizedStringKey(lesson.title))
 						.font(.system(size: compact ? 20 : 23, weight: .semibold))
 						.accessibilityAddTraits(.isHeader)
-					Text(lesson.explanation(movementCount: movementCount))
+					Text(LocalizedStringKey(lesson.explanation(movementCount: movementCount)))
 						.font(.system(size: compact ? 13 : 14))
 						.foregroundStyle(.secondary)
 						.lineSpacing(3)
@@ -159,8 +159,8 @@ struct GazeExpressionGuide: View {
 	@ViewBuilder private func choices(_ items: [GazeExpressionLesson]) -> some View {
 		ForEach(items) { item in
 			Button { select(item) } label: {
-				if item == lesson { Label(item.title, systemImage: "checkmark") }
-				else { Text(item.title) }
+				if item == lesson { Label(LocalizedStringKey(item.title), systemImage: "checkmark") }
+				else { Text(LocalizedStringKey(item.title)) }
 			}
 		}
 	}
@@ -183,7 +183,7 @@ struct SetupMeetGazeStep: View {
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
 			title: "Meet Gaze",
-			description: "\(message)"
+			description: LocalizedStringKey(message)
 		)
 	}
 

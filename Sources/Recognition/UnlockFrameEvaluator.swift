@@ -31,6 +31,8 @@ actor UnlockFrameEvaluator {
 	private let embedder: any FaceEmbedder
 	private let faces: [FaceEnrollment]
 	private let antiSpoof: AntiSpoofGate?
+	private let checksReplayBorder: Bool
+	private var replayBorder = ReplayBorderHold()
 	/// Whether the mask path may run at all. The caller only enables it alongside a
 	/// movement challenge, so an upper-face match is never the sole proof.
 	private let allowsMaskUnlock: Bool
@@ -52,10 +54,12 @@ actor UnlockFrameEvaluator {
 	static let classifierFireFrames = 3
 	private let matcher: FaceTemplateMatcher
 
-	init(embedder: any FaceEmbedder, faces: [FaceEnrollment], antiSpoof: AntiSpoofGate?, allowsMaskUnlock: Bool = false) {
+	init(embedder: any FaceEmbedder, faces: [FaceEnrollment], antiSpoof: AntiSpoofGate?, allowsMaskUnlock: Bool = false,
+		checksReplayBorder: Bool = false) {
 		self.embedder = embedder
 		self.faces = faces
 		self.antiSpoof = antiSpoof
+		self.checksReplayBorder = checksReplayBorder
 		self.allowsMaskUnlock = allowsMaskUnlock
 		// Learned prints match alongside the originals, so the face the Mac sees
 		// improves with use — but the originals alone anchor the drift guard.
@@ -71,12 +75,15 @@ actor UnlockFrameEvaluator {
 	/// Clears the deny cues' per-scan counts, so the next look after a spoof
 	/// rejection starts from a clean slate like every other per-try state.
 	func resetSpoofCues() {
+		replayBorder.reset()
 		bezelCue.reset()
 		glareCue.reset()
 		classifierSpoofFrames = 0
 	}
 
 	func evaluate(_ sample: FaceSample) -> Result {
+		var sameMatchingTrack = false
+		defer { if !sameMatchingTrack { replayBorder.reset() } }
 		guard !Task.isCancelled else { return .rejected(.cancelled) }
 		guard !faces.isEmpty else { return .rejected(.noEnrollment) }
 		guard FrameQuality.isUsable(sample) else { return .rejected(.unusableFrame) }
@@ -92,6 +99,7 @@ actor UnlockFrameEvaluator {
 		guard let best else { return .rejected(.noEnrollment) }
 		let matched = best.score >= embedder.matchThreshold
 		if matched {
+			sameMatchingTrack = true
 			let decision = denyChecked(sample)
 			guard !Task.isCancelled else { return .rejected(.cancelled) }
 			return Result(matched: true, score: best.score, face: faces[best.index],
@@ -118,6 +126,21 @@ actor UnlockFrameEvaluator {
 	/// the classifier already calls live, with anti-spoof always on, and can only turn
 	/// a live frame into a spoof rejection — never the reverse.
 	private func denyChecked(_ sample: FaceSample) -> AntiSpoofGate.Decision? {
+		if checksReplayBorder {
+			let coverage: Float?
+			if let crop = FaceAligner.contextCrop(sample, side: 224),
+				let face = FaceAligner.contextFaceRect(sample, side: 224) {
+				coverage = DeviceBezelGate.replayBorder(crop: crop, faceRect: face)
+			} else {
+				coverage = nil
+			}
+			switch replayBorder.consume(coverage) {
+			case .clear: return .live
+			case .suspect: return .suspect(score: coverage ?? 0)
+			case .blocked: return .spoof(reason: "device-bezel cue fired", score: coverage ?? 0)
+			case .unavailable: return .unavailable
+			}
+		}
 		guard let decision = antiSpoof?.evaluate(sample) else { return nil }
 		if case .spoof(_, let score) = decision {
 			classifierSpoofFrames += 1

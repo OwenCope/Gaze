@@ -1,19 +1,26 @@
-import Foundation
-import UserNotifications
+import AppKit
 
-/// Tells the user, once, that the saved password stopped working. Settings says the
-/// same, but nobody opens Settings to find out why the lock screen went quiet.
 enum StalePasswordNotice {
-	static func post() {
-		guard Bundle.main.bundleURL.pathExtension == "app" else { return }
-		let content = UNMutableNotificationContent()
-		content.title = "Your Mac password changed"
-		content.body = "Gaze can’t unlock until you save the new one. Open Gaze Settings, then choose Change next to Account password."
-		let request = UNNotificationRequest(identifier: "gaze-stale-password", content: content, trigger: nil)
-		let center = UNUserNotificationCenter.current()
-		center.requestAuthorization(options: [.alert]) { granted, _ in
-			guard granted else { return }
-			center.add(request)
+	case mismatch, checkRequired
+
+	@MainActor func present(on desktop: AutofillConsoleSession) -> Bool {
+		guard AutofillConsoleSession.current() == desktop else { return false }
+		guard PasswordVault.requiresUnlockCheck, PasswordReplaySafety.isEnabled,
+			Preferences.shared.unlockBackend == .keystroke else { return true }
+		let alert = NSAlert()
+		alert.messageText = String(localized: "Gaze automatic unlock is paused")
+		switch self {
+		case .mismatch:
+			alert.informativeText = String(localized: "The saved password no longer matches. Choose Change to enter your current Mac password.")
+		case .checkRequired:
+			alert.informativeText = String(localized: "macOS did not confirm the unlock, and Gaze could not check the saved password. Choose Check Unlock in Gaze Settings.")
 		}
+		alert.addButton(withTitle: String(localized: "Open Settings"))
+		alert.addButton(withTitle: String(localized: "Later"))
+		NSApp.activate()
+		if alert.runModal() == .alertFirstButtonReturn, AutofillConsoleSession.current() == desktop {
+			SettingsNavigator.shared.openUnlock()
+		}
+		return true
 	}
 }

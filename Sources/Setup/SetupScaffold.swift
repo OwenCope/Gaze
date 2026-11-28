@@ -21,12 +21,12 @@ struct SetupScaffold<Figure: View, Detail: View, Actions: View>: View {
 					.frame(height: figureHeight)
 					.padding(.bottom, figureHeight > 0 ? 20 : 0)
 				VStack(spacing: 10) {
-					Text(title)
+					Text(LocalizedStringKey(title))
 						.font(.largeTitle.weight(.semibold).scaled(by: isHero ? 38.0 / 26.0 : 30.0 / 26.0))
 						.tracking(-0.5)
 						.foregroundStyle(.primary)
 						.accessibilityAddTraits(.isHeader)
-					Text(message)
+					Text(LocalizedStringKey(message))
 						.font(Typography.setupBody)
 						.foregroundStyle(Theme.setupSecondary)
 						.lineSpacing(3)
@@ -81,7 +81,7 @@ struct SetupScaffold<Figure: View, Detail: View, Actions: View>: View {
 			}
 			.buttonStyle(.glass(.clear))
 			.buttonBorderShape(.circle)
-			.accessibilityLabel(label)
+			.accessibilityLabel(Text(LocalizedStringKey(label)))
 			.help(label)
 			.frame(width: 44)
 		} else {

@@ -54,24 +54,31 @@ struct DeviceBezelGate: Sendable {
 
 	/// Coverage fraction for one crop, without touching per-scan state.
 	static func measure(crop: CVPixelBuffer, faceRect: CGRect) -> Float {
+		coverage(crop: crop, faceRect: faceRect, strict: false) ?? 0
+	}
+
+	static func replayBorder(crop: CVPixelBuffer, faceRect: CGRect) -> Float? {
+		coverage(crop: crop, faceRect: faceRect, strict: true)
+	}
+
+	private static func coverage(crop: CVPixelBuffer, faceRect: CGRect, strict: Bool) -> Float? {
 		let request = VNDetectRectanglesRequest()
-		request.minimumConfidence = 0.6
+		request.minimumConfidence = strict ? 0.8 : 0.6
 		// Fraction of image area, not width/height.
 		request.minimumSize = 0.15
 		// Phone-in-portrait through near-square tablet crop.
 		request.minimumAspectRatio = 0.35
 		request.maximumAspectRatio = 1.0
 		// Generous so a phone held at a slight angle still registers.
-		request.quadratureTolerance = 30
+		request.quadratureTolerance = strict ? 20 : 30
 		request.maximumObservations = 4
 		let handler = VNImageRequestHandler(cvPixelBuffer: crop, options: [:])
-		guard (try? handler.perform([request])) != nil,
-			let observations = request.results, !observations.isEmpty
-		else { return 0 }
+		guard (try? handler.perform([request])) != nil else { return nil }
+		let observations = request.results ?? []
 		let width = CGFloat(CVPixelBufferGetWidth(crop))
 		let height = CGFloat(CVPixelBufferGetHeight(crop))
 		let faceArea = faceRect.width * faceRect.height
-		guard width > 0, height > 0, faceArea > 0 else { return 0 }
+		guard width > 0, height > 0, faceArea.isFinite, faceArea > 0 else { return nil }
 		// Only a rectangle around the face can be a screen showing it: it must contain
 		// the face's centre. Coverage is the intersection over the face box, so an
 		// enclosing bezel reads 1.
@@ -84,6 +91,12 @@ struct DeviceBezelGate: Sendable {
 				x: box.minX * width, y: box.minY * height,
 				width: box.width * width, height: box.height * height)
 			guard rect.contains(centre), Self.looksLikeDevice(rect, face: faceRect, crop: cropBounds) else { continue }
+			if strict {
+				let margin = faceRect.width * 0.16
+				guard rect.width * rect.height >= faceArea * 2.4,
+					rect.insetBy(dx: margin, dy: margin).contains(faceRect),
+					cropBounds.insetBy(dx: width * 0.04, dy: height * 0.04).contains(rect) else { continue }
+			}
 			let intersection = rect.intersection(faceRect)
 			guard !intersection.isNull, !intersection.isEmpty else { continue }
 			bestCoverage = max(bestCoverage, (intersection.width * intersection.height) / faceArea)
@@ -111,4 +124,24 @@ struct DeviceBezelGate: Sendable {
 	static let minimumFaceMargin: CGFloat = 0.08
 	/// Clear space between the rectangle and the edge of the crop, as a fraction of its side.
 	static let minimumCropMargin: CGFloat = 0.02
+}
+
+struct ReplayBorderHold: Sendable {
+	enum Decision: Equatable { case clear, suspect, blocked, unavailable }
+	private var consecutive = 0
+
+	mutating func consume(_ coverage: Float?) -> Decision {
+		guard let coverage, coverage.isFinite, (0...1).contains(coverage) else {
+			reset()
+			return .unavailable
+		}
+		guard coverage >= DeviceBezelGate.fireLevel else {
+			reset()
+			return .clear
+		}
+		consecutive = min(consecutive + 1, DeviceBezelGate.fireFrames)
+		return consecutive >= DeviceBezelGate.fireFrames ? .blocked : .suspect
+	}
+
+	mutating func reset() { consecutive = 0 }
 }

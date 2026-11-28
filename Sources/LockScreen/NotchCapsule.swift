@@ -130,8 +130,9 @@ final class NotchCapsuleModel {
 		/// reset can never leave a stale "2 of 2" behind — the next presentation is
 		/// recomputed from the cleared gate.
 		static func outwardPrompt(_ prompt: String, completedActions: Int, requiredActions: Int) -> String {
-			guard requiredActions == 2 else { return prompt }
-			return "\(prompt) · \(completedActions + 1) of \(requiredActions)"
+			let title = Bundle.main.localizedString(forKey: prompt, value: nil, table: nil)
+			guard requiredActions == 2 else { return title }
+			return String(localized: "\(title) · \(completedActions + 1) of \(requiredActions)")
 		}
 
 		/// How the mark should move to demonstrate the action, if it should.
@@ -620,7 +621,7 @@ struct NotchCapsule: View {
 				HStack(spacing: 6) {
 					earFace
 						.padding(.leading, (EarFlankMetrics.flank - EarFlankMetrics.faceSize) / 2)
-					Text(caption)
+					Text(LocalizedStringKey(caption))
 						.font(.system(size: 12, weight: .semibold))
 						.foregroundStyle(.white)
 						.lineLimit(1)
@@ -788,7 +789,7 @@ struct NotchCapsule: View {
 			dynamicGlyph
 			if (isDynamicExpanded || isDynamicSuccess), let title = dynamicTitle {
 				HStack(spacing: 6) {
-					Text(title)
+					Text(LocalizedStringKey(title))
 						.font(.system(size: 13, weight: .semibold))
 						.foregroundStyle(.white)
 					if let step = dynamicSubtitle {
@@ -999,7 +1000,7 @@ struct NotchCapsule: View {
 							.contentTransition(.symbolEffect(.replace.downUp))
 							.accessibilityHidden(true)
 					}
-					Text(prompt)
+					Text(LocalizedStringKey(prompt))
 						.font(.system(size: 11, weight: .medium))
 						.multilineTextAlignment(.center)
 						.lineLimit(2)

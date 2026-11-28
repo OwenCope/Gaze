@@ -92,8 +92,8 @@ struct SetupDoneStep: View {
 
 	private var message: String {
 		if let failure { return failure }
-		if isAddingFace { return "Your new face is saved.\nYour unlock settings haven’t changed." }
-		return unfinished.summary
+		if isAddingFace { return String(localized: "Your new face is saved.") }
+		return Bundle.main.localizedString(forKey: unfinished.summary, value: nil, table: nil)
 	}
 
 	/// The single TourKit page for this outcome, with the existing title and
@@ -104,14 +104,14 @@ struct SetupDoneStep: View {
 	private var page: TourPage {
 		let description: String
 		if showsRecognitionAction {
-			description = message + "\n\nTest Recognition uses the camera without locking or unlocking this Mac."
+			description = message + "\n\n" + String(localized: "Test Recognition uses the camera without locking or unlocking this Mac.")
 		} else {
 			description = message
 		}
 		return TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: "\(Self.title(failed: didFail, unfinished: unfinished, isAddingFace: isAddingFace))",
+			title: LocalizedStringKey(Self.title(failed: didFail, unfinished: unfinished, isAddingFace: isAddingFace)),
 			description: "\(description)"
 		)
 	}
@@ -143,8 +143,8 @@ struct SetupDoneStep: View {
 		TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "\(primaryTitle)",
-			finishButtonTitle: "\(primaryTitle)",
+			continueButtonTitle: LocalizedStringKey(primaryTitle),
+			finishButtonTitle: LocalizedStringKey(primaryTitle),
 			onFinish: primaryAction,
 			onClose: onDone,
 			pageMedia: { _ in AnyView(SetupDoneArt(failed: didFail)) },

@@ -120,6 +120,8 @@ struct SettingsView: View {
 	@State private var navigator = SettingsNavigator.shared
 	@State private var passwordEntry = ""
 	@State private var passwordError: String?
+	@State private var isCheckingPassword = false
+	@State private var passwordCheckPassed = false
 	/// Whether a password is stored, re-read whenever this window comes forward.
 	///
 	/// `@State` initialises once, and until "Change" existed that was harmless: the only
@@ -133,7 +135,8 @@ struct SettingsView: View {
 	@State private var lockoutError: String?
 	@State private var accessibilityGranted = SetupPermissionStatus.current.isReady
 	@State private var cameraGranted = Self.cameraAuthorized
-	@State private var inputMonitoringGranted = SpaceKeyMonitor.isAllowed
+	@State private var inputMonitoringGranted = ShiftKeyMonitor.isAllowed
+	@State private var confirmFaceMatchOnly = false
 	@State private var sudoInstalled = SudoApproval.isInstalled
 	@State private var sudoError: String?
 	@State private var loginItemEnabled = LoginItem.isEnabled
@@ -378,7 +381,7 @@ struct SettingsView: View {
 				// obviously a face. That left it carrying five groups while this pane carried
 				// three, and split one subject across two panes.
 				case .face:
-					if lockout.isLockedOut { lockoutSection }
+					if lockout.isLockedOut && !lockout.needsKeychainAccess { lockoutSection }
 					hero.id("hero").modifier(searchDestination("hero"))
 					if store.isEnrolled { manageSection }
 					unlockSection.id("unlockSection").modifier(searchDestination("unlockSection"))
@@ -579,10 +582,10 @@ struct SettingsView: View {
 					.accessibilityHidden(true)
 
 				VStack(alignment: .leading, spacing: 3) {
-					Text(heroTitle)
+					Text(LocalizedStringKey(heroTitle))
 						.font(Typography.heroTitle)
 						.foregroundStyle(Theme.label)
-					Text(heroDetail)
+					Text(LocalizedStringKey(heroDetail))
 						.font(Typography.detail)
 						.foregroundStyle(Theme.secondaryLabel)
 						.fixedSize(horizontal: false, vertical: true)
@@ -602,7 +605,11 @@ struct SettingsView: View {
 						}
 						.gazeButton(.primary, size: .large)
 					}
-					if store.isEnrolled, !cameraGranted {
+					if needsKeychainAccess {
+						Button("Restore Keychain Access") { checkUnlockPassword(restoreOnly: true) }
+							.gazeButton(.primary, size: .large)
+							.disabled(isCheckingPassword)
+					} else if store.isEnrolled, !cameraGranted {
 						Button { revealSettingsSection("permissionsSection") } label: {
 							Text("Review Permissions").frame(maxWidth: .infinity)
 						}
@@ -662,6 +669,7 @@ struct SettingsView: View {
 	}
 
 	private var heroTitle: String {
+		if needsKeychainAccess { return "Keychain access needed" }
 		if lockout.isLockedOut { return "Gaze is locked out" }
 		if !store.isEnrolled { return "Set up Gaze" }
 		if settings.isPaused { return "Gaze is paused" }
@@ -673,6 +681,7 @@ struct SettingsView: View {
 	}
 
 	private var heroDetail: String {
+		if needsKeychainAccess { return passwordError ?? "Restore access to keep your current face and unlock settings. Don’t enroll again." }
 		if lockout.isLockedOut { return "Enter your account password below to enable Gaze again." }
 		if store.isCorrupted { return "Your enrolled face couldn’t be read. Enroll it again." }
 		if !store.isEnrolled { return "Add your face to get started." }
@@ -685,6 +694,8 @@ struct SettingsView: View {
 		if let problem = readinessProblem { return problem.message }
 		return store.faces.count == 1 ? "Your face can unlock this Mac." : "Your enrolled faces can unlock this Mac."
 	}
+
+	private var needsKeychainAccess: Bool { store.needsKeychainAccess || lockout.needsKeychainAccess }
 
 	/// The enrolled faces, one row each.
 	///
@@ -700,7 +711,7 @@ struct SettingsView: View {
 				.foregroundStyle(Theme.secondaryLabel)
 				.padding(.horizontal, 4)
 			if !store.faces.isEmpty, !store.anyEnabled {
-				Text(FaceEnrollmentStore.allFacesOffMessage)
+				Text(LocalizedStringKey(FaceEnrollmentStore.allFacesOffMessage))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.fixedSize(horizontal: false, vertical: true)
@@ -841,7 +852,7 @@ struct SettingsView: View {
 		hasStoredPassword = PasswordVault.hasPassword
 		cameraGranted = Self.cameraAuthorized
 		accessibilityGranted = SetupPermissionStatus.current.isReady
-		inputMonitoringGranted = SpaceKeyMonitor.isAllowed
+		inputMonitoringGranted = ShiftKeyMonitor.isAllowed
 		appLockEnabled = appLock.isEnabled
 		lockedApps = appLock.lockedBundleIDs.sorted()
 		relockPolicy = appLock.relockPolicy
@@ -1337,6 +1348,9 @@ struct SettingsView: View {
 						Label("Stored", systemImage: "checkmark.circle.fill")
 							.font(.system(.callout, weight: .medium))
 							.foregroundStyle(Theme.faceID)
+						Button("Check Unlock") { checkUnlockPassword() }
+							.gazeButton()
+							.fixedSize()
 						// Change, not just Revoke.
 						//
 						// Revoke was the only way to a stored password, so changing one meant
@@ -1385,9 +1399,15 @@ struct SettingsView: View {
 						)
 					}
 				}
+				.disabled(isCheckingPassword)
 			}
-			if let passwordError {
+			if isCheckingPassword {
+				ProgressView("Checking…")
+					.controlSize(.small)
+			} else if let passwordError {
 				StatusLine(kind: .error, message: passwordError)
+			} else if passwordCheckPassed {
+				StatusLine(kind: .ok, message: "Saved password verified. No Keychain prompt is needed.")
 			}
 		}
 	}
@@ -1415,7 +1435,7 @@ struct SettingsView: View {
 	private var permissionsSection: some View {
 		SettingsSection(
 			title: "Permissions",
-			info: "Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional and only lets Space try again."
+			info: "Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional; mouse retries work without it."
 		) {
 			SettingRow(
 				title: "Camera",
@@ -1452,21 +1472,20 @@ struct SettingsView: View {
 			}
 
 			RowDivider(inset: 0)
-			// Optional: without it everything works except Space to try again.
 			SettingRow(
 				title: "Input Monitoring",
 				detail: inputMonitoringGranted
-					? "Allowed. Press Space on the lock screen to try again."
-					: "Optional. Lets you press Space on the lock screen to try again.",
+					? "Allowed. Move the mouse or press any key on the lock screen to try again."
+					: "Optional. Lets any key press or mouse activity retry a scan on the lock screen.",
 				symbol: "keyboard"
 			) {
 				Button(inputMonitoringGranted ? "Open Settings" : "Allow…") {
 					// The first ask shows macOS's own prompt; after that, only System
 					// Settings can change it.
-					if inputMonitoringGranted || !SpaceKeyMonitor.requestAccess() {
+					if inputMonitoringGranted || !ShiftKeyMonitor.requestAccess() {
 						openPrivacySettings("Privacy_ListenEvent")
 					}
-					inputMonitoringGranted = SpaceKeyMonitor.isAllowed
+					inputMonitoringGranted = ShiftKeyMonitor.isAllowed
 				}
 				.gazeButton()
 				.fixedSize()
@@ -1493,6 +1512,16 @@ struct SettingsView: View {
 		SettingsSection(title: "Movements",
 			info: "Movement verification asks for a random action each time. Password and Touch ID remain available on the lock screen.") {
 			VStack(spacing: 0) {
+				SettingToggle(title: "No movement with basic replay checks",
+					symbol: "person.crop.rectangle",
+					isOn: Binding(get: { settings.lockScreenFaceMatchOnly }, set: { enabled in
+						if enabled { confirmFaceMatchOnly = true }
+						else { settings.setLockScreenFaceMatchOnly(false) }
+					}))
+				if settings.lockScreenFaceMatchOnly {
+					StatusLine(kind: .warning, message: "Visible photo and screen borders may be blocked. A photo or video can still pass.")
+				}
+				RowDivider()
 				SettingRow(
 					title: "Movements to unlock this Mac",
 					detail: "Two is recommended. One is quicker.",
@@ -1517,22 +1546,24 @@ struct SettingsView: View {
 							.padding(.bottom, 14)
 					}
 				}
-				RowDivider()
-				SettingRow(title: "Unlock on first match",
-					detail: "Skip the short steady look. Choose for each movement setting.",
-					symbol: "bolt"
-				) {
-					InstantUnlockChoices(settings: settings)
-				}
-				let instant = { _ = settings.instantUnlockRevision; return settings.instantUnlock(for: settings.unlockMovementCount) }()
-				if settings.unlockMovementCount == .none {
-					StatusLine(kind: .warning,
-						message: instant
-							? "With no movement and Unlock on first match, a good photo or video of you could unlock this Mac. The photo and screen check still runs."
-							: "Without a movement, a good photo or video is more likely to get through. The photo and screen checks still run.")
-				} else if instant {
-					StatusLine(kind: .warning,
-						message: "Unlock on first match makes a good photo or video of you more likely to get through. The movement is still asked for.")
+				if !settings.lockScreenFaceMatchOnly {
+					RowDivider()
+					SettingRow(title: "Unlock on first match",
+						detail: "Skip the short steady look. Choose for each movement setting.",
+						symbol: "bolt"
+					) {
+						InstantUnlockChoices(settings: settings)
+					}
+					let instant = { _ = settings.instantUnlockRevision; return settings.instantUnlock(for: settings.unlockMovementCount) }()
+					if settings.unlockMovementCount == .none {
+						StatusLine(kind: .warning,
+							message: instant
+								? "With no movement and Unlock on first match, a good photo or video of you could unlock this Mac. The photo and screen check still runs."
+								: "Without a movement, a good photo or video is more likely to get through. The photo and screen checks still run.")
+					} else if instant {
+						StatusLine(kind: .warning,
+							message: "Unlock on first match makes a good photo or video of you more likely to get through. The movement is still asked for.")
+					}
 				}
 			}
 
@@ -1547,6 +1578,12 @@ struct SettingsView: View {
 					selection: $settings.recognitionSensitivity,
 					label: \.shortTitle)
 			}
+		}
+		.alert("Unlock Without a Movement?", isPresented: $confirmFaceMatchOnly) {
+			Button("Cancel", role: .cancel) {}
+			Button("Enable") { settings.setLockScreenFaceMatchOnly(true) }
+		} message: {
+			Text("Gaze checks for obvious photo and screen borders, but cannot reliably distinguish a live face from a photo or video. Only enable this on a Mac you physically control.")
 		}
 	}
 
@@ -2044,15 +2081,55 @@ struct SettingsView: View {
 	}
 
 	private func storePassword() {
+		guard !isCheckingPassword, !passwordEntry.isEmpty else { return }
+		let candidate = passwordEntry
+		passwordEntry = ""
+		isCheckingPassword = true
+		passwordCheckPassed = false
+		passwordError = nil
 		Task {
+			defer { isCheckingPassword = false }
 			guard await BiometricGate.authorize(.storePassword) else { return }
 			do {
-				if try PasswordVault.store(passwordEntry) {
-					passwordEntry = ""
-					passwordError = nil
-					hasStoredPassword = true
+				if try await Task.detached(priority: .userInitiated, operation: {
+					try PasswordVault.store(candidate)
+				}).value {
+					passwordCheckPassed = true
 				} else {
 					passwordError = "That password didn't match your account."
+				}
+			} catch {
+				passwordError = error.localizedDescription
+			}
+			hasStoredPassword = PasswordVault.hasPassword
+		}
+	}
+
+	private func checkUnlockPassword(restoreOnly: Bool = false) {
+		guard !isCheckingPassword, !AppServices.isUIReview else { return }
+		isCheckingPassword = true
+		passwordError = nil
+		passwordCheckPassed = false
+		Task {
+			defer { isCheckingPassword = false }
+			do {
+				let session = AutofillSessionLease()
+				guard session.isValid else { throw PasswordVault.AccessError.desktopRequired }
+				do {
+					try store.restoreKeychainAccess()
+					guard session.isValid else { throw PasswordVault.AccessError.desktopRequired }
+					try lockout.restoreKeychainAccess()
+				} catch {
+					passwordError = String(localized: "Gaze couldn’t restore Keychain access. If macOS asks again, choose Always Allow.")
+					return
+				}
+				guard session.isValid else { throw PasswordVault.AccessError.desktopRequired }
+				if restoreOnly && (!hasStoredPassword || settings.unlockBackend != .keystroke || !PasswordReplaySafety.isEnabled) { return }
+				passwordCheckPassed = try await Task.detached(priority: .userInitiated) {
+					try PasswordVault.checkUnlock()
+				}.value
+				if !passwordCheckPassed {
+					passwordError = "The saved password no longer matches. Choose Change to enter your current Mac password."
 				}
 			} catch {
 				passwordError = error.localizedDescription
@@ -2069,6 +2146,7 @@ struct SettingsView: View {
 				try PasswordVault.remove()
 				passwordEntry = ""
 				passwordError = nil
+				passwordCheckPassed = false
 				hasStoredPassword = false
 			} catch {
 				passwordError = error.localizedDescription

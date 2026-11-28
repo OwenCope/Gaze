@@ -40,7 +40,8 @@ struct RecognitionTestView: View {
 	/// This is the signal that catches the held-photo attack — it looks for the device, not
 	/// the face's texture.
 	@State private var spoofConf: Float?
-	private let spoof = SpoofDetector.shared
+	private var checksReplayBorder: Bool { Preferences.shared.lockScreenFaceMatchOnly }
+	private var spoof: SpoofDetector? { checksReplayBorder ? nil : SpoofDetector.shared }
 
 	/// Active challenge–response liveness: a randomly chosen action the user has to perform.
 	/// The one anti-spoof signal a webcam can do well — a photo can't turn its head or blink
@@ -112,16 +113,15 @@ struct RecognitionTestView: View {
 		.preferredColorScheme(.dark)
 		.task {
 			AppActivation.bringToFront()
-			IrisLocator.warmUp()
 			// No enrollment means no capture: opening this test must not prompt for
 			// camera access. The setup button owns the path forward instead.
 			guard store.isEnrolled else { return }
 			guard !ForegroundCameraClaim.shared.appLockIsScanning else { return }
-			await camera.start(pinnedDeviceID: store.pinnedCameraID)
-			await runRecognition()
+			await startTestRecognition()
 		}
 		.onDisappear {
 			camera.stop()
+			IrisLocator.forgetFrame()
 			AppActivation.returnToBackgroundIfIdle()
 		}
 		.onChange(of: camera.frameID) { _, _ in updateMeasurements() }
@@ -131,8 +131,7 @@ struct RecognitionTestView: View {
 			} else {
 				Task {
 					guard store.isEnrolled else { return }
-					await camera.start(pinnedDeviceID: store.pinnedCameraID)
-					await runRecognition()
+					await startTestRecognition()
 				}
 			}
 		}
@@ -155,7 +154,7 @@ struct RecognitionTestView: View {
 		}
 	}
 
-	private var canChallenge: Bool { store.isEnrolled && camera.state == .running && !camera.faceMissing }
+	private var canChallenge: Bool { !checksReplayBorder && store.isEnrolled && camera.state == .running && !camera.faceMissing }
 
 	private var currentYaw: Double? {
 		canChallenge && pose.yaw.isFinite && pose.yawSource != .unavailable ? pose.yaw : nil
@@ -201,7 +200,9 @@ struct RecognitionTestView: View {
 			rows.append(("Requested excursion", String(format: "%+.2f rad", movement.target)))
 			rows.append(("Return to start", String(format: "within ±%.2f rad", movement.returnTolerance)))
 		}
-		if spoof != nil {
+		if checksReplayBorder {
+			rows.append(("Photo / screen detector", String(localized: "Visible border check")))
+		} else if spoof != nil {
 			let threshold = AntiSpoofGate.defaultSpoofRejectThreshold
 			rows.append(("Photo / screen detector", spoofConf.map { $0 < threshold ? "Clear" : "Device seen" } ?? "Not evaluated"))
 			rows.append(("Detector score / threshold", spoofConf.map { String(format: "%.3f / %.2f", $0, threshold) } ?? "—"))
@@ -256,7 +257,7 @@ struct RecognitionTestView: View {
 						Text("Starting camera…")
 					} else {
 						Image(systemName: "video.slash").font(.title2)
-						Text(statusText).multilineTextAlignment(.center)
+						Text(LocalizedStringKey(statusText)).multilineTextAlignment(.center)
 						if camera.state == .denied {
 							Text("Allow camera access in System Settings → Privacy & Security → Camera, then reopen this test.")
 								.font(.caption).multilineTextAlignment(.center)
@@ -296,7 +297,7 @@ struct RecognitionTestView: View {
 		guard matched else { return ("Not recognised", false) }
 		switch decision {
 		case .live:
-			return ("Would unlock", true)
+			return ("Face and replay frame passed", true)
 		case .spoof(let reason, _):
 			let text = reason.lowercased()
 			if text.contains("device-bezel") { return ("Blocked: a rectangle around your face", false) }
@@ -337,7 +338,7 @@ struct RecognitionTestView: View {
 	private var statusText: String {
 		if case .failed(let reason) = camera.state { return reason }
 		if camera.state == .denied { return "Camera access is off" }
-		if camera.state == .idle { return store.isEnrolled ? "Starting camera…" : "Not enrolled" }
+		if camera.state == .idle { return lastProblem ?? (store.isEnrolled ? "Starting camera…" : "Not enrolled") }
 		if camera.lastFrameCapturedAt == nil { return "Getting ready…" }
 		if !store.isEnrolled { return "Not enrolled" }
 		// The reason, not just the fact. This window exists to explain why recognition is or
@@ -470,14 +471,32 @@ struct RecognitionTestView: View {
 		-min(max(value / 0.25, -1), 1) * 56
 	}
 
+	private func startTestRecognition() async {
+		let allowUSB = Preferences.shared.allowExternalCamera
+		let available = CameraDevice.candidates(allowExternal: allowUSB).map(\.uniqueID)
+		guard let selection = store.unlockCamera(allowExternal: allowUSB, available: available),
+			available.contains(selection.cameraID) else {
+			lastProblem = String(localized: "The enrolled camera is unavailable.")
+			return
+		}
+		lastProblem = nil
+		if !checksReplayBorder { IrisLocator.warmUp() }
+		await camera.start(pinnedDeviceID: selection.cameraID)
+		await runRecognition(faceIDs: selection.faceIDs)
+	}
+
 	/// One inference at a time, at most 10Hz. The actor keeps both neural passes off
 	/// the UI thread, and the loop reads the latest frame instead of queueing old ones.
-	private func runRecognition() async {
+	private func runRecognition(faceIDs: [UUID]) async {
 		let enrolledIDs = store.faces.map(\.id)
 		// Faces switched off in Settings are left out, as on the lock screen.
-		let testWorker = RecognitionTestWorker(embedder: store.embedder, faces: store.faces.filter(\.isEnabled), spoof: spoof)
+		let checksReplayBorder = self.checksReplayBorder
+		let enrolledFaces = store.faces.filter { $0.isEnabled && faceIDs.contains($0.id) }
+		let testWorker = RecognitionTestWorker(embedder: store.embedder, faces: enrolledFaces,
+			spoof: spoof, checksReplayBorder: checksReplayBorder)
 		worker = testWorker
 		var frames = RecognitionFrameGate()
+		var previousContinuity: UInt64?
 		while !Task.isCancelled, camera.state == .running, store.faces.map(\.id) == enrolledIDs {
 			let start = ContinuousClock.now
 			let observation = frames.observe(id: camera.frameID, capturedAt: camera.lastFrameCapturedAt, now: start)
@@ -486,6 +505,8 @@ struct RecognitionTestView: View {
 				let capturedAt = camera.lastFrameCapturedAt, FrameQuality.isUsable(sample) {
 				let continuity = camera.evidenceContinuity.revision
 				let revision = testRevision
+				if continuity != previousContinuity { await testWorker.reset() }
+				previousContinuity = continuity
 				// Same rule as the lock screen: with several faces in view, the one that matches.
 				let faces = [sample] + sample.bystanders.filter(FrameQuality.isUsable)
 				let (results, chosen, confidence) = await testWorker.evaluate(faces)
@@ -500,6 +521,10 @@ struct RecognitionTestView: View {
 					pending.matched = result.matched
 					pending.score = result.score
 					(pending.lockVerdict, pending.lockWillUnlock) = Self.lockScreenVerdict(matched: result.matched, decision: result.spoofDecision)
+					if checksReplayBorder, faces.count > 1 {
+						pending.lockVerdict = "Blocked: more than one face"
+						pending.lockWillUnlock = false
+					}
 					spoofConf = confidence
 					faceLabels = zip(faces, results).map { face, verdict in
 						FaceLabel(box: face.boundingBox,
@@ -552,7 +577,7 @@ struct RecognitionTestView: View {
 						.strokeBorder(label.matched ? Theme.faceID : Color.white.opacity(0.7), lineWidth: 2)
 						.frame(width: rect.width, height: rect.height)
 						.position(x: rect.midX, y: rect.midY)
-					Text(label.text)
+					Text(LocalizedStringKey(label.text))
 						.font(.caption.weight(.semibold))
 						.foregroundStyle(.white)
 						.padding(.horizontal, 8).padding(.vertical, 4)
@@ -608,8 +633,9 @@ private actor RecognitionTestWorker {
 	private let evaluator: UnlockFrameEvaluator
 	private let spoof: SpoofDetector?
 
-	init(embedder: any FaceEmbedder, faces: [FaceEnrollment], spoof: SpoofDetector?) {
-		evaluator = UnlockFrameEvaluator(embedder: embedder, faces: faces, antiSpoof: AntiSpoofGate(spoof: spoof))
+	init(embedder: any FaceEmbedder, faces: [FaceEnrollment], spoof: SpoofDetector?, checksReplayBorder: Bool) {
+		evaluator = UnlockFrameEvaluator(embedder: embedder, faces: faces,
+			antiSpoof: checksReplayBorder ? nil : AntiSpoofGate(spoof: spoof), checksReplayBorder: checksReplayBorder)
 		self.spoof = spoof
 	}
 
@@ -621,7 +647,9 @@ private actor RecognitionTestWorker {
 	/// verdict is read from the chosen face; the deny cues count every evaluated frame.
 	func evaluate(_ samples: [FaceSample]) async -> ([UnlockFrameEvaluator.Result], Int, Float?) {
 		var results: [UnlockFrameEvaluator.Result] = []
+		if samples.count > 1 { await reset() }
 		for sample in samples { results.append(await evaluator.evaluate(sample)) }
+		if samples.count > 1 { await reset() }
 		let chosen = results.firstIndex { $0.matched && $0.failure == nil } ?? 0
 		guard !Task.isCancelled, results[chosen].failure == nil else { return (results, chosen, nil) }
 		return (results, chosen, spoof?.spoofConfidence(samples[chosen]))

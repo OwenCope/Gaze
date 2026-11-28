@@ -10,12 +10,18 @@ struct SpoofDetector {
 private enum TestError: Error { case injected, failed(String) }
 
 enum SecureVault {
-	static func load<Value: Decodable>(_ type: Value.Type, from account: String) throws -> Value? {
+	enum Access { case setup, noninteractive }
+
+	static func load<Value: Decodable>(_ type: Value.Type, from account: String, access: Access) throws -> Value? {
 		throw TestError.injected
 	}
 	static func store<Value: Encodable>(_ value: Value, as account: String) throws {
 		throw TestError.injected
 	}
+}
+
+enum Keychain {
+	struct ReadError: Error { let needsAuthorization: Bool }
 }
 
 @main
@@ -239,6 +245,21 @@ enum HardeningTests {
 		}
 		let unreadable = LockoutManager(load: { throw TestError.injected }, save: { _ in })
 		try expect(unreadable.isLockedOut, "unreadable lockout denies recognition")
+		var authorized = false
+		var writes = 0
+		let denied = LockoutManager(load: {
+			guard authorized else { throw Keychain.ReadError(needsAuthorization: true) }
+			return .init(consecutiveFailures: 4)
+		}, save: { _ in writes += 1 })
+		try expect(denied.isLockedOut && denied.needsKeychainAccess, "denied startup read fails closed pending authorization")
+		denied.clearAfterPasswordAuth()
+		try expect(writes == 0 && denied.isLockedOut, "manual unlock cannot overwrite an unread lockout")
+		try? denied.restoreKeychainAccess()
+		try expect(denied.needsKeychainAccess && denied.isLockedOut, "declining authorization leaves the lockout in place")
+		authorized = true
+		try denied.restoreKeychainAccess()
+		try expect(!denied.needsKeychainAccess && denied.attemptsRemaining == 2 && writes == 0,
+			"Keychain recovery restores the saved failure count without resetting it")
 		let writeFailure = LockoutManager(load: { nil }, save: { _ in throw TestError.injected })
 		writeFailure.recordFailure()
 		try expect(writeFailure.isLockedOut, "lockout write failure denies more attempts")

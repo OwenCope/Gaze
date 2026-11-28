@@ -7,7 +7,7 @@ final class LockScanDiagnostics {
 	static let shared = LockScanDiagnostics()
 
 	enum Outcome: CaseIterable {
-		case starting, scanning, movement, manualInput, cameraUnavailable, firstFrameTimeout, cameraStalled
+		case starting, scanning, movement, cameraUnavailable, firstFrameTimeout, cameraStalled
 		case verificationUnavailable, notRecognized, challengeExpired, spoofRejected, ended, scanOnlyPassed
 		case submissionStopped, submissionPending, submissionUnconfirmed, unlocked, cancelled
 
@@ -18,7 +18,6 @@ final class LockScanDiagnostics {
 			case .starting: "Waiting for the camera's first fresh frame."
 			case .scanning: "Looking for your enrolled face."
 			case .movement: "Follow the blob, then return to your starting position."
-			case .manualInput: "Gaze stopped when keyboard or mouse input was detected. Use your password or Touch ID for this lock."
 			case .cameraUnavailable: "The enrolled camera could not start. Unlock manually, then check Test Recognition."
 			case .firstFrameTimeout: "The camera did not deliver a fresh frame in time. No password was sent. Unlock manually, then check Test Recognition."
 			case .cameraStalled: "The camera stopped delivering fresh frames. No password was sent. Use your password or Touch ID."

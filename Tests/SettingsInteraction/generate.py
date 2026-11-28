@@ -77,8 +77,8 @@ destination.with_suffix(".json").write_text(json.dumps({
 }, indent=2) + "\n")
 
 capture = (root / "Sources/Setup/SetupCaptureStep.swift").read_text()
-assert capture.count("AVCaptureDevice.") == 4
-destination.with_name("CaptureFixture.swift").write_text(capture.replace("AVCaptureDevice.", "FixtureCameraAuthorization."))
+assert capture.count("AVCaptureDevice.authorizationStatus") == 3
+destination.with_name("CaptureFixture.swift").write_text(capture.replace("AVCaptureDevice.authorizationStatus", "FixtureCameraAuthorization.authorizationStatus").replace("AVCaptureDevice.requestAccess", "FixtureCameraAuthorization.requestAccess"))
 destination.with_name("CaptureFixture.json").write_text(json.dumps({
     "source": "Sources/Setup/SetupCaptureStep.swift",
     "sha256": hashlib.sha256(capture.encode()).hexdigest(),

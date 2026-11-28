@@ -168,6 +168,7 @@ final class FaceEnrollmentStore {
 	/// Set when a record exists but will not decrypt — enrolment is unusable and the UI
 	/// should say so rather than silently offering to enrol again.
 	private(set) var isCorrupted = false
+	private(set) var needsKeychainAccess = false
 	private var isAddingFace = false
 
 	private let baseEmbedder: any FaceEmbedder = Embedders.best()
@@ -187,7 +188,7 @@ final class FaceEnrollmentStore {
 	}
 
 	var isEnrolled: Bool { !faces.isEmpty }
-	var canAddFace: Bool { faces.count < Self.maximumFaces }
+	var canAddFace: Bool { !needsKeychainAccess && faces.count < Self.maximumFaces }
 
 	/// Whether any face is currently allowed to unlock.
 	///
@@ -237,23 +238,31 @@ final class FaceEnrollmentStore {
 		load()
 	}
 
+	func restoreKeychainAccess() throws {
+		guard needsKeychainAccess else { return }
+		try loadRecords(access: .setup)
+	}
+
 	private func load() {
 		do {
-			// One vault read. `StoredFaceEnrollments` accepts both the list shape
-			// and the legacy single record, so a second read is never needed to
-			// tell an upgrade apart from damage.
-			guard let stored = try SecureVault.load(StoredFaceEnrollments.self, from: Self.account) else {
-				faces = []
-				return
-			}
-			faces = usable(stored.records)
-			if stored.wasSingleRecord, !faces.isEmpty {
-				Self.logger.notice("Migrated a single enrolment into the face list.")
-				try? persist()
-			}
+			try loadRecords(access: .noninteractive)
+		} catch let error as Keychain.ReadError where error.needsAuthorization {
+			needsKeychainAccess = true
+			Self.logger.notice("Enrolment needs Keychain authorization from Settings.")
 		} catch {
 			Self.logger.error("Enrolment failed to open: \(error)")
 			isCorrupted = true
+		}
+	}
+
+	private func loadRecords(access: SecureVault.Access) throws {
+		let stored = try SecureVault.load(StoredFaceEnrollments.self, from: Self.account, access: access)
+		faces = usable(stored?.records ?? [])
+		needsKeychainAccess = false
+		isCorrupted = false
+		if stored?.wasSingleRecord == true, !faces.isEmpty {
+			Self.logger.notice("Migrated a single enrolment into the face list.")
+			try? persist()
 		}
 	}
 
@@ -410,6 +419,7 @@ final class FaceEnrollmentStore {
 		portraitCache.removeAll()
 		faces = []
 		isCorrupted = false
+		needsKeychainAccess = false
 	}
 
 	/// Whether a live sample matches any enrolled face.

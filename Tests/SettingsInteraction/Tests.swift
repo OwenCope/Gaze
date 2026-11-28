@@ -136,6 +136,11 @@ struct SettingsInteractionTests {
         NSApplication.shared.finishLaunching()
         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        if CommandLine.arguments.contains("--localized-capture") {
+            try checkCameraSelection(output: output, inChinese: true)
+            print("PASS: \(checks) Chinese camera setup checks; camera simulated")
+            return
+        }
         try withPanel(.behaviour) { host, driver in
             require(LoginItem.requests.isEmpty, "Opening Settings must never register Gaze")
             require(find("Open Login Items", in: host) == nil, "No approval button before a failure or pending state")
@@ -240,6 +245,7 @@ struct SettingsInteractionTests {
             }
         }
         try checkCapture(output: output)
+        try checkCameraSelection(output: output, inChinese: false)
         let results: [String: Any] = ["checks": checks, "passed": true,
             "releaseDisclosureDriven": CommandLine.arguments.contains("--inspect-notes"),
             "captureRetryDriven": CommandLine.arguments.contains("--inspect-capture"),

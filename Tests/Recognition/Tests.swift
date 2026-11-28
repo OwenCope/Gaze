@@ -1,3 +1,4 @@
+import CoreImage
 import CoreVideo
 import Foundation
 import Vision
@@ -11,7 +12,8 @@ struct FaceSample: @unchecked Sendable {
 	var hasQualityMeasurement = true
 	let pixelBuffer: CVPixelBuffer
 	var candidate: Faceprint?
-	var landmarks: VNFaceLandmarks2D { fatalError("Synthetic tests do not fabricate Vision landmarks") }
+	var fixtureLandmarks: VNFaceLandmarks2D?
+	var landmarks: VNFaceLandmarks2D { fixtureLandmarks! }
 }
 
 struct FaceEnrollment: Sendable {
@@ -48,8 +50,51 @@ enum RecognitionTests {
 		return result!
 	}
 
+	private final class ResidentFixture {
+		let release: DispatchSemaphore
+		init(release: DispatchSemaphore) { self.release = release }
+		deinit { release.signal() }
+	}
+
+	static func checkResidency() {
+		let released = DispatchSemaphore(value: 0)
+		let slot = ModelSlot(load: { ResidentFixture(release: released) }, idleLimit: 0.05, leeway: .milliseconds(1))
+		check(slot.ifLoaded { _ in true } == nil, "Checking a cold slot does not load a model")
+		check(slot.withModel { _ in true } == true, "Demand loads a cold slot")
+		check(released.wait(timeout: .now() + 3) == .success, "An idle model is released without a polling sweep")
+		check(slot.ifLoaded { _ in true } == nil, "Expired slot is cold again")
+		check(slot.withModel { _ in true } == true, "The same slot reloads on demand")
+		check(released.wait(timeout: .now() + 3) == .success, "The reloaded model also expires")
+	}
+
+	static func checkBundledModel(at model: URL, photo: URL) throws {
+		guard let embedder = CoreMLEmbedder(modelURL: model), let image = CIImage(contentsOf: photo) else {
+			preconditionFailure("Expected a compiled model and a public face photo")
+		}
+		let imageBuffer = buffer(width: Int(image.extent.width), height: Int(image.extent.height))
+		CIContext().render(image, to: imageBuffer)
+		let request = VNDetectFaceLandmarksRequest()
+		try VNImageRequestHandler(cvPixelBuffer: imageBuffer, options: [:]).perform([request])
+		guard let observation = request.results?.max(by: { $0.boundingBox.height < $1.boundingBox.height }),
+			let landmarks = observation.landmarks else { preconditionFailure("Expected landmarks in the public photo") }
+		let sample = FaceSample(boundingBox: observation.boundingBox, pixelBuffer: imageBuffer, fixtureLandmarks: landmarks)
+		let started = ContinuousClock.now
+		guard let initial = embedder.embed(sample), let warm = embedder.embed(sample) else {
+			preconditionFailure("The compiled model must make valid embeddings")
+		}
+		check(initial.source == "coreml:112x112:arcface-2.73" && initial.values.count == 512,
+			"Original enrollment identifier and dimension survive lazy loading")
+		check(initial.similarity(to: warm) > 0.999, "Warm prediction agrees with cold prediction")
+		print("Bundled R50 cold load and two predictions: \(started.duration(to: .now))")
+	}
+
 	@MainActor
 	static func main() async throws {
+		checkResidency()
+		if CommandLine.arguments.count == 3 {
+			try checkBundledModel(at: URL(fileURLWithPath: CommandLine.arguments[1]),
+				photo: URL(fileURLWithPath: CommandLine.arguments[2]))
+		}
 		let embedder = FixtureEmbedder()
 		let candidate = printAt(1)
 		func index(_ prints: [[Faceprint]]) -> FaceTemplateMatcher {
@@ -111,26 +156,60 @@ enum RecognitionTests {
 		let good = await evaluator.evaluate(sample)
 		check(good.matched && good.permitsMatchHold(requiresAntiSpoof: false), "Evaluator uses prepared agreement")
 		check(!good.permitsMatchHold(requiresAntiSpoof: true), "Identity cannot bypass required anti-spoof")
+		check(good.spoofDecision == nil && !good.viaUpperFace, "Stationary full-face match does not depend on the photo model")
+		sample.candidate = printAt(0)
+		let stranger = await evaluator.evaluate(sample)
+		check(stranger.comparedIdentity && !stranger.matched && !stranger.permitsMatchHold(requiresAntiSpoof: false),
+			"Face match only still rejects an unknown face")
+		sample.candidate = candidate
 		sample.quality = 0
 		let bad = await evaluator.evaluate(sample)
 		check(bad.failure == .unusableFrame && !bad.comparedIdentity, "Quality rejects before inference")
+		check(!bad.permitsMatchHold(requiresAntiSpoof: false), "Face match only still rejects an unusable frame")
 		sample.quality = 0.8
+		let passiveEvaluator = UnlockFrameEvaluator(embedder: embedder,
+			faces: [FaceEnrollment(prints: [candidate, printAt(0.8)])], antiSpoof: nil, checksReplayBorder: true)
+		let context = CIContext()
+		let bounds = CGRect(x: 0, y: 0, width: 480, height: 480)
+		let background = CIImage(color: CIColor(red: 0.3, green: 0.3, blue: 0.3)).cropped(to: bounds)
+		let paper = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: bounds.insetBy(dx: 100, dy: 100))
+		let faceRect = CGRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)
+		let plain = buffer(width: 480, height: 480)
+		let bordered = buffer(width: 480, height: 480)
+		context.render(background, to: plain)
+		context.render(paper.composited(over: background), to: bordered)
+		let clean = FaceSample(boundingBox: faceRect, pixelBuffer: plain, candidate: candidate)
+		let replay = FaceSample(boundingBox: faceRect, pixelBuffer: bordered, candidate: candidate)
+		let cleanResult = await passiveEvaluator.evaluate(clean)
+		check(cleanResult.permitsMatchHold(requiresAntiSpoof: true), "A matching frame without a visible border can count toward the hold")
+		for expected in [AntiSpoofGate.Decision.suspect(score: 1), .suspect(score: 1), .spoof(reason: "device-bezel cue fired", score: 1)] {
+			let result = await passiveEvaluator.evaluate(replay)
+			check(result.matched && result.spoofDecision == expected && !result.permitsMatchHold(requiresAntiSpoof: true),
+				"A visible enclosing border prevents a matched replay frame from counting toward unlock")
+		}
 
 		let enrollment = EnrollmentModel(embedder: embedder)
+		var capturedAt = ContinuousClock.now
+		func enroll(_ sample: FaceSample, frames: Int) {
+			for _ in 0..<frames {
+				capturedAt = capturedAt.advanced(by: .milliseconds(50))
+				enrollment.consume(sample, capturedAt: capturedAt)
+			}
+		}
 		sample.pose = FacePose(yaw: .nan, pitch: 0, roll: 0)
-		enrollment.consume(sample)
+		enroll(sample, frames: 1)
 		check(enrollment.captureStatus == .invalidMeasurements, "Invalid pose cannot reach ring indexing")
 		sample.pose = .zero
-		for _ in 0..<9 { enrollment.consume(sample) }
-		check(enrollment.prints.count == 1, "Frontal anchor captured")
+		enroll(sample, frames: 6)
+		check(enrollment.prints.count == 2, "Frontal samples captured")
 		sample.pose = FacePose(yaw: 0.2, pitch: 0, roll: 0)
 		sample.candidate = printAt(0.1)
-		enrollment.consume(sample)
-		check(enrollment.prints.count == 1 && enrollment.progress == 0, "Identity switch saves no print or coverage")
+		enroll(sample, frames: 3)
+		check(enrollment.prints.count == 2 && enrollment.progress == 0.25, "Identity switch saves no print or coverage")
 		check(enrollment.captureStatus == .inconsistentFace, "Identity mismatch reported")
 		sample.candidate = printAt(0.8)
-		enrollment.consume(sample)
-		check(enrollment.prints.count == 2 && enrollment.progress > 0, "Consistent turned face accepted")
+		enroll(sample, frames: 3)
+		check(enrollment.prints.count == 3 && enrollment.progress > 0.25, "Consistent turned face accepted")
 
 		// A crop larger than the source's short side must still fill every output row.
 		let source = sample.pixelBuffer

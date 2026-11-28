@@ -2,7 +2,13 @@ import SwiftUI
 import AVFoundation
 import AppKit
 
-/// One screen for the whole capture: permission, framing, and the two passes.
+struct SetupCameraChoice: Equatable, Identifiable {
+	let id: String
+	let name: String
+	let isUSB: Bool
+}
+
+/// One screen for camera permission and the guided face capture.
 ///
 /// Split into a "position your face" screen and a "scanning" screen, this needed
 /// a Continue button between them — which is a button asking the user to confirm
@@ -20,13 +26,16 @@ struct SetupCaptureStep: View {
 	let camera: CameraController
 	/// Nil until permission is granted — there is nothing to enroll into yet.
 	let model: EnrollmentModel?
-	var onAuthorized: () -> Void
+	var availableCameras: () -> [SetupCameraChoice] = { [] }
+	var onStart: (SetupCameraChoice) -> Void
 	var onBack: (() -> Void)?
 	var onClose: (() -> Void)? = nil
 	var onRetry: (() -> Void)? = nil
 
 	@State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
 	@State private var isRequesting = false
+	@State private var devices: [SetupCameraChoice] = []
+	@State private var selectedID: String?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	private var isAuthorized: Bool { authorization == .authorized }
 
@@ -36,7 +45,7 @@ struct SetupCaptureStep: View {
 	var body: some View {
 		Group {
 			if isAuthorized {
-				capture
+				if model == nil { selection } else { capture }
 			} else {
 				SetupCameraAccessContent(position: position, authorization: authorization,
 					isRequesting: isRequesting, onRequest: requestAccess, onBack: onBack, onClose: onClose)
@@ -45,7 +54,45 @@ struct SetupCaptureStep: View {
 		.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
 			refresh()
 		}
+		.onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
+		.onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
 		.onAppear { refresh() }
+	}
+
+	private var selected: SetupCameraChoice? { devices.first { $0.id == selectedID } }
+
+	private var selection: some View {
+		let description: LocalizedStringKey = devices.isEmpty
+			? "No supported camera found. Connect a USB webcam or open your Mac’s lid."
+			: selected?.isUSB == true
+				? "Choose a USB webcam you trust. A USB device can imitate a camera; this face will be tied to the selected webcam."
+				: "Choose the camera to use for face recognition."
+		return TourSlideshowView(
+			pages: [TourPage(imageName: "Art/tour-backdrop.png", imageBundle: .main,
+				title: "Choose a camera", description: description)],
+			width: GazeTourSizing.panelWidth,
+			finishButtonTitle: "Start Enrollment",
+			onFinish: { if let selected { onStart(selected) } },
+			onClose: onClose,
+			pageMedia: { _ in AnyView(VStack(spacing: 20) {
+				Image(systemName: devices.isEmpty ? "video.slash" : "video")
+					.font(.system(size: 44)).foregroundStyle(Theme.setupTertiary)
+				if !devices.isEmpty {
+					Picker("Camera", selection: $selectedID) {
+						ForEach(devices) { device in
+							let label: LocalizedStringKey = device.isUSB ? "USB: \(device.name)" : "Built-in: \(device.name)"
+							Text(label).tag(Optional(device.id))
+						}
+					}
+					.pickerStyle(.menu)
+					.frame(maxWidth: 400)
+				}
+			}) },
+			primaryEnabled: selected != nil,
+			footer: position.map { AnyView(SetupProgress(position: $0)) },
+			onBack: onBack
+		)
+		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
 	private var capture: some View {
@@ -56,8 +103,8 @@ struct SetupCaptureStep: View {
 		let page = TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: "\(title)",
-			description: "\(caption)"
+			title: LocalizedStringKey(title),
+			description: LocalizedStringKey(caption)
 		)
 		return TourSlideshowView(
 			pages: [page],
@@ -71,7 +118,7 @@ struct SetupCaptureStep: View {
 			pageAccessory: { _ in
 				guard !isFailedRetry else { return nil }
 				return AnyView(
-					Text(model.map { "\(Int($0.overallProgress * 100))%" } ?? "")
+					Text(model.map { "\(Int($0.progress * 100))%" } ?? "")
 						.font(Typography.setupBody.weight(.semibold).monospacedDigit())
 						.foregroundStyle(Theme.setupTertiary)
 						.opacity(showsPercentage ? 1 : 0)
@@ -80,6 +127,8 @@ struct SetupCaptureStep: View {
 				)
 			},
 			showsPrimaryButton: isFailedRetry,
+			secondaryButtonTitle: !isFailedRetry && model?.phase != .complete && onRetry != nil ? "Change Camera" : nil,
+			onSecondary: onRetry,
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
@@ -92,8 +141,7 @@ struct SetupCaptureStep: View {
 					EnrollmentRing(
 						covered: model.covered,
 						currentAngle: model.currentAngle,
-						isEngaged: model.isEngaged,
-						targetSegment: model.targetSegment
+						isEngaged: model.isEngaged
 					)
 					.frame(width: ringSide, height: ringSide)
 				} else {
@@ -131,6 +179,7 @@ struct SetupCaptureStep: View {
 
 	private var title: String {
 		if case .failed = camera.state { return "The camera couldn’t start" }
+		if camera.state == .idle { return "Starting the camera…" }
 		guard isAuthorized else { return "Gaze needs the camera" }
 		if camera.faceMissing {
 			switch camera.absence {
@@ -144,14 +193,15 @@ struct SetupCaptureStep: View {
 	}
 
 	private var caption: String {
+		if camera.state == .idle { return "" }
 		if case .failed = camera.state {
 			if onRetry != nil, model?.phase != .complete {
-				return "Make sure the built-in camera is available, then choose Try Again. Your face hasn’t been saved."
+				return "Check that your camera is available, then choose Try Again. Your face hasn’t been saved."
 			}
 			if onBack != nil {
-				return "Make sure the built-in camera is available. Go back and try again. Your face hasn’t been saved."
+				return "Check that your camera is available. Go back and try again. Your face hasn’t been saved."
 			}
-			return "Make sure the built-in camera is available and the lens is unobstructed. Your face hasn’t been saved."
+			return "Check that your camera is available and the lens is unobstructed. Your face hasn’t been saved."
 		}
 		guard isAuthorized else {
 			return "Nothing is recorded until you enrol, and no images ever leave this Mac."
@@ -164,7 +214,7 @@ struct SetupCaptureStep: View {
 			case .detectionFailed:
 				if onBack != nil { return "Face analysis is unavailable for this frame. If it persists, go back and reopen capture." }
 				return "Face analysis is unavailable for this frame. Check the camera and lighting, then continue."
-			default: return "Look at the camera and fill the circle."
+			default: return "Look straight at the camera."
 			}
 		}
 		return model.instruction
@@ -180,7 +230,9 @@ struct SetupCaptureStep: View {
 
 	private func refresh() {
 		authorization = AVCaptureDevice.authorizationStatus(for: .video)
-		if isAuthorized { onAuthorized() }
+		guard isAuthorized, model == nil else { return }
+		devices = availableCameras()
+		if selected == nil { selectedID = devices.first?.id }
 	}
 
 	private func requestAccess() {
@@ -243,7 +295,7 @@ struct SetupCameraAccessContent: View {
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
 			title: authorization == .restricted ? "Camera access is restricted" : "Let Gaze see you",
-			description: "\(message)"
+			description: LocalizedStringKey(message)
 		)
 	}
 
@@ -253,8 +305,8 @@ struct SetupCameraAccessContent: View {
 		return TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "\(primaryTitle)",
-			finishButtonTitle: "\(primaryTitle)",
+			continueButtonTitle: LocalizedStringKey(primaryTitle),
+			finishButtonTitle: LocalizedStringKey(primaryTitle),
 			onFinish: actionTitle != nil ? onRequest : onClose,
 			onClose: onClose,
 			pageMedia: { _ in AnyView(SetupShot(source: .image("setup-camera-prompt"), aspectRatio: 516.0 / 562.0, cornerRadius: 26)) },

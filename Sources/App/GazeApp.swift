@@ -67,7 +67,8 @@ struct GazeApp: App {
 		let enrolled = StartupTiming.measure(label: "services") { AppServices.shared.store.isEnrolled }
 		if enrolled { OnboardingHistory.markPresented() }
 		presentsSettingsAtLaunch = !AppActivation.isBackgroundLaunch
-			&& !OnboardingHistory.presentsSetup(isEnrolled: enrolled, arguments: CommandLine.arguments)
+			&& !OnboardingHistory.presentsSetup(isEnrolled: enrolled || AppServices.shared.store.needsKeychainAccess,
+				arguments: CommandLine.arguments)
 		StartupTiming.finish(label: "gazeapp-init-total", start: totalStart)
 	}
 
@@ -572,14 +573,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			// Created now rather than at the first dark scan, so a brightness boost left
 			// behind by a quit mid-scan is put back as soon as Gaze opens again.
 			_ = LockScreenLight.shared
-			// Load the face and anti-spoof models once, in the background, so the first
-			// scan after launch (lock screen or App Lock) doesn't stop to load them.
-			let embedder = AppServices.shared.store.embedder
-			Task.detached(priority: .utility) {
-				embedder.warmUp()
-				SpoofDetector.shared?.warmUp()
-				IrisLocator.warmUp()
-			}
 			StartupTiming.measure(label: "tamper-guard") { TamperGuard.shared.start() }
 			StartupTiming.measure(label: "unlock-triggers") { AppServices.shared.startUnlockTrigger() }
 			StartupTiming.measure(label: "app-lock") { AppServices.shared.syncAppLock() }
@@ -652,6 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		}
 		// Common modes, or it stops firing while a menu is open — which is exactly when the
 		// window in question appears.
+		timer.tolerance = interval * 0.2
 		RunLoop.main.add(timer, forMode: .common)
 		invisibleWindowSweep = timer
 	}
@@ -824,6 +818,7 @@ struct MenuBarContent: View {
 		case .browserOnly: return "Browser approvals only"
 		case .normal: break
 		}
+		if store.needsKeychainAccess || lockout.needsKeychainAccess { return "Keychain access needed — open Settings" }
 		if lockout.isLockedOut { return "Locked out — password required" }
 		if !store.isEnrolled { return "No face enrolled" }
 		if preferences.isPaused {
@@ -852,7 +847,7 @@ struct MenuBarContent: View {
 		case .uiReview, .scanOnly, .browserOnly: return false
 		case .normal: break
 		}
-		if lockout.isLockedOut { return true }
+		if store.needsKeychainAccess || lockout.isLockedOut { return true }
 		if !store.isEnrolled { return true }
 		if preferences.isPaused { return false }
 		if AVCaptureDevice.authorizationStatus(for: .video) != .authorized { return true }
@@ -877,10 +872,10 @@ struct MenuBarContent: View {
 				AppActivation.bringToFront(userInitiated: true)
 				openWindow(id: "settings")
 			} label: {
-				Text(menuStatus)
+				Text(LocalizedStringKey(menuStatus))
 			}
 		} else {
-			Text(menuStatus)
+			Text(LocalizedStringKey(menuStatus))
 		}
 
 		Divider()

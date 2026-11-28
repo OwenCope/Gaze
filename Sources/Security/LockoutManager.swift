@@ -28,7 +28,8 @@ final class LockoutManager {
 	}
 
 	private var state = State()
-	private let loadState: () throws -> State?
+	private(set) var needsKeychainAccess = false
+	private let loadState: (SecureVault.Access) throws -> State?
 	private let saveState: (State) throws -> Void
 
 	/// True when face unlock is refused until the user types their password.
@@ -44,18 +45,21 @@ final class LockoutManager {
 	var consecutiveFailures: Int { state.consecutiveFailures }
 
 	init(load: (() throws -> State?)? = nil, save: ((State) throws -> Void)? = nil) {
-		loadState = load ?? { try SecureVault.load(State.self, from: Self.account) }
+		loadState = { access in
+			if let load { return try load() }
+			return try SecureVault.load(State.self, from: Self.account, access: access)
+		}
 		saveState = save ?? { try SecureVault.store($0, as: Self.account) }
 		self.load()
 	}
 
 	private func load() {
 		do {
-			state = try loadState() ?? State()
-			guard (0...Self.maxAttempts).contains(state.consecutiveFailures) else {
-				state = State(consecutiveFailures: Self.maxAttempts, forcedLockout: true)
-				return
-			}
+			try loadRecord(access: .noninteractive)
+		} catch let error as Keychain.ReadError where error.needsAuthorization {
+			needsKeychainAccess = true
+			state = State(consecutiveFailures: Self.maxAttempts, forcedLockout: true)
+			Self.logger.notice("Lockout state needs Keychain authorization from Settings.")
 		} catch {
 			// A record exists but will not authenticate. Something edited it, so assume
 			// the worst and require a password.
@@ -64,10 +68,22 @@ final class LockoutManager {
 		}
 	}
 
+	func restoreKeychainAccess() throws {
+		guard needsKeychainAccess else { return }
+		try loadRecord(access: .setup)
+	}
+
+	private func loadRecord(access: SecureVault.Access) throws {
+		let stored = try loadState(access) ?? State()
+		state = (0...Self.maxAttempts).contains(stored.consecutiveFailures)
+			? stored : State(consecutiveFailures: Self.maxAttempts, forcedLockout: true)
+		needsKeychainAccess = false
+	}
+
 	private func persist() {
 		do {
 			try saveState(state)
-			guard try loadState() == state else {
+			guard try loadState(.noninteractive) == state else {
 				state.forcedLockout = true
 				return
 			}
@@ -100,6 +116,7 @@ final class LockoutManager {
 	/// Clears the lockout. The caller must have verified the account password first —
 	/// this is the only path out, and it is what makes the cap meaningful.
 	func clearAfterPasswordAuth() {
+		guard !needsKeychainAccess else { return }
 		state = State()
 		persist()
 		Self.logger.notice("Lockout cleared after password authentication.")

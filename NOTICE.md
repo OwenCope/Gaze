@@ -28,12 +28,12 @@ same conclusion about the only route macOS leaves open: there is no API that let
 third-party app authorise a login, so the password is typed. Worth reading if you
 are here for how any of this works.
 
-### Glance — press Space to try again
+### Glance — keyboard-triggered retry
 
-`Sources/Security/SpaceKeyMonitor.swift`
+`Sources/Security/ShiftKeyMonitor.swift`
 
-Watching the Space key on the lock screen through IOKit HID, so a missed unlock can be
-retried without touching the password field, is adapted from **Glance** by Jonathan Zhou:
+The IOKit HID mechanism for a keyboard-triggered lock-screen retry is adapted from
+**Glance** by Jonathan Zhou. Gaze uses Shift for this retry:
 
 <https://github.com/jonnyoo/glance> — MIT licence, © 2026 Jonathan Zhou
 

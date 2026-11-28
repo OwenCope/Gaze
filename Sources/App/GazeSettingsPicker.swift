@@ -38,13 +38,14 @@ struct GazeSettingsPicker: NSViewRepresentable {
 		control.segmentCount = SettingsPane.toolbarPanes.count
 		control.trackingMode = .selectOne
 		control.segmentStyle = .automatic
-		control.setAccessibilityLabel("Settings")
+		control.setAccessibilityLabel(String(localized: "Settings"))
 		for (index, pane) in SettingsPane.toolbarPanes.enumerated() {
+			let title = Bundle.main.localizedString(forKey: pane.title, value: nil, table: nil)
 			control.setLabel("", forSegment: index)
-			control.setToolTip(pane.title, forSegment: index)
+			control.setToolTip(title, forSegment: index)
 			control.setImageScaling(.scaleProportionallyDown, forSegment: index)
 			if index != 0 {
-				let image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: pane.title)?
+				let image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: title)?
 					.withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
 				control.setImage(image, forSegment: index)
 			}

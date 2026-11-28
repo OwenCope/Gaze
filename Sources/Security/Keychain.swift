@@ -8,7 +8,9 @@ import Security
 /// the confidentiality boundary.
 enum Keychain {
 
-	private static let service = "com.gazeunlock.Gaze"
+	static let service = Bundle.main.object(forInfoDictionaryKey: "GazeKeychainService") as? String
+		?? "com.gazeunlock.Gaze"
+	private static let dataAccess = NSLock()
 
 	static func read(_ account: String) -> Data? {
 		try? load(account)
@@ -17,9 +19,29 @@ enum Keychain {
 	enum ReadError: Error {
 		case status(OSStatus)
 		case unexpectedData
+
+		var needsAuthorization: Bool {
+			switch self {
+			case .status(errSecInteractionNotAllowed), .status(errSecAuthFailed), .status(errSecUserCanceled): true
+			default: false
+			}
+		}
 	}
 
-	static func load(_ account: String) throws -> Data? {
+	static func loadForSetup(_ account: String, canAuthorize: () -> Bool) throws -> Data? {
+		try loadForSetup(read: { try load(account, allowingInteraction: $0) }, canAuthorize: canAuthorize)
+	}
+
+	static func loadForSetup(read: (Bool) throws -> Data?, canAuthorize: () -> Bool) throws -> Data? {
+		do {
+			return try read(false)
+		} catch let error as ReadError where error.needsAuthorization && canAuthorize() {
+			guard let authorized = try read(true), canAuthorize(), try read(false) == authorized else { throw error }
+			return authorized
+		}
+	}
+
+	static func load(_ account: String, allowingInteraction: Bool = true) throws -> Data? {
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -27,12 +49,63 @@ enum Keychain {
 			kSecReturnData as String: true,
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
+		return try loadMatching(query, allowingInteraction: allowingInteraction)
+	}
+
+	static func loadMatching(_ attributes: [String: Any], allowingInteraction: Bool) throws -> Data? {
+		if allowingInteraction {
+			return try dataAccess.withLock { try copyData(matching: attributes) }
+		}
+		guard dataAccess.try() else { throw ReadError.status(errSecInteractionNotAllowed) }
+		defer { dataAccess.unlock() }
+		var query = attributes
+		query.removeValue(forKey: kSecReturnData as String)
+		query[kSecReturnRef as String] = true
+		return try withLegacyInteractionDisabled { try copyUnlockedLegacyData(matching: query) }
+	}
+
+	private static func copyUnlockedLegacyData(matching query: [String: Any]) throws -> Data? {
+		var reference: CFTypeRef?
+		let lookup = SecItemCopyMatching(query as CFDictionary, &reference)
+		if lookup == errSecItemNotFound { return nil }
+		guard lookup == errSecSuccess else { throw ReadError.status(lookup) }
+		guard let reference, CFGetTypeID(reference) == SecKeychainItemGetTypeID() else { throw ReadError.unexpectedData }
+		let item = reference as! SecKeychainItem
+		var keychain: SecKeychain?
+		let keychainStatus = SecKeychainItemCopyKeychain(item, &keychain)
+		guard keychainStatus == errSecSuccess, let keychain else { throw ReadError.status(keychainStatus) }
+		var state: SecKeychainStatus = 0
+		let status = SecKeychainGetStatus(keychain, &state)
+		guard status == errSecSuccess else { throw ReadError.status(status) }
+		guard state & kSecUnlockStateStatus != 0 else { throw ReadError.status(errSecInteractionNotAllowed) }
+		var length: UInt32 = 0
+		var bytes: UnsafeMutableRawPointer?
+		let read = SecKeychainItemCopyContent(item, nil, nil, &length, &bytes)
+		guard read == errSecSuccess else { throw ReadError.status(read) }
+		guard let bytes else { throw ReadError.unexpectedData }
+		defer { _ = SecKeychainItemFreeContent(nil, bytes) }
+		return Data(bytes: bytes, count: Int(length))
+	}
+
+	private static func copyData(matching query: [String: Any]) throws -> Data? {
 		var item: CFTypeRef?
 		let status = SecItemCopyMatching(query as CFDictionary, &item)
 		if status == errSecItemNotFound { return nil }
 		guard status == errSecSuccess else { throw ReadError.status(status) }
 		guard let data = item as? Data else { throw ReadError.unexpectedData }
 		return data
+	}
+
+	private static func withLegacyInteractionDisabled<Value>(_ operation: () throws -> Value) throws -> Value {
+		var previous = DarwinBoolean(false)
+		let readStatus = SecKeychainGetUserInteractionAllowed(&previous)
+		guard readStatus == errSecSuccess else { throw ReadError.status(readStatus) }
+		let setStatus = SecKeychainSetUserInteractionAllowed(false)
+		guard setStatus == errSecSuccess else { throw ReadError.status(setStatus) }
+		let result = Result { try operation() }
+		let restoreStatus = SecKeychainSetUserInteractionAllowed(previous.boolValue)
+		guard restoreStatus == errSecSuccess else { throw ReadError.status(restoreStatus) }
+		return try result.get()
 	}
 
 	/// Whether an item exists, without reading its data. Attribute-only queries never
@@ -77,11 +150,15 @@ enum Keychain {
 			kSecAttrSynchronizable as String: false,
 		]
 
-		let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-		if status == errSecSuccess { return true }
+		guard dataAccess.try() else { return false }
+		defer { dataAccess.unlock() }
+		return (try? withLegacyInteractionDisabled {
+			let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+			if status == errSecSuccess { return true }
 
-		guard status == errSecItemNotFound else { return false }
-		return SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
+			guard status == errSecItemNotFound else { return false }
+			return SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
+		}) == true
 	}
 
 	@discardableResult
@@ -91,9 +168,11 @@ enum Keychain {
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		let status = SecItemDelete(query as CFDictionary)
-		guard status == errSecSuccess || status == errSecItemNotFound else { return false }
-		var remaining: CFTypeRef?
-		return SecItemCopyMatching(query as CFDictionary, &remaining) == errSecItemNotFound
+		return dataAccess.withLock {
+			let status = SecItemDelete(query as CFDictionary)
+			guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+			var remaining: CFTypeRef?
+			return SecItemCopyMatching(query as CFDictionary, &remaining) == errSecItemNotFound
+		}
 	}
 }

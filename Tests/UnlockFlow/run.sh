@@ -5,9 +5,14 @@ BUILD="$(mktemp -d "${TMPDIR:-/tmp}/gaze-unlock-flow.XXXXXX")"
 trap 'rm -rf "$BUILD"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$BUILD/modules}"
 xcrun swiftc -parse-as-library -warnings-as-errors \
+	"$ROOT/Sources/Security/LockScanActivation.swift" \
+	"$ROOT/Sources/Security/LockScreenInputGuard.swift" \
+	"$ROOT/Sources/Security/ShiftKeyMonitor.swift" \
+	"$ROOT/Tests/UnlockFlow/WakeRecoveryTests.swift" -o "$BUILD/wake-recovery-tests"
+"$BUILD/wake-recovery-tests"
+xcrun swiftc -parse-as-library -warnings-as-errors \
 	"$ROOT/Sources/Camera/CameraFrameLease.swift" \
 	"$ROOT/Sources/Security/UnlockChallengeGate.swift" \
-	"$ROOT/Sources/Security/LockScreenInputGuard.swift" \
 	"$ROOT/Sources/Camera/FacePose.swift" \
 	"$ROOT/Sources/Recognition/LivenessChallenge.swift" \
 	"$ROOT/Tests/Support/PupilLocatorStub.swift" \
