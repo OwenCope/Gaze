@@ -360,6 +360,7 @@ public struct TourSlideshowView: View {
                     bundle: buttonBundle
                 )
                     .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
                     .opacity(morphed ? 0 : 1)
                     .blur(radius: morphed ? 8 : 0)
                 if let primaryHoverSymbol {

@@ -6,7 +6,7 @@ import Foundation
 /// never logs passwords or photos, so neither can end up in it.
 enum GazeDiagnostics {
 	private static let settingKeys = [
-		"unlockMovementCount", "disabledMovements", "recognitionSensitivity", "detectionDistance",
+		"unlockMovementCount", "allowLockScreenFaceMatchOnly", "disabledMovements", "recognitionSensitivity", "detectionDistance",
 		"unlockBackend", "allowExternalCamera", "approveAdminPrompts", "walkAwayLock",
 	]
 
@@ -17,7 +17,7 @@ enum GazeDiagnostics {
 		var lines = [
 			"Gaze \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))",
 			"macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(model())",
-			"Accessibility: \(AXIsProcessTrusted() ? "on" : "off"), Input Monitoring: \(SpaceKeyMonitor.isAllowed ? "on" : "off")",
+			"Accessibility: \(AXIsProcessTrusted() ? "on" : "off"), Input Monitoring: \(ShiftKeyMonitor.isAllowed ? "on" : "off")",
 			"",
 		]
 		let defaults = UserDefaults.standard

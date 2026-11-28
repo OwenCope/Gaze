@@ -16,6 +16,7 @@ import SwiftUI
 struct SetupPasswordStep: View {
 
 	var position: SetupPosition?
+	var canCheckSavedPassword = false
 	var onSaved: () -> Void
 	var onSkip: () -> Void
 	var onBack: (() -> Void)?
@@ -23,27 +24,31 @@ struct SetupPasswordStep: View {
 
 	@State private var password = ""
 	@State private var isChecking = false
+	@State private var savedPasswordRejected = false
 	@State private var error: String?
 	@State private var shake = 0
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	private var canSubmit: Bool { !password.isEmpty && !isChecking }
+	private var checksSavedPassword: Bool { password.isEmpty && canCheckSavedPassword && !savedPasswordRejected }
+	private var canSubmit: Bool { (!password.isEmpty || checksSavedPassword) && !isChecking }
 
-	private var buttonTitle: String { isChecking ? "Checking…" : "Save Password" }
+	private var buttonTitle: String { isChecking ? "Checking…" : checksSavedPassword ? "Check Unlock" : "Save Password" }
 
 	private var page: TourPage {
 		TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
 			title: "Your login password",
-			description: "Gaze types it for you after it recognises you. macOS checks it first."
+			description: canCheckSavedPassword && !savedPasswordRejected
+				? "A Mac password is already saved. Check Unlock without typing it again. If macOS asks for Keychain access, choose Always Allow."
+				: "Enter your Mac login password to set up automatic unlock. If macOS asks separately for Keychain access, choose Always Allow."
 		)
 	}
 
 	private var fieldBlock: some View {
 		VStack(spacing: 0) {
 			GlassField(
-				placeholder: "Mac login password",
+				placeholder: String(localized: "Mac login password"),
 				text: $password,
 				isEnabled: !isChecking,
 				onSubmit: { if canSubmit { submit() } }
@@ -59,7 +64,7 @@ struct SetupPasswordStep: View {
 			.foregroundStyle(error == nil ? .clear : Theme.danger)
 			.multilineTextAlignment(.center)
 			.fixedSize(horizontal: false, vertical: true)
-			.frame(height: 18, alignment: .top)
+			.frame(minHeight: 18, alignment: .top)
 			.padding(.horizontal, 30)
 			.padding(.top, 9)
 		}
@@ -69,8 +74,8 @@ struct SetupPasswordStep: View {
 		TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "\(buttonTitle)",
-			finishButtonTitle: "\(buttonTitle)",
+			continueButtonTitle: LocalizedStringKey(buttonTitle),
+			finishButtonTitle: LocalizedStringKey(buttonTitle),
 			onFinish: submit,
 			onClose: onClose ?? onSkip,
 		pageMedia: { _ in AnyView(SetupShot(source: .image("setup-password"), aspectRatio: 953.0 / 189.0, cornerRadius: 12)) },
@@ -88,6 +93,7 @@ struct SetupPasswordStep: View {
 	private func submit() {
 		guard canSubmit else { return }
 		let candidate = password
+		let checkSaved = checksSavedPassword
 		isChecking = true
 		error = nil
 
@@ -95,7 +101,9 @@ struct SetupPasswordStep: View {
 			// Off the main actor: `verifyPassword` talks to OpenDirectory and a slow or
 			// unreachable node would otherwise freeze the window mid-setup.
 			let outcome = await Task.detached(priority: .userInitiated) { () -> Result<Bool, Error> in
-				do { return .success(try PasswordVault.store(candidate)) } catch { return .failure(error) }
+				do {
+					return .success(try checkSaved ? PasswordVault.checkUnlock() : PasswordVault.store(candidate))
+				} catch { return .failure(error) }
 			}.value
 
 			await MainActor.run {
@@ -106,13 +114,15 @@ struct SetupPasswordStep: View {
 					onSaved()
 				case .success(false):
 					// Verified and rejected — the password itself is wrong.
-					error = "That isn't the password for \(NSUserName())."
+					if checkSaved { savedPasswordRejected = true }
+					error = checkSaved ? String(localized: "The saved password no longer matches. Enter your current Mac password.")
+						: String(localized: "That isn't the password for \(NSUserName()).")
 					password = ""
 					if !reduceMotion { withAnimation(Theme.Motion.arrive) { shake += 1 } }
 				case .failure(let failure):
 					// Verified and then failed to save: the keychain refused, which is a
 					// different problem and must not read as a typo.
-					error = "Couldn't save it: \(failure.localizedDescription)"
+					error = failure.localizedDescription
 					password = ""
 				}
 			}

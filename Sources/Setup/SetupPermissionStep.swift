@@ -128,7 +128,7 @@ struct SetupPermissionContent: View {
 		)
 	}
 
-	@State private var spaceAllowed = SpaceKeyMonitor.isAllowed
+	@State private var shiftAllowed = ShiftKeyMonitor.isAllowed
 
 	private var primaryTitle: String { status.isReady ? "Continue" : "Open System Settings" }
 
@@ -150,20 +150,18 @@ struct SetupPermissionContent: View {
 				Button("Set Up Later", action: onSkip)
 					.buttonStyle(.link).font(.system(size: 12))
 			}
-			// Optional, and only once the required access is on: Space on the lock
-			// screen needs Input Monitoring, and setup was the only place nobody asked.
-			if status.isReady && !spaceAllowed {
-				Button("Also let Space retry a scan") {
-					if !SpaceKeyMonitor.requestAccess(),
+			if status.isReady && !shiftAllowed {
+				Button("Also let keyboard and mouse retry a scan") {
+					if !ShiftKeyMonitor.requestAccess(),
 						let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
 						NSWorkspace.shared.open(url)
 					}
-					spaceAllowed = SpaceKeyMonitor.isAllowed
+					shiftAllowed = ShiftKeyMonitor.isAllowed
 				}
 				.buttonStyle(.link).font(.system(size: 12))
 			}
 			if let settingsError {
-				Text(settingsError)
+				Text(LocalizedStringKey(settingsError))
 					.font(.system(size: 12)).foregroundStyle(Theme.setupSecondary)
 					.fixedSize(horizontal: false, vertical: true)
 			}
@@ -175,8 +173,8 @@ struct SetupPermissionContent: View {
 		TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "\(primaryTitle)",
-			finishButtonTitle: "\(primaryTitle)",
+			continueButtonTitle: LocalizedStringKey(primaryTitle),
+			finishButtonTitle: LocalizedStringKey(primaryTitle),
 			onFinish: primaryAction,
 			onClose: onClose ?? onSkip,
 			pageMedia: { _ in AnyView(SetupAccessibilityDemo(isReady: status.isReady)) },

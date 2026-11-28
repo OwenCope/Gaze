@@ -17,4 +17,4 @@ xcrun swiftc -O -parse-as-library -warnings-as-errors -module-cache-path "${CLAN
 	"$ROOT/Sources/Recognition/SpoofDetector.swift" \
 	"$ROOT/Sources/Enrollment/EnrollmentModel.swift" \
 	"$ROOT/Tests/Recognition/Tests.swift" -o "$BUILD/tests"
-"$BUILD/tests"
+"$BUILD/tests" "$@"

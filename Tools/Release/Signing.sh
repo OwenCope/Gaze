@@ -24,3 +24,27 @@ gaze_signing_identity() {
 	fi
 	printf '%s\n' "$selected"
 }
+
+gaze_verify_upgrade_identity() {
+	local installed="$1" candidate="$2" current_info candidate_info requirement current_hash candidate_hash current_team candidate_team
+	local apple_requirement='anchor apple generic and (certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists or certificate 1[field.1.2.840.113635.100.6.2.1] exists and certificate leaf[field.1.2.840.113635.100.6.1.12] exists)'
+	current_info="$(codesign -dv --verbose=4 "$installed" 2>&1)" || return 1
+	candidate_info="$(codesign -dv --verbose=4 "$candidate" 2>&1)" || return 1
+	requirement="$(codesign -d -r- "$installed" 2>&1 | sed -n 's/^designated => //p')" || return 1
+	if [ -z "$requirement" ] || ! codesign --verify --strict -R "=$requirement" "$candidate"; then
+		echo 'Signing requirement changed. The existing app was not replaced.' >&2
+		return 1
+	fi
+	current_hash="$(printf '%s\n' "$current_info" | sed -n 's/^CDHash=//p')"
+	candidate_hash="$(printf '%s\n' "$candidate_info" | sed -n 's/^CDHash=//p')"
+	[ -n "$current_hash" ] && [ -n "$candidate_hash" ] || return 1
+	[ "$current_hash" != "$candidate_hash" ] || return 0
+	current_team="$(printf '%s\n' "$current_info" | sed -n 's/^TeamIdentifier=//p')"
+	candidate_team="$(printf '%s\n' "$candidate_info" | sed -n 's/^TeamIdentifier=//p')"
+	if [ -z "$current_team" ] || [ "$current_team" = 'not set' ] || [ "$current_team" != "$candidate_team" ] ||
+		! codesign --verify --strict -R "=$apple_requirement" "$installed" ||
+		! codesign --verify --strict -R "=$apple_requirement" "$candidate"; then
+		echo 'This update cannot reuse Gaze’s Keychain authorization. A changed self-signed build hash or signing team requires approval again. The existing app was not replaced.' >&2
+		return 1
+	fi
+}

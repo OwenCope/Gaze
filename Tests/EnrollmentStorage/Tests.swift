@@ -80,6 +80,7 @@ final class Preferences: @unchecked Sendable {
 /// migration logic depends on: absent vs present-but-undecodable.
 enum SecureVault {
 	struct SimulatedFailure: Error {}
+	enum Access { case setup, noninteractive }
 
 	static var plaintext: Data?
 	static var loadError: Error?
@@ -87,6 +88,7 @@ enum SecureVault {
 	static var loadCount = 0
 	static var storeCount = 0
 	static var storedPlaintext: Data?
+	static var loadModes: [Access] = []
 
 	static func reset(plaintext: Data? = nil) {
 		self.plaintext = plaintext
@@ -95,10 +97,12 @@ enum SecureVault {
 		self.loadCount = 0
 		self.storeCount = 0
 		self.storedPlaintext = nil
+		self.loadModes = []
 	}
 
-	static func load<T: Decodable>(_ type: T.Type, from account: String) throws -> T? {
+	static func load<T: Decodable>(_ type: T.Type, from account: String, access: Access) throws -> T? {
 		loadCount += 1
+		loadModes.append(access)
 		if let loadError { throw loadError }
 		guard let plaintext else { return nil }
 		return try JSONDecoder().decode(type, from: plaintext)
@@ -114,6 +118,10 @@ enum SecureVault {
 		plaintext = nil
 		storedPlaintext = nil
 	}
+}
+
+enum Keychain {
+	struct ReadError: Error { let needsAuthorization: Bool }
 }
 
 enum BiometricGate {
@@ -210,6 +218,25 @@ enum EnrollmentStorageTests {
 		check(store.faces.isEmpty, "Vault failure yields no faces")
 		check(store.isCorrupted, "Vault failure marks corruption rather than absence")
 		check(SecureVault.loadCount == 1, "Vault failure costs exactly one vault load")
+
+		SecureVault.reset(plaintext: try! JSONEncoder().encode(pair))
+		SecureVault.loadError = Keychain.ReadError(needsAuthorization: true)
+		store = FaceEnrollmentStore()
+		check(store.needsKeychainAccess && !store.isCorrupted && !store.canAddFace,
+			"A denied read preserves the existing enrolment and blocks capture")
+		check(SecureVault.loadModes == [.noninteractive], "Startup never requests authorization")
+		do {
+			try store.restoreKeychainAccess()
+			preconditionFailure("Denied restore succeeded")
+		} catch {
+			check(store.needsKeychainAccess && SecureVault.storeCount == 0, "Denied restore never rewrites the vault")
+		}
+		SecureVault.loadError = nil
+		try! store.restoreKeychainAccess()
+		check(store.faces.map(\.id) == pair.map(\.id) && !store.needsKeychainAccess,
+			"Explicit restore opens the original enrolment without collecting it again")
+		check(SecureVault.loadModes == [.noninteractive, .setup, .setup] && SecureVault.storeCount == 0,
+			"Only explicit recovery uses setup access")
 
 		// Incompatible-embedder filtering on the array shape: no rewrite.
 		let mixed = [makeRecord(name: "Mine"), makeRecord(embedder: "other-embedder-v9", name: "Theirs")]

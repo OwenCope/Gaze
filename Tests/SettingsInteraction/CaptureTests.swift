@@ -2,6 +2,34 @@ import AppKit
 import SwiftUI
 
 extension SettingsInteractionTests {
+    static func checkCameraSelection(output: URL, inChinese: Bool) throws {
+        let usb = SetupCameraChoice(id: "usb-test", name: "Test Webcam", isUSB: true)
+        let heading = inChinese ? "选择摄像头" : "Choose a camera"
+        let start = inChinese ? "开始录入" : "Start Enrollment"
+        for choices in [[], [usb]] {
+            var starts: [SetupCameraChoice] = []
+            let step = SetupCaptureStep(camera: CameraController(), model: nil, availableCameras: { choices },
+                onStart: { starts.append($0) }, onBack: nil)
+            let host = NSHostingView(rootView: step.frame(width: 720, height: 680).preferredColorScheme(.dark))
+            host.frame = CGRect(x: 0, y: 0, width: 720, height: 680)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFront(nil)
+            defer { window.orderOut(nil); window.contentView = nil; settle() }
+            host.layoutSubtreeIfNeeded()
+            settle()
+            require(find(heading, in: host) != nil, "Camera selection heading must be visible in the chosen language")
+            require(starts.isEmpty, "Discovering a camera must not open it")
+            let action = find(start, in: host)
+            require(action != nil, "Start action must be visible in the chosen language")
+            require(boolean(action!, "isAccessibilityEnabled") == !choices.isEmpty, "Start requires an available camera")
+            if choices.isEmpty { continue }
+            try snapshot(host, to: output.appendingPathComponent(inChinese ? "usb-setup-zh-Hans.png" : "usb-setup-en.png"))
+            press(start, in: host)
+            require(starts == [usb], "USB-only setup must start the exact selected camera")
+        }
+    }
+
     static func checkCapture(output: URL) throws {
         for addingFace in [false, true] {
             let camera = CameraController()
@@ -9,7 +37,7 @@ extension SettingsInteractionTests {
             let model = EnrollmentModel()
             var retries = 0
             let step = SetupCaptureStep(position: addingFace ? nil : .init(index: 2, count: 5),
-                camera: camera, model: model, onAuthorized: {}, onBack: addingFace ? nil : {},
+                camera: camera, model: model, onStart: { _ in }, onBack: addingFace ? nil : {},
                 onRetry: { retries += 1; camera.state = .running })
             let host = NSHostingView(rootView: step.frame(width: 880, height: 660)
                 .background(Theme.setupGround).preferredColorScheme(.dark)

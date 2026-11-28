@@ -3,6 +3,10 @@ import Observation
 import SwiftUI
 
 enum PasswordVault {
+	static func checkUnlock() throws -> Bool {
+		fatalError("Onboarding review must never read credentials")
+	}
+
 	static func store(_ candidate: String) throws -> Bool {
 		fatalError("Onboarding review must never read or save credentials")
 	}

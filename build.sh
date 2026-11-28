@@ -33,15 +33,7 @@ python3 "$ROOT/Tools/Release/check-build-space.py" --output "$APP" --temporary "
 	echo "Insufficient disk space for a safe build. The existing app was not replaced." >&2
 	exit 1
 }
-SIGNING_REFERENCE="${GAZE_SIGNING_REFERENCE:-$ROOT/build/Gaze.app}"
-REFERENCE_REQUIREMENT=""
-if [ "${DIST:-}" != "1" ] && [ -d "$SIGNING_REFERENCE" ]; then
-	REFERENCE_TEAM="$(codesign -dv "$SIGNING_REFERENCE" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-	if [ -n "$REFERENCE_TEAM" ] && [ "$REFERENCE_TEAM" != "not set" ]; then
-		REFERENCE_REQUIREMENT="$(codesign -d -r- "$SIGNING_REFERENCE" 2>&1 | sed -n 's/^designated => //p')"
-		[ -n "$REFERENCE_REQUIREMENT" ] || { echo "Could not read the existing Gaze signing requirement." >&2; exit 1; }
-	fi
-fi
+SIGNING_REFERENCE="${GAZE_SIGNING_REFERENCE:-$APP}"
 
 # A checkout under ~/Documents (or any folder iCloud Drive syncs) has new directories
 # stamped with com.apple.FinderInfo and com.apple.fileprovider.fpfs#P by the file
@@ -97,6 +89,10 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 
 echo "→ Bundle skeleton"
 cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
+for localization in "$ROOT/Resources/"*.lproj; do
+	[ -d "$localization" ] || continue
+	cp -R "$localization" "$STAGE/Contents/Resources/"
+done
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 
 # App icon.
@@ -456,12 +452,9 @@ if [ "${DIST:-}" = "1" ]; then
 		echo "Release signature has no secure timestamp. Output was not replaced." >&2; exit 1;
 	}
 fi
-if [ -n "$REFERENCE_REQUIREMENT" ]; then
-	codesign --verify --strict -R "=$REFERENCE_REQUIREMENT" "$STAGE" || {
-		echo "Signing identity differs from the existing Gaze app. The existing bundle was not replaced." >&2
-		exit 1
-	}
-	echo "  ✓ Matches the existing Gaze signing requirement"
+if [ "${DIST:-}" != "1" ] && [ -d "$SIGNING_REFERENCE" ]; then
+	gaze_verify_upgrade_identity "$SIGNING_REFERENCE" "$STAGE"
+	echo "  ✓ Matches the existing app's signing identity"
 fi
 
 echo "→ Swapping in"

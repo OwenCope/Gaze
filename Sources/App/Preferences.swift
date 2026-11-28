@@ -229,6 +229,7 @@ final class Preferences {
 		static let allowExternalCamera = "allowExternalCamera"
 		static let approveAdminPrompts = "approveAdminPrompts"
 		static let unlockMovementCount = "unlockMovementCount"
+		static let allowLockScreenFaceMatchOnly = "allowLockScreenFaceMatchOnly"
 		static let nativeUnlockAnimation = "nativeUnlockAnimation"
 		static let unlockAnimationColour = "unlockAnimationColour"
 		static let lookMovement = "lookMovement"
@@ -368,23 +369,15 @@ final class Preferences {
 	private static let adminPromptAccount = "approveAdminPrompts.enabled"
 	private static let adminPromptMarker = Data("enabled".utf8)
 
-	/// Same service and accessibility as `Keychain`; written directly here so this
-	/// file still builds on its own in the settings tests.
 	private static var adminPromptQuery: [String: Any] {
 		[kSecClass as String: kSecClassGenericPassword,
-		 kSecAttrService as String: "com.gazeunlock.Gaze",
+		 kSecAttrService as String: Keychain.service,
 		 kSecAttrAccount as String: adminPromptAccount]
 	}
 
 	/// Whether the keychain holds Gaze's enabled marker. Any error reads as off.
 	static func adminPromptApprovalIsStored() -> Bool {
-		var query = adminPromptQuery
-		query[kSecReturnData as String] = true
-		query[kSecMatchLimit as String] = kSecMatchLimitOne
-		var item: CFTypeRef?
-		guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-			let data = item as? Data else { return false }
-		return data == adminPromptMarker
+		(try? Keychain.load(adminPromptAccount, allowingInteraction: false)) == adminPromptMarker
 	}
 
 	@discardableResult
@@ -405,7 +398,29 @@ final class Preferences {
 
 	/// Completed responses required for Mac unlock; existing installations default to two.
 	var unlockMovementCount: UnlockMovementCount {
-		didSet { defaults.set(unlockMovementCount.rawValue, forKey: Key.unlockMovementCount) }
+		didSet {
+			defaults.set(unlockMovementCount.rawValue, forKey: Key.unlockMovementCount)
+			if unlockMovementCount != .none, allowLockScreenFaceMatchOnly {
+				allowLockScreenFaceMatchOnly = false
+			}
+		}
+	}
+
+	private var allowLockScreenFaceMatchOnly: Bool {
+		didSet { defaults.set(allowLockScreenFaceMatchOnly, forKey: Key.allowLockScreenFaceMatchOnly) }
+	}
+
+	var lockScreenFaceMatchOnly: Bool {
+		unlockMovementCount == .none && allowLockScreenFaceMatchOnly
+	}
+
+	func setLockScreenFaceMatchOnly(_ enabled: Bool) {
+		if enabled { unlockMovementCount = .none }
+		allowLockScreenFaceMatchOnly = enabled
+	}
+
+	var lockScreenInstantUnlock: Bool {
+		!lockScreenFaceMatchOnly && instantUnlock(for: unlockMovementCount)
 	}
 
 	/// Whether "Look at the light" is one of the movements Gaze picks from. On by default.
@@ -548,8 +563,15 @@ final class Preferences {
 		// The old UserDefaults copy is ignored: only the keychain item turns this on.
 		defaults.removeObject(forKey: Key.approveAdminPrompts)
 		approveAdminPrompts = Self.adminPromptApprovalIsStored()
-		unlockMovementCount = UnlockMovementCount.resolve(
+		let loadedMovementCount = UnlockMovementCount.resolve(
 			stored: defaults.object(forKey: Key.unlockMovementCount))
+		unlockMovementCount = loadedMovementCount
+		if let stored = defaults.object(forKey: Key.allowLockScreenFaceMatchOnly) as? NSNumber,
+			CFGetTypeID(stored) == CFBooleanGetTypeID() {
+			allowLockScreenFaceMatchOnly = stored.boolValue && loadedMovementCount == .none
+		} else {
+			allowLockScreenFaceMatchOnly = false
+		}
 		lookMovement = defaults.object(forKey: Key.lookMovement) as? Bool ?? true
 		disabledMovements = Set(defaults.stringArray(forKey: Key.disabledMovements)
 			?? (defaults.object(forKey: Key.lookMovement) as? Bool == false ? ["followLight"] : []))

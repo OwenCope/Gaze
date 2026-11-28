@@ -146,8 +146,8 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 		SettingsSearchItem(
 			id: "input-monitoring",
 			title: "Input Monitoring",
-			subtitle: "Press Space on the lock screen to try again",
-			keywords: ["space", "retry", "keyboard", "input monitoring", "try again"],
+			subtitle: "Move the mouse or press any key on the lock screen to try again",
+			keywords: ["shift", "space", "retry", "keyboard", "mouse", "input monitoring", "try again"],
 			pane: "security",
 			section: "permissionsSection"
 		),

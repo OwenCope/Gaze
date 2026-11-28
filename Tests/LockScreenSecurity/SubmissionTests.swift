@@ -1,5 +1,7 @@
 import AppKit
 import CoreGraphics
+import OpenDirectory
+import Security
 
 private enum TestError: Error {
 	case assertion(String), vaultUnavailable, preparationFailed
@@ -79,6 +81,125 @@ private enum SubmissionTests {
 	}
 
 	static func main() async {
+		if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--legacy-keychain" {
+			await test("legacy keychain reads fail silently when locked or not authorized") {
+				let before = try interactionAllowed()
+				let path = CommandLine.arguments[2]
+				let testPassword = UUID().uuidString
+				var created: SecKeychain?
+				let status = SecKeychainCreate(path, UInt32(testPassword.utf8.count), testPassword, false, nil, &created)
+				try expect(status == errSecSuccess, "Could not create temporary keychain: \(status)")
+				guard let keychain = created else { throw TestError.vaultUnavailable }
+				defer { SecKeychainDelete(keychain) }
+				let fixture = Data("test-data".utf8)
+				let identity: [String: Any] = [
+					kSecClass as String: kSecClassGenericPassword,
+					kSecAttrService as String: "gaze-test-\(UUID())",
+					kSecAttrAccount as String: "dummy",
+				]
+				let insert = identity.merging([kSecUseKeychain as String: keychain, kSecValueData as String: fixture]) { _, value in value }
+				try expect(SecItemAdd(insert as CFDictionary, nil) == errSecSuccess, "Could not add fixture")
+				let lookup = identity.merging([kSecMatchSearchList as String: [keychain], kSecReturnData as String: true]) { _, value in value }
+				try expect(Keychain.loadMatching(lookup, allowingInteraction: false) == fixture, "Authorized read failed")
+				try expect(try interactionAllowed() == before, "Successful read changed process prompt policy")
+				var otherApp: SecTrustedApplication?
+				try expect(SecTrustedApplicationCreateFromPath("/usr/bin/true", &otherApp) == errSecSuccess, "Could not create test ACL principal")
+				guard let otherApp else { throw TestError.vaultUnavailable }
+				var restricted: SecAccess?
+				try expect(SecAccessCreate("Gaze test restricted item" as CFString, [otherApp] as CFArray, &restricted) == errSecSuccess, "Could not create test ACL")
+				guard let restricted else { throw TestError.vaultUnavailable }
+				var restrictedInsert = insert
+				restrictedInsert[kSecAttrAccount as String] = "restricted"
+				restrictedInsert[kSecAttrAccess as String] = restricted
+				try expect(SecItemAdd(restrictedInsert as CFDictionary, nil) == errSecSuccess, "Could not add restricted fixture")
+				var restrictedLookup = lookup
+				restrictedLookup[kSecAttrAccount as String] = "restricted"
+				do {
+					_ = try Keychain.loadMatching(restrictedLookup, allowingInteraction: false)
+					throw TestError.assertion("Unauthorized read did not fail")
+				} catch Keychain.ReadError.status(let status) {
+					try expect(status == errSecInteractionNotAllowed || status == errSecAuthFailed || status == errSecUserCanceled,
+						"Unexpected ACL rejection status: \(status)")
+				}
+				try expect(try interactionAllowed() == before, "ACL denial changed process prompt policy")
+				try expect(SecKeychainLock(keychain) == errSecSuccess, "Could not lock temporary keychain")
+				do {
+					_ = try Keychain.loadMatching(lookup, allowingInteraction: false)
+					throw TestError.assertion("Read did not report that interaction was required")
+				} catch Keychain.ReadError.status(let status) {
+					try expect(status == errSecInteractionNotAllowed, "Unexpected legacy keychain status: \(status)")
+				}
+				try expect(try interactionAllowed() == before, "Failed read changed process prompt policy")
+			}
+		}
+		await test("only a local directory credential rejection marks a password invalid") {
+			let directory = "com.apple.OpenDirectory"
+			let invalidCode = Int(kODErrorCredentialsInvalid.rawValue)
+			try expect(PasswordVault.verificationFailure(NSError(domain: directory, code: invalidCode)) == .invalid,
+				"A rejected password did not stop automatic submission")
+			for error in [NSError(domain: directory, code: Int(kODErrorCredentialsNotAuthorized.rawValue)),
+				NSError(domain: NSOSStatusErrorDomain, code: invalidCode)] {
+				try expect(PasswordVault.verificationFailure(error) == .unavailable,
+					"An inconclusive check was treated as a rejected password")
+			}
+		}
+		await test("an unconfirmed submission remains blocked until the saved credential is verified") {
+			let suite = "com.gazeunlock.Gaze.tests.recovery.\(UUID())"
+			guard let defaults = UserDefaults(suiteName: suite) else { throw TestError.assertion("Missing test defaults") }
+			defer { defaults.removePersistentDomain(forName: suite) }
+			try expect(!PasswordVault.requiresUnlockCheck(in: defaults), "Clean settings should allow an attempt")
+			let first = PasswordVault.markSubmissionUnconfirmed(in: defaults)
+			try expect(PasswordVault.requiresUnlockCheck(in: defaults), "Unconfirmed delivery should pause further attempts")
+			try expect(PasswordVault.resolveUnconfirmedSubmission(first, as: .unavailable, in: defaults), "Current check was ignored")
+			try expect(PasswordVault.requiresUnlockCheck(in: defaults), "An inconclusive check resumed unlock")
+			let next = PasswordVault.markSubmissionUnconfirmed(in: defaults)
+			try expect(!PasswordVault.resolveUnconfirmedSubmission(first, as: .valid, in: defaults), "Old results can clear a newer failure")
+			try expect(PasswordVault.resolveUnconfirmedSubmission(next, as: .invalid, in: defaults), "Mismatch did not update the current check")
+			try expect(PasswordVault.requiresUnlockCheck(in: defaults), "Mismatch should keep automatic unlock paused")
+			try expect(!PasswordVault.resolveUnconfirmedSubmission(next, as: .valid, in: defaults), "Completed check applied twice")
+			let matched = PasswordVault.markSubmissionUnconfirmed(in: defaults)
+			try expect(PasswordVault.resolveUnconfirmedSubmission(matched, as: .valid, in: defaults), "Valid check was ignored")
+			try expect(!PasswordVault.requiresUnlockCheck(in: defaults), "Valid check should restore automatic unlock")
+		}
+		await test("already-authorized and absent items never request setup authorization") {
+			for fixture in [Data([42]), nil] {
+				var modes: [Bool] = []
+				let data = try Keychain.loadForSetup(read: { mode in modes.append(mode); return fixture }, canAuthorize: { true })
+				try expect(data == fixture && modes == [false], "Setup requested unnecessary authorization")
+			}
+		}
+		await test("explicit authorization uses one prompt and confirms silent access") {
+			var modes: [Bool] = []
+			let fixture = Data([42])
+			let data = try Keychain.loadForSetup(read: { mode in
+				modes.append(mode)
+				if modes.count == 1 { throw Keychain.ReadError.status(errSecInteractionNotAllowed) }
+				return fixture
+			}, canAuthorize: { true })
+			try expect(data == fixture && modes == [false, true, false], "Setup did not verify authorization silently")
+		}
+		await test("cancellation, one-time access, and a changed desktop session do not reprompt") {
+			for scenario in ["cancel", "allow-once", "lock-during-prompt", "locked-at-start", "unrelated-error"] {
+				var modes: [Bool] = []
+				var unlocked = scenario != "locked-at-start"
+				try expectFailure {
+					_ = try Keychain.loadForSetup(read: { mode in
+						modes.append(mode)
+						if scenario == "unrelated-error" { throw Keychain.ReadError.unexpectedData }
+						guard mode else { throw Keychain.ReadError.status(errSecInteractionNotAllowed) }
+						if scenario == "cancel" { throw Keychain.ReadError.status(errSecUserCanceled) }
+						if scenario == "lock-during-prompt" { unlocked = false }
+						return Data([42])
+					}, canAuthorize: { unlocked })
+				}
+				let expected = switch scenario {
+				case "cancel", "lock-during-prompt": [false, true]
+				case "allow-once": [false, true, false]
+				default: [false]
+				}
+				try expect(modes == expected, "Unexpected authorization sequence for \(scenario)")
+			}
+		}
 		await test("automatic unlocking requires a fresh explicit opt-in and supports revocation") {
 			let suite = "com.gazeunlock.Tests.UnlockConsent.\(UUID().uuidString)"
 			let defaults = UserDefaults(suiteName: suite)!
@@ -319,5 +440,12 @@ private enum SubmissionTests {
 		}
 		print("\(passed) passed; \(failed) failed. No events posted; dummy credentials only.")
 		if failed != 0 { exit(1) }
+	}
+
+	static func interactionAllowed() throws -> Bool {
+		var allowed = DarwinBoolean(false)
+		let status = SecKeychainGetUserInteractionAllowed(&allowed)
+		try expect(status == errSecSuccess, "Could not read process prompt policy")
+		return allowed.boolValue
 	}
 }

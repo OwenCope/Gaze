@@ -62,16 +62,6 @@ enum UnlockFlowTests {
 		gate.completeAction()
 		check(!gate.isVerified, "expired challenge cannot authorize")
 
-		let baseline = LockScreenInputSnapshot(keys: 100, leftClicks: 3, rightClicks: 4)
-		for changed in [LockScreenInputSnapshot(keys: 101, leftClicks: 3, rightClicks: 4),
-			LockScreenInputSnapshot(keys: 100, leftClicks: 4, rightClicks: 4),
-			LockScreenInputSnapshot(keys: 100, leftClicks: 3, rightClicks: 5),
-			LockScreenInputSnapshot(keys: 0, leftClicks: 3, rightClicks: 4)] {
-			var input = LockScreenInputGuard(initial: baseline)
-			check(input.permits(baseline), "unchanged counters permit evaluation")
-			check(!input.permits(changed), "keyboard, click, or counter reset cancels")
-			check(!input.permits(baseline), "input cancellation is irreversible")
-		}
 		for action in LivenessChallenge.Action.allCases where !action.isLook {
 			let challenge = LivenessChallenge(action: action)
 			let gazeRest: Double? = action.isLook ? 0.0 : nil

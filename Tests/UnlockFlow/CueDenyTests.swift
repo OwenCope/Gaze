@@ -60,6 +60,17 @@ enum CueDenyTests {
 		precondition(!bezel.record(frame: spoof, faceRect: face), "second cue frame must not fire")
 		precondition(bezel.record(frame: spoof, faceRect: face), "bezel cue must fire on the third frame")
 		checks += 4
+		var replay = ReplayBorderHold()
+		let coverage = DeviceBezelGate.replayBorder(crop: spoof, faceRect: face)
+		precondition(replay.consume(coverage) == .suspect)
+		precondition(replay.consume(coverage) == .suspect)
+		precondition(replay.consume(0) == .clear)
+		precondition(replay.consume(coverage) == .suspect)
+		precondition(replay.consume(coverage) == .suspect)
+		precondition(replay.consume(coverage) == .blocked)
+		precondition(replay.consume(nil) == .unavailable)
+		precondition(replay.consume(coverage) == .suspect)
+		checks += 8
 		// The outline of the owner's own head: a face-sized rectangle around the face.
 		var outlineBezel = DeviceBezelGate()
 		let outline = denyBuffer(width: 224, height: 224, grey: 0.5)

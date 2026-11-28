@@ -53,8 +53,7 @@ enum Keystrokes {
 
 	/// Wipes the focused field before the password goes in.
 	///
-	/// A Space pressed to retry lands in the password box; typing after it would prepend
-	/// it to the password. ⌘→ to the end, then ⌘⌫ back to the start — positional keys,
+	/// ⌘→ to the end, then ⌘⌫ back to the start — positional keys,
 	/// so layout-independent (unlike ⌘A). Real ⌘ presses, so every event stays bare.
 	static func clearFieldEvents(
 		makeSource: () -> CGEventSource? = { CGEventSource(stateID: .privateState) },

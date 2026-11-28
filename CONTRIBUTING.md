@@ -18,9 +18,13 @@ open build/Gaze.app
 `build.sh` builds a universal app by default. `GAZE_ARCHS=arm64 ./build.sh` builds one
 architecture. If Xcode is somewhere unusual, set `DEVELOPER_DIR`.
 
-Sign with a real identity rather than ad hoc. The Keychain protects Gaze's vault key by
-the app's signature, and an ad-hoc signature changes every build, so macOS would ask for
-your keychain password each time.
+Use an Apple Development or Developer ID Application signing identity and keep the
+same Apple Team ID, app identifier and Keychain service across updates. macOS may
+bind legacy Keychain authorization for ad-hoc or self-signed builds to the exact
+binary hash, even if both builds have the same designated requirement. Changing
+from such a build to an Apple-signed one may require an initial authorization in
+Gaze Settings. For a local build intended as an update, set
+`GAZE_SIGNING_REFERENCE=/Applications/Gaze.app` to check before replacing anything.
 
 ## The recognition model
 

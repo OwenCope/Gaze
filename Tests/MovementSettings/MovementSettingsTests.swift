@@ -64,6 +64,27 @@ enum MovementSettingsTests {
 		}
 		defaults.set(0, forKey: "unlockMovementCount")
 		try expect(Preferences(defaults: defaults).unlockMovementCount == .none, "persisted zero loads no movement")
+		let noMovement = Preferences(defaults: defaults)
+		try expect(!noMovement.lockScreenFaceMatchOnly, "zero movements alone does not disable the photo check")
+		try expect(noMovement.lockScreenInstantUnlock, "existing zero-movement timing is unchanged")
+		for invalid: Any in [1, "true", [true]] {
+			defaults.set(invalid, forKey: "allowLockScreenFaceMatchOnly")
+			try expect(!Preferences(defaults: defaults).lockScreenFaceMatchOnly, "invalid opt-in keeps the photo check")
+		}
+		noMovement.unlockMovementCount = .two
+		noMovement.setLockScreenFaceMatchOnly(true)
+		let optedIn = Preferences(defaults: defaults)
+		try expect(optedIn.unlockMovementCount == .none, "opting in turns off movement prompts")
+		try expect(optedIn.lockScreenFaceMatchOnly, "explicit opt-in survives reload")
+		try expect(!optedIn.lockScreenInstantUnlock, "face match only always keeps a short hold")
+		optedIn.unlockMovementCount = .one
+		try expect(!optedIn.lockScreenFaceMatchOnly, "re-enabling movements restores the photo check")
+		optedIn.unlockMovementCount = .none
+		try expect(!Preferences(defaults: defaults).lockScreenFaceMatchOnly, "going back to zero never opts in")
+		optedIn.setLockScreenFaceMatchOnly(true)
+		optedIn.setLockScreenFaceMatchOnly(false)
+		try expect(!Preferences(defaults: defaults).lockScreenFaceMatchOnly, "explicit opt-out restores the photo check")
+		try expect(optedIn.unlockMovementCount == .none, "opt-out does not require a movement")
 		try expect(Preferences(defaults: defaults).showNotchCaptions, "captions default to visible")
 		try expect(defaults.object(forKey: "showNotchCaptions") == nil, "reading the caption default does not persist it")
 		for invalid: Any in [0, 2, "false", ["invalid"]] {

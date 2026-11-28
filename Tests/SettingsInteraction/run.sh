@@ -2,14 +2,15 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/Tools/Scripts/toolchain.sh"
-require_toolchain
+if [[ -z "${SDKROOT:-}" ]]; then require_toolchain; fi
 OUTPUT="${1:-$ROOT/build/settings-interaction-regression}"
 mkdir -p "$OUTPUT"
 rm -f "$OUTPUT/results.json"
 APP="$OUTPUT/Gaze Settings Fixture.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+ditto "$ROOT/Resources/zh-Hans.lproj" "$APP/Contents/Resources/zh-Hans.lproj"
 python3 "$ROOT/Tests/SettingsInteraction/generate.py" "$OUTPUT/SettingsFixture.swift"
-xcrun swiftc -parse-as-library -target "$(host_target)" \
+xcrun swiftc -parse-as-library -target "$(host_target)" -module-cache-path "$OUTPUT/modules" \
     "$ROOT/Sources/App/Theme.swift" \
     "$ROOT/Sources/Setup/SetupScaffold.swift" \
     "$ROOT/Sources/App/ReleaseNotesView.swift" \
@@ -29,7 +30,8 @@ import plistlib,sys
 with open(sys.argv[1], 'wb') as stream:
     plistlib.dump({'CFBundleIdentifier':'com.gazeunlock.SettingsInteractionFixture',
                   'CFBundleExecutable':'SettingsFixture', 'CFBundleName':'Gaze Settings Fixture',
-                  'CFBundlePackageType':'APPL', 'LSMinimumSystemVersion':'26.0'}, stream)
+                  'CFBundlePackageType':'APPL', 'LSMinimumSystemVersion':'26.0', 'CFBundleDevelopmentRegion':'en'}, stream)
 PY
 codesign --force --sign - "$APP" >/dev/null 2>&1
-"$APP/Contents/MacOS/SettingsFixture" "$OUTPUT" "${@:2}"
+"$APP/Contents/MacOS/SettingsFixture" "$OUTPUT" -AppleLanguages '(en)' "${@:2}"
+"$APP/Contents/MacOS/SettingsFixture" "$OUTPUT" -AppleLanguages '(zh-Hans)' --localized-capture

@@ -122,7 +122,7 @@ struct KeystrokeUnlockBackend: UnlockBackend {
 		#endif
 		guard PasswordReplaySafety.isEnabled else { return .unavailable(PasswordReplaySafety.explanation) }
 		if let blocker = UnlockGuard.embedderBlocker() { return blocker }
-		if !SpoofDetector.isAvailable {
+		if !Preferences.shared.lockScreenFaceMatchOnly, !SpoofDetector.isAvailable {
 			return .unavailable("Anti-spoof protection is enabled, but its model is unavailable. Use macOS authentication until the model is restored.")
 		}
 		do {
@@ -130,7 +130,10 @@ struct KeystrokeUnlockBackend: UnlockBackend {
 				return .needsSetup("Gaze needs your account password to unlock the Mac.")
 			}
 			guard !PasswordVault.isStale else {
-				return .needsSetup("Your Mac password changed. Choose Change to save the new one, and Gaze will unlock again.")
+				return .needsSetup("The saved password needs to be verified again. Choose Change and enter your current Mac password.")
+			}
+			guard !PasswordVault.requiresUnlockCheck else {
+				return .needsSetup("macOS did not confirm the unlock, and Gaze could not check the saved password. Choose Check Unlock in Gaze Settings.")
 			}
 		} catch {
 			return .unavailable("The saved account password could not be accessed. Check Keychain access and try again.")
@@ -145,22 +148,18 @@ struct KeystrokeUnlockBackend: UnlockBackend {
 		throw UnlockError.verificationRequired
 	}
 
-	@MainActor func submitPassword(if stillVerified: () -> Bool, evidenceIsCurrent: () -> Bool) throws {
+	@MainActor func submitPassword(if evidenceIsCurrent: () -> Bool) throws {
 		try PasswordReplaySafety.requireEnabled()
-		guard !PasswordVault.isStale else { throw UnlockError.noPassword }
-		guard stillVerified() else { throw UnlockError.verificationRequired }
+		guard !PasswordVault.requiresUnlockCheck else { throw UnlockError.noPassword }
+		guard evidenceIsCurrent() else { throw UnlockError.verificationRequired }
 		try LockScreenPasswordSubmission.submit(
 			readPassword: PasswordVault.password,
 			currentSession: LockedConsoleSession.current,
-			isEnabled: { PasswordReplaySafety.isEnabled && !Preferences.shared.isPaused && Preferences.shared.unlockBackend == .keystroke },
+			isEnabled: { PasswordReplaySafety.isEnabled && !PasswordVault.requiresUnlockCheck
+				&& !Preferences.shared.isPaused && Preferences.shared.unlockBackend == .keystroke },
 			canPost: { AXIsProcessTrusted() && CGPreflightPostEventAccess() },
 			isVerified: evidenceIsCurrent,
-			prepare: {
-				guard stillVerified() else { throw UnlockError.verificationRequired }
-				// A Space pressed to retry sits in the password field; clear it first
-				// so it isn't prepended to the password.
-				return try Keystrokes.clearFieldEvents() + Keystrokes.passwordEvents($0)
-			},
+			prepare: { try Keystrokes.clearFieldEvents() + Keystrokes.passwordEvents($0) },
 			post: { $0.post(tap: .cghidEventTap) })
 		Self.logger.notice("Password events posted; awaiting macOS screen-unlock confirmation.")
 	}

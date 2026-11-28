@@ -39,9 +39,11 @@ assert(source.includes('SIGNING_FLAGS+=(--timestamp)'));
 assert(source.includes('SIGNING_FLAGS=(--options runtime)'));
 assert(source.indexOf("'^Authority=Developer ID Application: '") < source.indexOf('mv "$STAGE" "$APP"'));
 assert(source.indexOf("'^Timestamp='") < source.indexOf('mv "$STAGE" "$APP"'));
-assert(source.includes('codesign --verify --strict -R "=$REFERENCE_REQUIREMENT"'));
-console.log('PASS: 23 release identity and build-wiring checks; synthetic identities only.');
+const upgradeCheck = source.indexOf('gaze_verify_upgrade_identity "$SIGNING_REFERENCE" "$STAGE"');
+assert(upgradeCheck >= 0 && upgradeCheck < source.indexOf('mv "$STAGE" "$APP"'));
+console.log('PASS: release identity and build-wiring checks; synthetic identities only.');
 NODE
+bash "$ROOT/Tests/Release/signing-upgrade.sh"
 bash "$ROOT/Tests/Release/verify-artifact.sh"
 bash "$ROOT/Tests/Release/preflight-checks.sh"
 bash "$ROOT/Tests/Release/source-archive.sh"

@@ -16,7 +16,7 @@ enum FaceAligner {
 	private static let referenceLeftEye = CGPoint(x: 38.29, y: 112 - 51.69)
 	private static let referenceRightEye = CGPoint(x: 73.53, y: 112 - 51.69)
 
-	private static let context = CIContext(options: [.useSoftwareRenderer: false])
+	private static let context = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
 
 	/// A `side`×`side` BGRA buffer containing the aligned face, or nil if the pupils
 	/// weren't located.

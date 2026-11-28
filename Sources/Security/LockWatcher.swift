@@ -1,8 +1,10 @@
 import AppKit
+import AVFoundation
 import CoreVideo
 import Foundation
 import IOKit
 import IOKit.pwr_mgt
+import notify
 import Observation
 import os
 
@@ -36,9 +38,12 @@ final class LockWatcher {
 	private var didSubmitPassword = false
 	private var submissionID: UUID?
 	private static var submissionBudget = LockScreenSubmissionBudget()
-	private static var manualInputObserved = false
-	/// When the last wake trigger was honoured, so the pair of them counts as one.
-	private var lastWakeTrigger: Date?
+	private var checkedSubmission: String?
+	private var passwordNotice: StalePasswordNotice?
+	private var activation = LockScanActivation()
+	private var activationTask: Task<Void, Never>?
+	private var lateUSB = LateUSBCameraRecovery<LockedConsoleSession>()
+	private var systemSleeping = false
 	/// Block-observer tokens, so `stop()` can actually unregister them.
 	private var observers: [NSObjectProtocol] = []
 	private(set) var isWatching = false
@@ -48,26 +53,16 @@ final class LockWatcher {
 	private var screenSaverRunning = false
 	/// When a look last had to turn the dark-room light on.
 	private static var lightNeededAt: Date?
-	/// Listens for Space on the lock screen so it retries the scan. Started with the
-	/// lock, stopped with the unlock; never runs otherwise.
-	private let spaceMonitor = SpaceKeyMonitor()
-	/// When the monitor last saw Space. A press it saw is a retry request, not typing:
-	/// the input guard forgives exactly one keyDown within 300 ms of it.
-	private var lastSpaceAt: Date?
+	private let shiftMonitor = ShiftKeyMonitor()
 	/// Set once Gaze has explained why it isn't looking on this lock, so the reason
-	/// shows once rather than on every wake and Space press.
+	/// shows once rather than on every wake.
 	private var explainedStandDown = false
-	/// Every Space the monitor has reported. The scan forgives exactly this many key
-	/// presses, so pressing Space repeatedly never reads as typing a password.
-	private var spacePresses = 0
 
 	private let capsule = NotchCapsuleController()
 	/// Checks the window server while the Mac is locked, in case the unlock notification
 	/// never arrives or arrives before the session stops reporting locked.
 	private var unlockWatchdog: Task<Void, Never>?
-	/// After a scan ends with the Mac still locked, waits for the pointer to move and
-	/// looks again, so trying once more does not mean closing the lid.
-	private var pointerRetry: Task<Void, Never>?
+	private var activityRetry: Task<Void, Never>?
 	/// Set by the attempt when the camera never started or stopped sending frames, the
 	/// one failure worth an automatic second try.
 	private var cameraFailed = false
@@ -133,9 +128,6 @@ final class LockWatcher {
 	/// without a login window in front of it.
 	private static let unlockAnimationDuration: TimeInterval = 3.0
 
-	/// Waking posts a system wake and a displays wake, moments apart. Both mean "look
-	/// now", and honouring both would tear the camera down and rebuild it mid-attempt.
-	private static let wakeDebounce: TimeInterval = 3.0
 	/// A beat for the camera to actually be awake before the first frame is asked for.
 	/// Opening it immediately after a wake returns a device that reports running and then
 	/// delivers black frames, which reads to the recogniser as "nobody there". Shorter
@@ -147,16 +139,6 @@ final class LockWatcher {
 	/// press or Escape that woke the Mac is taken before the input snapshot; opening
 	/// the lid involves no key press, so there is nothing to let pass.
 	private static let lidOpenSettle = Duration.milliseconds(150)
-
-	/// Whether the lid is currently open. Desktops report no clamshell state and read
-	/// false here, so they always keep the full settle.
-	private static func lidOpenedRecently() -> Bool {
-		let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
-		guard service != IO_OBJECT_NULL else { return false }
-		defer { IOObjectRelease(service) }
-		guard let state = IORegistryEntryCreateCFProperty(service, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool else { return false }
-		return !state
-	}
 
 	/// How long to wait for the Mac to actually unlock before giving up on it.
 	private static let unlockGracePeriod: TimeInterval = 3.0
@@ -195,17 +177,13 @@ final class LockWatcher {
 	init(store: FaceEnrollmentStore, lockout: LockoutManager) {
 		self.store = store
 		self.lockout = lockout
-		// Main thread only: the monitor's callback runs on the main run loop.
-		spaceMonitor.onSpaceKeyDown = { [weak self] in
-			MainActor.assumeIsolated { self?.handleSpaceKey() }
-		}
 	}
 
 	func start() {
 		guard !isWatching else { return }
-		if AutofillConsoleSession.current() != nil {
+		if let desktop = AutofillConsoleSession.current() {
 			Self.submissionBudget.resetAfterVerifiedUnlock()
-			Self.manualInputObserved = false
+			checkUnconfirmedSubmission(on: desktop)
 		}
 		isWatching = true
 
@@ -220,13 +198,25 @@ final class LockWatcher {
 			centre.addObserver(
 				forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main
 			) { [weak self] _ in
-				MainActor.assumeIsolated { self?.screenLocked() }
+				MainActor.assumeIsolated { self?.scheduleScan(.lock) }
 			})
 		observers.append(
 			centre.addObserver(
 				forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main
 			) { [weak self] _ in
 				MainActor.assumeIsolated { self?.screenUnlocked() }
+			})
+		observers.append(
+			centre.addObserver(
+				forName: .init("com.apple.screenLockUIIsShown"), object: nil, queue: .main
+			) { [weak self] _ in
+				MainActor.assumeIsolated { self?.lockScreenUIShown() }
+			})
+		observers.append(
+			centre.addObserver(
+				forName: .init("com.apple.screenLockUIIsHidden"), object: nil, queue: .main
+			) { [weak self] _ in
+				MainActor.assumeIsolated { self?.lockScreenUIHidden() }
 			})
 
 		// Wake is a workspace notification, not a distributed one, so it needs its own
@@ -237,14 +227,41 @@ final class LockWatcher {
 		for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
 			observers.append(
 				workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-					MainActor.assumeIsolated { self?.wokeUp() }
+					MainActor.assumeIsolated {
+						guard let self else { return }
+						_ = self.activation.observeDisplay(awake: !Self.displaysAreAsleep())
+						self.systemSleeping = false
+						if Self.lockScreenUIIsShowing() {
+							self.screenSaverRunning = false
+							_ = self.activation.observeLockUI(shown: true)
+						}
+						self.scheduleScan(.wake)
+					}
 				})
 		}
+		observers.append(
+			NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasConnectedNotification,
+				object: nil, queue: .main) { [weak self] notification in
+				MainActor.assumeIsolated {
+					guard let device = notification.object as? AVCaptureDevice, CameraDevice.isUSB(device) else { return }
+					self?.recoverOnUSBConnection(deviceID: device.uniqueID)
+				}
+			})
 
 		observers.append(
 			workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) {
 				[weak self] _ in
 				MainActor.assumeIsolated { self?.displaysSlept() }
+			})
+
+		observers.append(
+			workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) {
+				[weak self] _ in
+				MainActor.assumeIsolated {
+				self?.systemSleeping = true
+					self?.screenSaverRunning = false
+					self?.displaysSlept()
+				}
 			})
 
 		// The screen saver covers everything, so a lock reported while it runs must
@@ -263,6 +280,10 @@ final class LockWatcher {
 			})
 
 		Self.logger.notice("Watching for screen lock and wake.")
+		if AutofillConsoleSession.current() == nil, LockedConsoleSession.current() != nil {
+			trackVerifiedLock()
+			ensureActivityRetryIfEligible()
+		}
 	}
 
 	func stop() {
@@ -285,65 +306,121 @@ final class LockWatcher {
 		attemptID = nil
 		unlockWatchdog?.cancel()
 		unlockWatchdog = nil
-		pointerRetry?.cancel()
-		pointerRetry = nil
+		stopActivityRetry()
 		capsule.hide()
 		LockScreenLight.shared.hide()
 		isWatching = false
-		lastWakeTrigger = nil
+		cancelActivation()
+		isLocked = false
+		systemSleeping = false
 		screenSaverRunning = false
-		spaceMonitor.stop()
 		for token in observers {
 			DistributedNotificationCenter.default().removeObserver(token)
 			NSWorkspace.shared.notificationCenter.removeObserver(token)
+			NotificationCenter.default.removeObserver(token)
 		}
 		observers.removeAll()
 	}
 
 	// MARK: - Events
 
-	private func screenLocked() {
-		guard Self.screenIsLocked() else { return }
-		// Warm the models now, while the camera is still off, so the first scan does
-		// not stall loading them mid-loop. Off the main actor, in parallel with the
-		// attempt below; warmUp reloads them if they were unloaded while idle.
-		Task.detached(priority: .userInitiated) { [embedder = store.embedder] in
-			embedder.warmUp()
-			SpoofDetector.shared?.warmUp()
-			IrisLocator.warmUp()
+	private func scheduleScan(_ trigger: LockScanActivation.Trigger) {
+		guard isWatching, attempt == nil else { return }
+		Self.logger.info("Lock scan signal: \(trigger.rawValue, privacy: .public).")
+		activation.signal(trigger, at: .now)
+		guard activationTask == nil else { return }
+		activationTask = Task { [weak self] in
+			while let self, !Task.isCancelled {
+				let verifiedLock = LockedConsoleSession.current() != nil
+				if verifiedLock { self.trackVerifiedLock() }
+				switch self.activation.poll(at: .now, verifiedLock: verifiedLock,
+					displayAwake: !self.systemSleeping && !Self.displaysAreAsleep(), saverRunning: self.saverCoversLockScreen) {
+				case .waiting:
+					do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+				case .finished:
+					self.activationTask = nil
+					return
+				case .expired(let expiredTrigger):
+					self.activationTask = nil
+					Self.logger.notice("Lock scan expired before the display and locked session were ready: \(expiredTrigger.rawValue, privacy: .public).")
+					self.ensureActivityRetryIfEligible()
+					return
+				case .start(let readyTrigger):
+					self.activationTask = nil
+					self.handleReadyLock(readyTrigger)
+					return
+				}
+			}
 		}
-		isLocked = true
+	}
+
+	private func cancelActivationTask() {
+		activationTask?.cancel()
+		activationTask = nil
+	}
+
+	private func cancelActivation() {
+		cancelActivationTask()
+		activation.reset()
+		lateUSB.reset()
+	}
+
+	private func recoverOnUSBConnection(deviceID: String) {
+		guard isWatching, isLocked, attempt == nil, !systemSleeping, !Self.displaysAreAsleep(),
+			!saverCoversLockScreen, Preferences.shared.allowExternalCamera,
+			lateUSB.consume(at: .now, session: LockedConsoleSession.current(),
+				enrolledUSB: store.unlockCamera(allowExternal: true, available: [deviceID]) != nil) else { return }
+		beginAttempt(trigger: "Enrolled USB camera reconnected after wake", retryingLateUSB: true)
+	}
+
+	private func trackVerifiedLock() {
+		guard !isLocked else { return }
 		explainedStandDown = false
-		spaceMonitor.start()
 		closedAttemptLogged = false
 		lastFacePixelBuffer = nil
-		// The screen saver covers the panel, so a lock reported while it runs is
-		// not a moment anyone can see or answer. Dismissing it starts the scan.
-		guard !screenSaverRunning else {
-			Self.logger.notice("Screen locked with the screen saver running; not scanning until it's dismissed.")
-			return
+		isLocked = true
+		startUnlockWatchdog()
+	}
+
+	private func handleReadyLock(_ trigger: LockScanActivation.Trigger) {
+		let settle: Duration
+		switch trigger {
+		case .lock: settle = .zero
+		case .lockUIShown: settle = Self.lidOpenSettle
+		case .saverDismissed: settle = Self.wakeSettle
+		case .wake:
+			let recentInput = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) <= 1
+				|| CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown) <= 1
+			settle = recentInput ? Self.wakeSettle : Self.lidOpenSettle
 		}
-		// An idle Mac usually locks as its display turns off. Scanning then found the
-		// person sitting there and asked for a movement on a black screen, which timed out
-		// and counted as a miss again and again. The display waking starts the scan instead.
-		guard !Self.displaysAreAsleep() else {
-			Self.logger.notice("Screen locked with the display off; waiting for it to wake.")
-			return
-		}
-		beginAttempt(trigger: "Screen locked")
+		beginAttempt(trigger: trigger.rawValue, settle: settle)
+	}
+
+	private func lockScreenUIShown() {
+		guard isWatching else { return }
+		screenSaverRunning = false
+		let displayAwake = !Self.displaysAreAsleep()
+		_ = activation.observeDisplay(awake: displayAwake)
+		_ = activation.observeLockUI(shown: true)
+		if displayAwake { systemSleeping = false }
+		scheduleScan(.lockUIShown)
+	}
+
+	private func lockScreenUIHidden() {
+		guard isWatching, !didSubmitPassword else { return }
+		activation.lockUIHidden()
 	}
 
 	/// The display went dark mid-scan. Nobody can see the panel or answer it, so stop
 	/// without counting anything; waking the display starts again.
 	private func displaysSlept() {
-		lastWakeTrigger = nil
+		cancelActivationTask()
+		lateUSB.reset()
+		activation.displaySlept()
 		// Nobody can see it, and the brightness it boosted should come back down.
 		LockScreenLight.shared.hide()
-		pointerRetry?.cancel()
-		pointerRetry = nil
+		stopActivityRetry()
 		guard attempt != nil else { return }
-		submissionID = nil
-		didSubmitPassword = false
 		Self.logger.notice("Display turned off during a scan; stopping until it wakes.")
 		logAttemptTiming(outcome: "display-slept")
 		recordEndedWithoutGaze(.leftLocked, endReason: "display-slept")
@@ -357,12 +434,12 @@ final class LockWatcher {
 	/// going dark: nobody can see the panel, so there is nothing to answer.
 	private func screenSaverStarted() {
 		screenSaverRunning = true
+		cancelActivationTask()
+		lateUSB.reset()
+		activation.screenSaverStarted()
 		LockScreenLight.shared.hide()
-		pointerRetry?.cancel()
-		pointerRetry = nil
+		stopActivityRetry()
 		guard attempt != nil else { return }
-		submissionID = nil
-		didSubmitPassword = false
 		Self.logger.notice("Screen saver started; not scanning until it's dismissed.")
 		logAttemptTiming(outcome: "screen-saver-started")
 		recordEndedWithoutGaze(.leftLocked, endReason: "saver-started")
@@ -375,105 +452,68 @@ final class LockWatcher {
 	/// The screen saver was dismissed. Scan only if a password is actually
 	/// required now; otherwise the camera stays off.
 	private func screenSaverStopped() {
+		let wasCovering = screenSaverRunning
 		screenSaverRunning = false
-		guard Self.screenIsLocked() else { return }
-		guard !Self.displaysAreAsleep() else { return }
-		isLocked = true
-		spaceMonitor.start()
-		// The key or mouse that dismissed it must not count as input, same as wake.
-		beginAttempt(trigger: "Screen saver dismissed", settle: Self.wakeSettle)
+		guard wasCovering, LockedConsoleSession.current() != nil else { return }
+		scheduleScan(.saverDismissed)
 	}
 
 	/// Whether the screen saver engine is running, in case its start
 	/// notification was never delivered.
-	private static func screenSaverIsRunning() -> Bool {
-		guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.ScreenSaver.Engine"
-			|| !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.ScreenSaver.Engine").isEmpty
-		else { return false }
-		return true
+	private var saverCoversLockScreen: Bool {
+		if Self.lockScreenUIIsShowing() { return false }
+		return screenSaverRunning || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.ScreenSaver.Engine"
+	}
+
+	private static func lockScreenUIIsShowing() -> Bool {
+		var token: Int32 = 0
+		guard notify_register_check("com.apple.sessionagent.screenLockUIIsShowing", &token) == NOTIFY_STATUS_OK else {
+			return false
+		}
+		defer { notify_cancel(token) }
+		var state: UInt64 = 0
+		guard notify_get_state(token, &state) == NOTIFY_STATUS_OK else { return false }
+		return state != 0
 	}
 
 	private static func displaysAreAsleep() -> Bool {
-		CGDisplayIsAsleep(CGMainDisplayID()) != 0
+		var count: UInt32 = 0
+		guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
+			return CGDisplayIsAsleep(CGMainDisplayID()) != 0
+		}
+		var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+		var activeCount: UInt32 = 0
+		guard CGGetActiveDisplayList(count, &displays, &activeCount) == .success, activeCount > 0 else {
+			return CGDisplayIsAsleep(CGMainDisplayID()) != 0
+		}
+		return displays.prefix(Int(activeCount)).allSatisfy { CGDisplayIsAsleep($0) != 0 }
 	}
 
-	/// The Mac woke up. If it woke to a locked screen, look for a face.
-	///
-	/// This is the common case the app used to miss entirely. `com.apple.screenIsLocked`
-	/// fires when the screen *becomes* locked — which, for a Mac that was closed and
-	/// carried somewhere, happened before it went to sleep. Waking it posts no such
-	/// notification, because nothing changed: it was locked then and it is locked now. So
-	/// the most ordinary way anyone meets their lock screen — open the lid — was the one
-	/// way Gaze never ran.
-	private func wokeUp() {
-		// The notification says the machine woke, not that the screen is locked. Ask the
-		// window server rather than assuming, for the same reason the replay path does:
-		// the failure to avoid is typing a password at a screen that is already open.
-		guard Self.screenIsLocked() else { return }
-		// The machine can wake before its display does; the display's own wake follows.
-		guard !Self.displaysAreAsleep() else { return }
-
-		// Waking posts more than one notification — the system wakes, then the displays
-		// do — and both mean the same thing here. Without this, the second one cancels
-		// the attempt the first one started and the camera is torn down and rebuilt.
-		if let last = lastWakeTrigger, Date().timeIntervalSince(last) < Self.wakeDebounce {
-			return
-		}
-		lastWakeTrigger = Date()
-
-		isLocked = true
-		spaceMonitor.start()
-		// The wake arrived while the screen saver still covers everything.
-		guard !screenSaverRunning else {
-			Self.logger.notice("Woke with the screen saver running; not scanning until it's dismissed.")
-			return
-		}
-		// Opening the lid involves no key press, so when the lid is open and nothing
-		// was typed or clicked to wake the Mac, the shorter settle is enough before
-		// the input snapshot is taken.
-		let settle: Duration
-		if CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) > 1.0,
-			CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown) > 1.0 {
-			settle = Self.lidOpenSettle
-			Self.logger.notice("Woke with the lid open and no recent input; using the shorter settle.")
-		} else {
-			settle = Self.wakeSettle
-			Self.logger.notice("Woke via key or mouse; using the full settle.")
-		}
-		beginAttempt(trigger: "Woke to a locked screen", settle: settle)
-	}
-
-	/// Everything both triggers do. Shared so the two cannot drift apart.
+	/// Shared by lock, wake and activity retries.
 	///
 	/// - Parameter settle: how long to wait before opening the camera. Zero when the
 	///   screen locks in front of us, because the hardware is already awake; a beat after
 	///   a wake, because it is not — asking too early returns a camera that reports
 	///   running and delivers black frames for the first second.
-	private func beginAttempt(trigger: String, settle: Duration = .zero) {
-		// Fallback in case the screen saver's start notification never arrived.
-		if Self.screenSaverIsRunning() { screenSaverRunning = true }
-		guard !screenSaverRunning else {
+	private func beginAttempt(trigger: String, settle: Duration = .zero, retryingLateUSB: Bool = false) {
+		guard isWatching, !systemSleeping, !Self.displaysAreAsleep(), let session = LockedConsoleSession.current() else { return }
+		guard !saverCoversLockScreen else {
 			Self.logger.notice("\(trigger, privacy: .public) with the screen saver running; not scanning until it's dismissed.")
 			return
 		}
-		// A wake can arrive without a prior lock notification, so warm here too, in
-		// parallel with the camera start. Off the main actor; a no-op if already warm.
-		Task.detached(priority: .userInitiated) { [embedder = store.embedder] in
-			embedder.warmUp()
-			SpoofDetector.shared?.warmUp()
-			IrisLocator.warmUp()
-		}
-		guard UnlockExecutionPolicy.current.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
+		let executionPolicy = UnlockExecutionPolicy.current
+		guard executionPolicy.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
 			keystrokeSelected: Preferences.shared.unlockBackend == .keystroke) else { return }
-		guard submissionID == nil, Self.submissionBudget.maySubmit, !Self.manualInputObserved else {
-			Self.logger.notice("\(trigger, privacy: .public) ignored: submitting=\(self.submissionID != nil) budget=\(Self.submissionBudget.maySubmit) typed=\(Self.manualInputObserved)")
+		guard submissionID == nil, Self.submissionBudget.maySubmit else {
+			Self.logger.notice("\(trigger, privacy: .public) ignored: one credential submission allowed per lock.")
 			return
 		}
 		guard attempt == nil else { return }
+		lateUSB.reset()
 		guard store.isEnrolled else { return }
-		guard Preferences.shared.unlockBackend != .keystroke || !PasswordVault.isStale else {
+		guard !executionPolicy.permitsPasswordSubmission || !PasswordVault.requiresUnlockCheck else {
 			Self.logger.notice("\(trigger, privacy: .public) with an out-of-date saved password; not looking.")
-			explainStandDown("Your Mac password changed. Update it in Gaze.")
+			explainStandDown("Verify your Mac password again in Gaze.")
 			return
 		}
 		// Paused means paused: no camera, no panel, no indicator light. Checked here
@@ -491,13 +531,12 @@ final class LockWatcher {
 			explainStandDown("Too many tries. Unlock with your password.")
 			return
 		}
-		if UnlockExecutionPolicy.current == .scanOnly {
+		if executionPolicy == .scanOnly {
 			Self.logger.notice("Scan-only diagnostic started. No credential will be read or typed.")
 		}
 
 		Self.logger.notice("\(trigger, privacy: .public) — looking for a face.")
-		pointerRetry?.cancel()
-		pointerRetry = nil
+		stopActivityRetry()
 
 		// A padlock, immediately. It is a statement about the Mac's state, not a claim
 		// that the camera is looking at anyone — that distinction is why the compact
@@ -505,7 +544,6 @@ final class LockWatcher {
 		didSubmitPassword = false
 		pendingLearnedPrint = nil
 		capsule.show(phase: .locked)
-		startUnlockWatchdog()
 		// Every broadcast below is posted beside the capsule update that shows the same
 		// thing, so the panel and any subscriber can never disagree about the state.
 		StateBroadcast.reset()
@@ -513,6 +551,7 @@ final class LockWatcher {
 		GazeStatusBroadcast.screenLocked()
 
 		let identifier = UUID()
+		let wakeStarted = settle > .zero ? ContinuousClock.now : nil
 		attemptID = identifier
 		diagnosticID = identifier
 		attemptStartedAt = .now
@@ -525,8 +564,17 @@ final class LockWatcher {
 		movementPrompt = nil
 		movementLookPasses = nil
 		LockScanDiagnostics.shared.begin(identifier)
+		let faceMatchOnly = Preferences.shared.lockScreenFaceMatchOnly
 		attempt = Task {
+			let embedder = self.store.embedder
+			let warmEmbedding = Task.detached(priority: .userInitiated) { embedder.warmUp() }
+			let warmSpoof = faceMatchOnly ? nil : Task.detached(priority: .userInitiated) { SpoofDetector.shared?.warmUp() }
+			if CameraController.followLightOffered {
+				Task.detached(priority: .utility) { IrisLocator.warmUp() }
+			}
 			defer {
+				warmEmbedding.cancel()
+				warmSpoof?.cancel()
 				IrisLocator.forgetFrame()
 				LockScanDiagnostics.shared.finishScanning(for: identifier)
 				if self.attemptID == identifier {
@@ -546,8 +594,7 @@ final class LockWatcher {
 				CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved))
 			if trigger == "Screen locked", idle > 5 {
 				try? await Task.sleep(for: .milliseconds(300))
-				if Self.screenSaverIsRunning() { self.screenSaverRunning = true }
-				guard !Task.isCancelled, !self.screenSaverRunning else {
+				guard !Task.isCancelled, !self.saverCoversLockScreen else {
 					Self.logger.notice("Screen saver took over the lock; not scanning until it's dismissed.")
 					return
 				}
@@ -587,33 +634,37 @@ final class LockWatcher {
 				}
 				try? await Task.sleep(for: settle)
 				guard !Task.isCancelled else {
+					early?.started.cancel()
 					early?.camera.stop()
 					return
 				}
 			}
-			// Taken after the settle, so the key press or Escape that woke the Mac, or
-			// came with opening the lid, does not read as someone typing a password.
-			let inputSnapshot = LockScreenInputSnapshot.current()
-			// A camera that fails right after a wake usually works a second later, so it
-			// gets one restart. The input snapshot is kept, so a click during the first try
-			// still stops the second.
-			for retry in 0..<2 {
+			let recoveringFromWake = wakeStarted != nil || retryingLateUSB
+			var retry = 0
+			while !Task.isCancelled {
 				self.cameraFailed = false
-				await self.attemptUnlock(inputSnapshot: inputSnapshot, identifier: identifier,
+				await self.attemptUnlock(session: session,
+					identifier: identifier, recoveringFromWake: recoveringFromWake,
+					faceMatchOnly: faceMatchOnly, wakeStarted: wakeStarted,
+					awaitModels: { await warmEmbedding.value; _ = await warmSpoof?.value },
 					prestarted: retry == 0 ? early : nil)
 				if retry == 0 { early = nil }
-				guard self.cameraFailed, retry == 0, !Task.isCancelled, self.isLocked else { break }
-				Self.logger.notice("Camera failed; restarting it once.")
-				try? await Task.sleep(for: .seconds(1))
-				guard !Task.isCancelled else { return }
+				guard self.cameraFailed, !Task.isCancelled, self.isLocked,
+					let delay = LockCameraRecovery.retryDelay(after: retry, waking: recoveringFromWake) else { break }
+				retry += 1
+				Self.logger.notice("Camera failed; restarting capture (retry \(retry)).")
+				do { try await Task.sleep(for: delay) } catch { return }
 			}
-			if !Task.isCancelled, self.isLocked { self.watchPointerForRetry() }
+			if self.attemptID == identifier {
+				self.attempt = nil
+				self.attemptID = nil
+			}
+			if !Task.isCancelled, self.isLocked, Self.submissionBudget.maySubmit {
+				self.ensureActivityRetryIfEligible()
+			}
 		}
 	}
 
-	/// Space on the lock screen means "look again". Stamped first, so the press never
-	/// counts as typing even when a scan is already running; only a still screen with
-	/// no scan in progress starts one.
 	/// Shows why Gaze isn't scanning, briefly and once per lock, instead of doing nothing.
 	private func explainStandDown(_ message: String) {
 		guard isLocked, !explainedStandDown, !Self.displaysAreAsleep() else { return }
@@ -622,37 +673,57 @@ final class LockWatcher {
 		capsule.hide(after: 2.5)
 	}
 
-	private func handleSpaceKey() {
-		lastSpaceAt = Date()
-		spacePresses += 1
-		// Space is an explicit "look again", so it lifts the stand-down that earlier
-		// typing or a click caused for this lock. A password with a space in it is
-		// unaffected: Gaze clears the field before it types.
-		if Self.manualInputObserved, attempt == nil {
-			Self.manualInputObserved = false
-			Self.logger.notice("Space pressed after manual input; looking again.")
-		}
-		guard isLocked, !Self.displaysAreAsleep(), !screenSaverRunning, attempt == nil else {
-			Self.logger.notice("Space ignored: locked=\(self.isLocked) asleep=\(Self.displaysAreAsleep()) saver=\(self.screenSaverRunning) scanning=\(self.attempt != nil)")
-			return
-		}
-		beginAttempt(trigger: "Space pressed on a locked screen")
+	private func stopActivityRetry() {
+		activityRetry?.cancel()
+		activityRetry = nil
+		shiftMonitor.stop()
 	}
 
-	/// Moving the mouse or trackpad after a scan has ended starts a new one. Clicks and
-	/// key presses still stop Gaze for this lock (see `LockScreenInputGuard`).
-	private func watchPointerForRetry() {
-		pointerRetry?.cancel()
-		let moves = CGEventSource.counterForEventType(.hidSystemState, eventType: .mouseMoved)
-		pointerRetry = Task { [weak self] in
+	private func canWaitForActivityRetry(session: LockedConsoleSession) -> Bool {
+		let executionPolicy = UnlockExecutionPolicy.current
+		return isWatching && isLocked && attempt == nil && activationTask == nil
+			&& !systemSleeping && !Self.displaysAreAsleep() && !saverCoversLockScreen
+			&& LockedConsoleSession.current() == session
+			&& submissionID == nil && Self.submissionBudget.maySubmit
+			&& !Preferences.shared.isPaused && lockout.mayAttempt() && store.isEnrolled
+			&& executionPolicy.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
+				keystrokeSelected: Preferences.shared.unlockBackend == .keystroke)
+			&& (!executionPolicy.permitsPasswordSubmission || !PasswordVault.requiresUnlockCheck)
+	}
+
+	private func ensureActivityRetryIfEligible() {
+		guard activityRetry == nil, let session = LockedConsoleSession.current(),
+			canWaitForActivityRetry(session: session) else { return }
+		watchActivityForRetry(session: session)
+	}
+
+	private func watchActivityForRetry(session: LockedConsoleSession) {
+		guard LockedConsoleSession.current() == session else { return }
+		stopActivityRetry()
+		shiftMonitor.start()
+		var retry = LockScreenActivityRetry(pointer: .current(), inputEvents: shiftMonitor.activityCount)
+		Self.logger.notice("Camera scan ended; waiting for mouse or keyboard activity.")
+		activityRetry = Task { [weak self] in
 			while !Task.isCancelled {
-				try? await Task.sleep(for: .milliseconds(500))
-				guard let self, !Task.isCancelled, self.isLocked, !Self.manualInputObserved else { return }
-				guard self.attempt == nil,
-					CGEventSource.counterForEventType(.hidSystemState, eventType: .mouseMoved) != moves
-				else { continue }
-				self.pointerRetry = nil
-				self.beginAttempt(trigger: "Pointer moved on a locked screen")
+				do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+				guard let self, !Task.isCancelled else { return }
+				switch retry.poll(at: .now,
+					eligible: self.canWaitForActivityRetry(session: session),
+					pointer: .current(),
+					inputEvents: self.shiftMonitor.activityCount,
+					primaryButtonDown: LockScreenPointerSnapshot.primaryButtonDown) {
+				case .waiting:
+					continue
+				case .stopped:
+					self.stopActivityRetry()
+				case .start:
+					self.activityRetry = nil
+					self.shiftMonitor.stop()
+					self.beginAttempt(trigger: "Mouse or keyboard activity on a locked screen")
+					if self.attempt == nil {
+						self.ensureActivityRetryIfEligible()
+					}
+				}
 				return
 			}
 		}
@@ -666,7 +737,24 @@ final class LockWatcher {
 			while !Task.isCancelled {
 				try? await Task.sleep(for: .seconds(1))
 				guard let self, !Task.isCancelled, self.isLocked else { return }
-				unlockedReadings = Self.screenIsLocked() ? 0 : unlockedReadings + 1
+				if Self.screenIsLocked() {
+					unlockedReadings = 0
+					if self.activation.observeDisplay(awake: !Self.displaysAreAsleep()) {
+						self.systemSleeping = false
+						Self.logger.notice("Detected display wake while the console was still locked.")
+						self.scheduleScan(.wake)
+					}
+					let lockUIShown = Self.lockScreenUIIsShowing()
+					if lockUIShown { self.screenSaverRunning = false }
+					if self.activation.observeLockUI(shown: lockUIShown) {
+						if !Self.displaysAreAsleep() { self.systemSleeping = false }
+						Self.logger.notice("Detected lock screen UI shown while the console was still locked.")
+						self.scheduleScan(.lockUIShown)
+					}
+					self.ensureActivityRetryIfEligible()
+				} else {
+					unlockedReadings += 1
+				}
 				if unlockedReadings >= 2 {
 					Self.logger.notice("Screen is unlocked but no unlock notification was handled; tidying up.")
 					self.screenUnlocked()
@@ -676,8 +764,34 @@ final class LockWatcher {
 		}
 	}
 
+	private func checkUnconfirmedSubmission(on desktop: AutofillConsoleSession) {
+		if let notice = passwordNotice {
+			passwordNotice = nil
+			if !notice.present(on: desktop) { passwordNotice = notice }
+		}
+		guard let token = PasswordVault.unconfirmedSubmission, checkedSubmission != token else { return }
+		checkedSubmission = token
+		Task { [weak self] in
+			let result = await Task.detached(priority: .utility) { () -> PasswordVault.Verification in
+				guard AutofillConsoleSession.current() == desktop,
+					let saved = try? PasswordVault.password(),
+					AutofillConsoleSession.current() == desktop else { return .unavailable }
+				return PasswordVault.verification(of: saved)
+			}.value
+			guard PasswordVault.resolveUnconfirmedSubmission(token, as: result), let self else { return }
+			let notice: StalePasswordNotice
+			switch result {
+			case .valid: return
+			case .invalid: notice = .mismatch
+			case .unavailable: notice = .checkRequired
+			}
+			if !notice.present(on: desktop) { self.passwordNotice = notice }
+		}
+	}
+
 	private func screenUnlocked(retry: Int = 0) {
-		guard AutofillConsoleSession.current() != nil else {
+		guard isWatching else { return }
+		guard let desktop = AutofillConsoleSession.current() else {
 			// The notification can arrive while the session still reports locked. Returning
 			// here left the panel on the desktop and the camera running, so check again.
 			if retry < 8 {
@@ -685,11 +799,14 @@ final class LockWatcher {
 					MainActor.assumeIsolated { self?.screenUnlocked(retry: retry + 1) }
 				}
 			} else if !Self.screenIsLocked() {
+				cancelActivation()
 				Self.logger.notice("Unlocked into a session Gaze cannot verify; hiding the panel.")
 				StateBroadcast.post(.idle)
 				GazeStatusBroadcast.screenUnlocked(by: .other)
 				isLocked = false
-				spaceMonitor.stop()
+				systemSleeping = false
+				screenSaverRunning = false
+				stopActivityRetry()
 				submissionID = nil
 				didSubmitPassword = false
 				logAttemptTiming(outcome: "unverified")
@@ -704,19 +821,19 @@ final class LockWatcher {
 			}
 			return
 		}
+		cancelActivation()
 		unlockWatchdog?.cancel()
 		unlockWatchdog = nil
-		pointerRetry?.cancel()
-		pointerRetry = nil
+		stopActivityRetry()
 		if let diagnosticID {
 			if didSubmitPassword { LockScanDiagnostics.shared.record(.unlocked, for: diagnosticID) }
 			else { LockScanDiagnostics.shared.finishScanning(for: diagnosticID) }
 		}
 		Self.submissionBudget.resetAfterVerifiedUnlock()
-		Self.manualInputObserved = false
 		submissionID = nil
 		isLocked = false
-		spaceMonitor.stop()
+		systemSleeping = false
+		screenSaverRunning = false
 		StateBroadcast.post(.idle)
 		GazeStatusBroadcast.screenUnlocked(by: didSubmitPassword ? .gaze : .other)
 		// Whatever unlocked the Mac, we are done. Cancelling releases the camera promptly
@@ -724,6 +841,7 @@ final class LockWatcher {
 		attempt?.cancel()
 		attempt = nil
 		attemptID = nil
+		checkUnconfirmedSubmission(on: desktop)
 
 		guard didSubmitPassword else {
 			// Unlocked by other means. Nothing to celebrate — just get out of the way.
@@ -839,19 +957,17 @@ final class LockWatcher {
 
 	// MARK: - Attempt
 
-	private func attemptUnlock(inputSnapshot: LockScreenInputSnapshot, identifier: UUID,
+	private func attemptUnlock(session lockedSession: LockedConsoleSession,
+		identifier: UUID, recoveringFromWake: Bool, faceMatchOnly: Bool,
+		wakeStarted: ContinuousClock.Instant?,
+		awaitModels: () async -> Void,
 		prestarted: (camera: CameraController, started: Task<Void, Never>)? = nil) async {
 		// Any early return below must not leave the early-started camera running.
 		var adoptedPrestarted = false
 		defer {
 			if !adoptedPrestarted, let prestarted {
+				prestarted.started.cancel()
 				prestarted.camera.stop()
-				// Its start may still be in flight; stop again once it lands so a session
-				// that finished starting after the first stop doesn't stay on.
-				Task { @MainActor in
-					await prestarted.started.value
-					prestarted.camera.stop()
-				}
 			}
 		}
 		// Whatever ends the scan — an unlock, a rejection, the lockout, a camera that
@@ -862,120 +978,63 @@ final class LockWatcher {
 			LockScanDiagnostics.shared.record(outcome, for: identifier)
 		}
 		guard UnlockGuard.embedderBlocker() == nil, store.isEnrolled, !store.isCorrupted,
-			let lockedSession = LockedConsoleSession.current() else { report(.verificationUnavailable); return }
+			LockedConsoleSession.current() == lockedSession else { report(.verificationUnavailable); return }
 		// Only switched-on faces may unlock; a face turned off mid-attempt ends the attempt.
 		let allowExternal = Preferences.shared.allowExternalCamera
-		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
-		guard let choice = store.unlockCamera(allowExternal: allowExternal, available: available), !choice.cameraID.isEmpty else { report(.cameraUnavailable); return }
-		let pinnedCamera = choice.cameraID
-		let enrolledFaces = choice.faceIDs
 		let movementCount = Preferences.shared.unlockMovementCount
 		// First matching frame unlocks, when chosen for this movement count. Every frame
 		// still passes the photo and screen check, and movements are still asked for.
-		let instantUnlock = Preferences.shared.instantUnlock(for: movementCount)
+		let instantUnlock = Preferences.shared.lockScreenInstantUnlock
 		// Mask matching only runs alongside a movement challenge, so an upper-face
 		// match is never the sole proof of presence. With the challenge off, the
 		// setting does nothing at the lock screen rather than weakening anything.
 		let maskUnlock = Preferences.shared.unlockWithMask && movementCount != .none
 		let entryEmbedder = Embedders.best().identifier
-		var inputGuard = LockScreenInputGuard(initial: inputSnapshot)
-		// Baseline for the Space forgiveness below. Tracks the re-baseline, so a second
-		// Space mid-scan is forgiven against the first one rather than the attempt start.
-		var spaceBaseline = inputSnapshot
-		var spaceBaselinePresses = spacePresses
-		var otherKeysBaseline = spaceMonitor.otherKeyDowns
-		// When a single unexplained keyDown was first seen. The key counter moves the
-		// instant a key goes down; the Space monitor's report arrives a run-loop turn
-		// later, so the guard briefly waits for it instead of calling it typing.
-		var unexplainedKeySince: Date?
-		func contextIsCurrent() -> Bool {
-			guard !Task.isCancelled, isLocked, !Self.manualInputObserved,
+		func sessionIsCurrent() -> Bool {
+			guard !Task.isCancelled, isLocked,
 				LockedConsoleSession.current() == lockedSession,
+				!systemSleeping, !Self.displaysAreAsleep(), !saverCoversLockScreen,
 				lockout.mayAttempt(), !Preferences.shared.isPaused,
 				UnlockExecutionPolicy.current.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
 					keystrokeSelected: Preferences.shared.unlockBackend == .keystroke),
 				Preferences.shared.unlockMovementCount == movementCount,
+				Preferences.shared.lockScreenFaceMatchOnly == faceMatchOnly,
+				Preferences.shared.lockScreenInstantUnlock == instantUnlock,
 				(Preferences.shared.unlockWithMask && Preferences.shared.unlockMovementCount != .none) == maskUnlock,
 				Embedders.best().identifier == entryEmbedder,
 				!store.isCorrupted, Preferences.shared.allowExternalCamera == allowExternal else { return false }
-			guard let current = store.unlockCamera(allowExternal: allowExternal, available: available),
-				current.cameraID == pinnedCamera, current.faceIDs == enrolledFaces else { return false }
 			return true
 		}
-		func requestIsCurrent() -> Bool {
-			guard contextIsCurrent() else { return false }
-			let current = LockScreenInputSnapshot.current()
-			guard inputGuard.permits(current) else {
-				// Space the monitor saw is a retry request, not typing: forgive exactly
-				// one keyDown within 300 ms of it and re-baseline. Anything else stops
-				// Gaze as before.
-				// With the monitor listening it sees every key on the keyboard, so typing
-				// is any key that isn't Space. The system counter only backs it up, with
-				// one press of slack because it can run ahead of the monitor's report.
-				if spaceMonitor.isListening,
-					spaceMonitor.otherKeyDowns == otherKeysBaseline,
-					current.leftClicks == spaceBaseline.leftClicks,
-					current.rightClicks == spaceBaseline.rightClicks,
-					Int(current.keys &- spaceBaseline.keys) <= spacePresses - spaceBaselinePresses + 1 {
-					lastSpaceAt = nil
-					unexplainedKeySince = nil
-					spaceBaseline = current
-					spaceBaselinePresses = spacePresses
-					inputGuard = LockScreenInputGuard(initial: current)
-					return contextIsCurrent()
-				}
-				// Counted, not timed: every key since the baseline must be a Space the
-				// monitor reported, and no click may have happened.
-				let newKeys = Int(current.keys &- spaceBaseline.keys)
-				let newSpaces = spacePresses - spaceBaselinePresses
-				if newSpaces > 0, newKeys <= newSpaces,
-					current.leftClicks == spaceBaseline.leftClicks,
-					current.rightClicks == spaceBaseline.rightClicks {
-					lastSpaceAt = nil
-					unexplainedKeySince = nil
-					spaceBaseline = current
-					spaceBaselinePresses = spacePresses
-					inputGuard = LockScreenInputGuard(initial: current)
-					return contextIsCurrent()
-				}
-				if spaceMonitor.isListening,
-					current.keys == spaceBaseline.keys &+ 1,
-					current.leftClicks == spaceBaseline.leftClicks,
-					current.rightClicks == spaceBaseline.rightClicks {
-					let since = unexplainedKeySince ?? Date()
-					unexplainedKeySince = since
-					// Long enough for the report, far shorter than any match hold, so a
-					// real keystroke still stops Gaze before it can unlock.
-					if Date().timeIntervalSince(since) < 0.25 { return contextIsCurrent() }
-				}
-				if !Self.manualInputObserved {
-					Self.logger.notice("Manual input observed (keys +\(current.keys &- spaceBaseline.keys), spaces +\(self.spacePresses - spaceBaselinePresses), other keys +\(self.spaceMonitor.otherKeyDowns - otherKeysBaseline), clicks +\(current.leftClicks &- spaceBaseline.leftClicks)/\(current.rightClicks &- spaceBaseline.rightClicks)); yielding to macOS authentication.")
-				}
-				Self.manualInputObserved = true
-				report(.manualInput)
-				capsule.hide()
-				return false
+		guard sessionIsCurrent() else { capsule.hide(); return }
+		let selection = await LockCameraRecovery.discover(waiting: recoveringFromWake && allowExternal && store.anyEnabled,
+			isCurrent: sessionIsCurrent) { () -> (cameraID: String, faceIDs: [UUID])? in
+				let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
+				guard let choice = store.unlockCamera(allowExternal: allowExternal, available: available),
+					available.contains(choice.cameraID) else { return nil }
+				return choice
 			}
-			return true
-		}
-		guard requestIsCurrent() else { capsule.hide(); return }
-		let antiSpoof: AntiSpoofGate? = AntiSpoofGate(spoof: SpoofDetector.shared)
-		if let antiSpoof, !antiSpoof.isActive {
-			report(.verificationUnavailable)
-			Self.logger.error("Anti-spoof protection was requested but its model is unavailable. Refusing password submission.")
-			capsule.update(phase: .unavailable("Gaze can’t check faces right now."))
+		guard let selection else {
+			if sessionIsCurrent() {
+				if allowExternal, let wakeStarted {
+					lateUSB.arm(session: lockedSession, wakeStarted: wakeStarted)
+				}
+				report(.cameraUnavailable)
+				capsule.update(phase: .unavailable("The enrolled camera is unavailable."))
+				Self.logger.notice("No enrolled camera available for this lock scan.")
+			}
 			return
 		}
-		guard requestIsCurrent() else { capsule.hide(); return }
-		// The first recognition used to load both models mid-scan, stalling the loop for
-		// over a second right after the first frame, which the stall check read as a dead
-		// camera. They load here instead, while the camera is still starting.
-		let embedder = store.embedder
-		let warmUp = Task.detached(priority: .userInitiated) {
-			embedder.warmUp()
-			SpoofDetector.shared?.warmUp()
-			IrisLocator.warmUp()
+		let pinnedCamera = selection.cameraID
+		let cameraTransport = CameraDevice.candidates(allowExternal: allowExternal)
+			.first { $0.uniqueID == pinnedCamera }.map { CameraDevice.isUSB($0) ? "usb" : "built-in" } ?? "unavailable"
+		Self.logger.notice("Selected enrolled camera: transport=\(cameraTransport, privacy: .public).")
+		let enrolledFaces = selection.faceIDs
+		func cameraSelectionIsCurrent() -> Bool {
+			guard let current = store.unlockCamera(allowExternal: allowExternal, available: [pinnedCamera]) else { return false }
+			return current.cameraID == pinnedCamera && current.faceIDs == enrolledFaces
 		}
+		func scanIsCurrent() -> Bool { sessionIsCurrent() && cameraSelectionIsCurrent() }
+		let embedder = store.embedder
 		let camera = prestarted?.camera ?? CameraController(accessScope: .lockScreen)
 		adoptedPrestarted = true
 		let cameraRequestedAt = ContinuousClock.now
@@ -984,27 +1043,35 @@ final class LockWatcher {
 		} else {
 			await camera.start(pinnedDeviceID: pinnedCamera)
 		}
-		await warmUp.value
+		cameraRunningAt = camera.state == .running ? .now : nil
 		defer { camera.stop() }
 
-		guard camera.state == .running, camera.boundDeviceID == pinnedCamera, requestIsCurrent() else {
-			if contextIsCurrent() {
-				report(.cameraUnavailable)
-				cameraFailed = true
-			}
+		guard scanIsCurrent() else { return }
+		guard camera.state == .running, camera.boundDeviceID == pinnedCamera else {
+			report(.cameraUnavailable)
+			cameraFailed = camera.state != .denied
 			Self.logger.error("Camera unavailable: \(String(describing: camera.state))")
 			return
 		}
-		cameraRunningAt = .now
+		await awaitModels()
+		guard scanIsCurrent() else { return }
+		let antiSpoof: AntiSpoofGate? = faceMatchOnly ? nil : AntiSpoofGate(spoof: SpoofDetector.shared)
+		if let antiSpoof, !antiSpoof.isActive {
+			report(.verificationUnavailable)
+			Self.logger.error("Anti-spoof protection was requested but its model is unavailable. Refusing password submission.")
+			capsule.update(phase: .unavailable("Gaze can’t check faces right now."))
+			return
+		}
 		// The panel drops as soon as the camera is on, not when its first frame arrives,
 		// so it never lags a second or more behind the camera light.
 		capsule.update(phase: .scanning)
 		var freshFrames = RecognitionFrameGate()
 		var evaluatedContinuity: UInt64?
-		let evaluator = UnlockFrameEvaluator(embedder: store.embedder, faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) }, antiSpoof: antiSpoof, allowsMaskUnlock: maskUnlock)
+		let evaluator = UnlockFrameEvaluator(embedder: embedder, faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) },
+			antiSpoof: antiSpoof, allowsMaskUnlock: maskUnlock, checksReplayBorder: faceMatchOnly)
 		// Under Reduce Motion there is no moving light: Follow the light is left out and
 		// the other offered movements are asked for instead.
-		let challenge: LivenessChallenge? = LivenessChallenge(
+		let challenge: LivenessChallenge? = movementCount == .none ? nil : LivenessChallenge(
 			allowsLook: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
 		var challengeGate = UnlockChallengeGate(requiredActions: movementCount.rawValue)
 		// Opt-in render timing (GAZE_RENDER_DIAGNOSTICS=1). Measurement and logging only:
@@ -1128,7 +1195,7 @@ final class LockWatcher {
 		Self.logger.notice(
 			"""
 			Search starting. embedder=\(self.store.embedder.identifier, privacy: .public) \
-			threshold=\(self.store.embedder.matchThreshold) faces=\(self.store.faces.count)
+			threshold=\(self.store.embedder.matchThreshold) faces=\(self.store.faces.count) faceMatchOnly=\(faceMatchOnly)
 			""")
 
 		// Keeps looking until the person gives up, not until a stopwatch runs out.
@@ -1144,7 +1211,7 @@ final class LockWatcher {
 		// lockout takes over.
 		let attemptDeadline = ContinuousClock.now.advanced(by: .seconds(60))
 		var previousPoll = ContinuousClock.now
-		while requestIsCurrent(), ContinuousClock.now < attemptDeadline {
+		while scanIsCurrent(), ContinuousClock.now < attemptDeadline {
 			let tickStart = ContinuousClock.now
 			let tickGapMs = renderDiagnostics ? renderPreviousTick.map { renderMs($0, tickStart) } ?? 0 : 0
 			if renderDiagnostics { renderPreviousTick = tickStart }
@@ -1167,8 +1234,12 @@ final class LockWatcher {
 				catch { return }
 			}
 			previousPoll = .now
-			guard requestIsCurrent(), camera.state == .running,
-				camera.boundDeviceID == pinnedCamera else { return }
+			guard scanIsCurrent() else { return }
+			guard camera.state == .running, camera.boundDeviceID == pinnedCamera else {
+				report(.cameraStalled)
+				cameraFailed = true
+				return
+			}
 			switch freshFrames.observe(id: camera.frameID, capturedAt: camera.lastFrameCapturedAt, now: .now) {
 			case .stalled:
 				report(freshFrames.hasReceivedFrame ? .cameraStalled : .firstFrameTimeout)
@@ -1200,6 +1271,7 @@ final class LockWatcher {
 					shownAt = Date()
 				}
 				if !continuous {
+					if faceMatchOnly { await evaluator.resetSpoofCues() }
 					matchingHold.reset()
 					rejectionHold.reset()
 					trackedBox = nil
@@ -1239,6 +1311,7 @@ final class LockWatcher {
 				Self.lightNeededAt = Date()
 			}
 			guard !camera.faceMissing, var sample = camera.sample else {
+				if faceMatchOnly { await evaluator.resetSpoofCues() }
 				lastAbsence = camera.absence?.summary ?? "no sample"
 				// Lost for a moment mid-movement: a nod can tip the face out of detection.
 				// A second face in frame is never ridden out.
@@ -1272,6 +1345,14 @@ final class LockWatcher {
 			// subject reordered to the front: overlap re-finds it without embedding
 			// the other faces when it is still there.
 			var candidates = [sample] + sample.bystanders
+			if faceMatchOnly, candidates.count > 1 {
+				await evaluator.resetSpoofCues()
+				matchingHold.reset()
+				rejectionHold.reset()
+				trackedBox = nil
+				lastAbsence = "multiple faces"
+				continue
+			}
 			if let trackedBox {
 				candidates.sort {
 					Self.overlap($0.boundingBox, trackedBox) > Self.overlap($1.boundingBox, trackedBox)
@@ -1283,6 +1364,7 @@ final class LockWatcher {
 			}
 			let usable = candidates.filter { FrameQuality.rejection($0) == nil }
 			guard !usable.isEmpty else {
+				if faceMatchOnly { await evaluator.resetSpoofCues() }
 				// Motion blur mid-movement is the movement, not a new attempt.
 				if !ridesOutInterruption("frame quality") {
 					matchingHold.reset()
@@ -1315,6 +1397,7 @@ final class LockWatcher {
 			let sampleFrameID = camera.frameID
 			let sampleContinuity = camera.evidenceContinuity.revision
 			if evaluatedContinuity != sampleContinuity {
+				if faceMatchOnly { await evaluator.resetSpoofCues() }
 				matchingHold.reset()
 				rejectionHold.reset()
 				trackedBox = nil
@@ -1346,12 +1429,17 @@ final class LockWatcher {
 			// above is still correct after the swap.
 			if let matchedSample { sample = matchedSample }
 			if renderDiagnostics { tickInferenceMs = renderMs(inferenceStarted, ContinuousClock.now) }
-			guard requestIsCurrent(), camera.state == .running,
-				camera.boundDeviceID == pinnedCamera else { return }
+			guard scanIsCurrent() else { return }
+			guard camera.state == .running, camera.boundDeviceID == pinnedCamera else {
+				report(.cameraStalled)
+				cameraFailed = true
+				return
+			}
 			let evaluatedAt = ContinuousClock.now
 			let age = sampleCapturedAt.duration(to: evaluatedAt)
 			let continuityIntact = camera.evidenceContinuity.permits(sampleContinuity, at: evaluatedAt)
 			guard continuityIntact, age <= CameraFrameLease.maximumAge else {
+				if faceMatchOnly { await evaluator.resetSpoofCues() }
 				if challengeGate.isPresented {
 					let duration = inferenceStarted.duration(to: evaluatedAt).components
 					let milliseconds = duration.seconds * 1_000 + duration.attoseconds / 1_000_000_000_000_000
@@ -1481,7 +1569,7 @@ final class LockWatcher {
 		// Remember the matched frame for learning, but only a full-face match —
 			// a mask-path print lives in the same space but describes half a face,
 			// and learned prints must stay comparable with the originals.
-			if !result.viaUpperFace, let matchedPrint = result.matchedPrint {
+			if !faceMatchOnly, !result.viaUpperFace, let matchedPrint = result.matchedPrint {
 				pendingLearnedPrint = (matchedPrint, face.id)
 			}
 
@@ -1489,7 +1577,7 @@ final class LockWatcher {
 				// One frame the classifier doubts: skip it without counting it either way.
 				// Only a frame that passes every check can complete the hold below.
 				if case .suspect(let score) = decision {
-					Self.logger.notice("Frame skipped: the photo classifier flagged it (\(String(format: "%.3f", score), privacy: .public)).")
+					Self.logger.notice("Frame skipped: the replay check flagged it (\(String(format: "%.3f", score), privacy: .public)).")
 					matchingHold.reset()
 					suspectFrames += 1
 					continue
@@ -1632,34 +1720,34 @@ final class LockWatcher {
 
 			func evidenceIsCurrent() -> Bool {
 				let now = ContinuousClock.now
-				return contextIsCurrent() && challengeGate.isVerified && camera.state == .running
+				return sessionIsCurrent() && cameraSelectionIsCurrent() && challengeGate.isVerified && camera.state == .running
 					&& camera.evidenceContinuity.permits(sampleContinuity, at: now)
 					&& camera.boundDeviceID == pinnedCamera && capsule.canPresentGuidance
 					&& sampleCapturedAt <= now && sampleCapturedAt.duration(to: now) <= CameraFrameLease.maximumAge
 			}
-			func proofStillCurrent() -> Bool {
-				requestIsCurrent() && evidenceIsCurrent()
-			}
-			guard proofStillCurrent() else {
+			guard evidenceIsCurrent() else {
 				capsule.hide()
 				return
 			}
 			guard UnlockExecutionPolicy.current.permitsPasswordSubmission else {
 				report(.scanOnlyPassed)
-				Self.logger.notice("Scan-only diagnostic passed: identity, configured anti-spoof and \(challengeGate.requiredActions) movement response(s) verified. No credential was read or typed; unlock manually.")
+				Self.logger.notice("Scan-only diagnostic passed: identity verified; faceMatchOnly=\(faceMatchOnly) movements=\(challengeGate.requiredActions). No credential was read or typed; unlock manually.")
 				capsule.hide(after: 0.8)
 				return
 			}
 
 			guard Self.submissionBudget.reserve() else { return }
 			do {
-				try KeystrokeUnlockBackend().submitPassword(if: proofStillCurrent, evidenceIsCurrent: evidenceIsCurrent)
+				try KeystrokeUnlockBackend().submitPassword(if: evidenceIsCurrent)
 			} catch {
 				report(.submissionStopped)
 				didSubmitPassword = false
 				// The face matched; typing failed. Not a failed face, so not counted.
 				StateBroadcast.post(.failed)
-				updateCapsule("unavailable", .unavailable("Couldn’t type your password. Use it to unlock."))
+				let message = error is PasswordVault.AccessError
+					? "Complete Check Unlock in Gaze Settings."
+					: "Couldn’t type your password. Use it to unlock."
+				updateCapsule("unavailable", .unavailable(message))
 				Self.logger.error("Unlock failed: \(error.localizedDescription)")
 				return
 			}
@@ -1679,27 +1767,17 @@ final class LockWatcher {
 			DispatchQueue.main.asyncAfter(deadline: .now() + Self.unlockGracePeriod) {
 				[weak self] in
 				guard let self, self.isLocked, self.submissionID == receiptID else { return }
+				if AutofillConsoleSession.current() != nil {
+					self.screenUnlocked()
+					return
+				}
 				LockScanDiagnostics.shared.record(.submissionUnconfirmed, for: identifier)
 				Self.logger.notice("Screen did not unlock after submitting; withdrawing.")
 				self.submissionID = nil
 				self.didSubmitPassword = false
 				self.capsule.hide()
-				// The face already passed, so the usual reason is a saved password that no
-				// longer matches the account. Check once, off the main thread; if so, stop
-				// typing it and don't count the face against the lockout.
-				Task.detached(priority: .userInitiated) {
-					let stillMatches = (try? PasswordVault.password()).flatMap { $0 }.map { PasswordVault.verify($0) } ?? true
-					await MainActor.run {
-						if stillMatches {
-							self.lockout.recordFailure()
-						} else {
-							PasswordVault.isStale = true
-							StalePasswordNotice.post()
-							Self.logger.error("The saved password no longer matches this account; Gaze stops typing it until a new one is saved.")
-						}
-						StateBroadcast.post(self.lockout.isLockedOut ? .lockedOut : .failed)
-					}
-				}
+				PasswordVault.markSubmissionUnconfirmed()
+				StateBroadcast.post(.failed)
 			}
 			return
 		}

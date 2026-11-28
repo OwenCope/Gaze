@@ -14,6 +14,10 @@ enum SecureVault {
 	private static let keyAccount = "vault-key"
 	private static let logger = Logger(subsystem: "com.gazeunlock.Gaze", category: "SecureVault")
 
+	enum Access {
+		case setup, noninteractive
+	}
+
 	enum VaultError: LocalizedError {
 		case enclaveUnavailable
 		case corrupted
@@ -38,35 +42,18 @@ enum SecureVault {
 
 	// MARK: - Key material
 
-	/// The key, once read. Every vault read and write needs it, and each Keychain read of
-	/// it can put a password prompt in front of the user when macOS does not recognise
-	/// this copy of the app (a new signature, a moved build). One read per launch.
-	nonisolated(unsafe) private static var cachedKey: SecureEnclave.P256.KeyAgreement.PrivateKey?
-	/// Set when the user dismissed or failed that prompt. Asking again on every frame
-	/// is what turned one prompt into an endless stream; relaunching asks once more.
-	nonisolated(unsafe) private static var keyAccessRefused = false
 	private static let keyLock = NSLock()
 
-	private static func enclaveKey(createIfMissing: Bool) throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
+	private static func enclaveKey(createIfMissing: Bool, access: Access) throws -> SecureEnclave.P256.KeyAgreement.PrivateKey {
 		guard SecureEnclave.isAvailable else { throw VaultError.enclaveUnavailable }
-		keyLock.lock()
-		defer { keyLock.unlock() }
-		if let cachedKey { return cachedKey }
-		guard !keyAccessRefused else { throw Keychain.ReadError.status(errSecUserCanceled) }
-
-		let blob: Data?
-		do {
-			blob = try Keychain.load(keyAccount)
-		} catch Keychain.ReadError.status(let status)
-			where status == errSecUserCanceled || status == errSecAuthFailed || status == errSecInteractionNotAllowed
-		{
-			keyAccessRefused = true
-			throw Keychain.ReadError.status(status)
+		if access == .noninteractive {
+			guard keyLock.try() else { throw Keychain.ReadError.status(errSecInteractionNotAllowed) }
+		} else {
+			keyLock.lock()
 		}
-		if let blob {
-			let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
-			cachedKey = key
-			return key
+		defer { keyLock.unlock() }
+		if let blob = try read(keyAccount, access: access) {
+			return try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
 		}
 		guard createIfMissing else { throw VaultError.missingKey }
 
@@ -74,17 +61,23 @@ enum SecureVault {
 		guard Keychain.write(key.dataRepresentation, to: keyAccount) else {
 			throw VaultError.writeFailed
 		}
-		cachedKey = key
 		logger.info("Created a new Secure Enclave vault key.")
 		return key
+	}
+
+	private static func read(_ account: String, access: Access) throws -> Data? {
+		switch access {
+		case .noninteractive: return try Keychain.load(account, allowingInteraction: false)
+		case .setup: return try Keychain.loadForSetup(account) { AutofillConsoleSession.current() != nil }
+		}
 	}
 
 	/// A symmetric key derived by having the Enclave key agree with its own public key.
 	///
 	/// Deterministic, so it reconstitutes across launches, but only ever computable
 	/// inside the Enclave that holds the private half.
-	private static func symmetricKey(createIfMissing: Bool) throws -> SymmetricKey {
-		let key = try enclaveKey(createIfMissing: createIfMissing)
+	private static func symmetricKey(createIfMissing: Bool, access: Access) throws -> SymmetricKey {
+		let key = try enclaveKey(createIfMissing: createIfMissing, access: access)
 		let shared = try key.sharedSecretFromKeyAgreement(with: key.publicKey)
 		// The salt keeps the old name deliberately. It is a cryptographic constant,
 		// not a label: every key ever derived came from these exact bytes, and
@@ -102,10 +95,11 @@ enum SecureVault {
 
 	/// Encrypts and stores a value. AES-GCM authenticates as well as encrypts, so a
 	/// tampered blob fails to open rather than decoding to attacker-chosen data.
-	static func store<T: Encodable>(_ value: T, as account: String) throws {
+	static func store<T: Encodable>(_ value: T, as account: String, access: Access = .noninteractive) throws {
 		let plaintext = try JSONEncoder().encode(value)
-		let sealed = try AES.GCM.seal(plaintext, using: symmetricKey(createIfMissing: true))
+		let sealed = try AES.GCM.seal(plaintext, using: symmetricKey(createIfMissing: true, access: access))
 		guard let combined = sealed.combined else { throw VaultError.corrupted }
+		if access == .setup { _ = try read(account, access: access) }
 		guard Keychain.write(combined, to: account) else { throw VaultError.writeFailed }
 	}
 
@@ -113,10 +107,10 @@ enum SecureVault {
 	///
 	/// Throws — rather than returning nil — when a blob exists but will not open, so
 	/// callers can fail closed on tampering instead of treating it as "not enrolled".
-	static func load<T: Decodable>(_ type: T.Type, from account: String) throws -> T? {
-		guard let combined = try Keychain.load(account) else { return nil }
+	static func load<T: Decodable>(_ type: T.Type, from account: String, access: Access = .noninteractive) throws -> T? {
+		guard let combined = try read(account, access: access) else { return nil }
 		let box = try AES.GCM.SealedBox(combined: combined)
-		let plaintext = try AES.GCM.open(box, using: symmetricKey(createIfMissing: false))
+		let plaintext = try AES.GCM.open(box, using: symmetricKey(createIfMissing: false, access: access))
 		return try JSONDecoder().decode(type, from: plaintext)
 	}
 
@@ -127,7 +121,6 @@ enum SecureVault {
 	/// Destroys the vault key, which renders every stored blob permanently unreadable.
 	static func destroy() throws {
 		try remove(keyAccount)
-		keyLock.withLock { cachedKey = nil }
 		logger.notice("Vault key deletion confirmed.")
 	}
 }

@@ -2,6 +2,7 @@ import Accelerate
 import CoreML
 import CoreVideo
 import Foundation
+import OSLog
 import Vision
 
 /// A fixed-length numeric description of a face, comparable by cosine similarity.
@@ -202,15 +203,17 @@ struct CoreMLEmbedder: FaceEmbedder, @unchecked Sendable {
 	/// and low-light validation are still required with the actual bundled weights.
 	let matchThreshold: Float = 0.45
 
-	private let slot: ModelSlot<MLModel>
+	private struct Network {
+		let model: MLModel
+		let inputName: String
+		let outputName: String
+		let scratch: TensorScratch
+	}
+
+	private static let side = 112
+	private static let logger = Logger(subsystem: "com.gazeunlock.Gaze", category: "FaceEmbedder")
+	private let slot: ModelSlot<Network>
 	private let predictionLock = NSLock()
-	private let inputName: String
-	private let outputName: String
-	private let side: Int
-	/// Reuse buffers sized by `side`: one output tensor plus three planar byte planes.
-	/// Copies of the embedder share one scratch (like the lock); every access happens
-	/// under `predictionLock`, which now covers filling as well as predicting.
-	private let scratch: TensorScratch
 
 	/// Bump whenever the bundled model file changes. It becomes part of the print's
 	/// `source`, and prints with different sources never compare (similarity returns 0).
@@ -218,48 +221,46 @@ struct CoreMLEmbedder: FaceEmbedder, @unchecked Sendable {
 	/// space against the new one — it invalidates old enrolments and forces a re-enrol.
 	static let modelTag = "arcface-2.73"
 
-	init?() {
-		guard let url = Bundle.main.url(forResource: "FaceEmbedding", withExtension: "mlmodelc") else { return nil }
-		let slot = ModelSlot<MLModel> { try? MLModel(contentsOf: url) }
-		// Validate from this first load; the instance stays resident in the slot.
-		guard let model = slot.withModel({ $0 }) else { return nil }
+	init?(modelURL: URL? = Bundle.main.url(forResource: "FaceEmbedding", withExtension: "mlmodelc")) {
+		guard let modelURL else { return nil }
+		identifier = "coreml:\(Self.side)x\(Self.side):\(Self.modelTag)"
+		slot = ModelSlot(load: { Self.loadNetwork(at: modelURL) })
+	}
 
-		// Models in this family take a planar [1, 3, S, S] tensor rather than an image
-		// feature, so accept a multi-array input and read the side length from its shape.
-		let inputs = model.modelDescription.inputDescriptionsByName
-		let outputs = model.modelDescription.outputDescriptionsByName
-		guard
-			inputs.count == 1, let input = inputs.values.first,
-			let constraint = input.multiArrayConstraint,
-			constraint.shape.count == 4,
-			constraint.shape[0].intValue == 1, constraint.shape[1].intValue == 3,
-			constraint.shape[2] == constraint.shape[3],
-			(16...1024).contains(constraint.shape[3].intValue),
-			outputs.count == 1, let output = outputs.values.first,
-			output.multiArrayConstraint != nil
-		else { return nil }
-
-		self.slot = slot
-		self.inputName = input.name
-		self.outputName = output.name
-		self.side = constraint.shape[3].intValue
-		guard let scratch = TensorScratch(side: self.side) else { return nil }
-		self.scratch = scratch
-		// Version the identifier so swapping models invalidates old enrolments rather
-		// than silently comparing prints from different feature spaces.
-		self.identifier = "coreml:\(self.side)x\(self.side):\(Self.modelTag)"
+	private static func loadNetwork(at url: URL) -> Network? {
+		do {
+			let model = try MLModel(contentsOf: url)
+			let inputs = model.modelDescription.inputDescriptionsByName
+			let outputs = model.modelDescription.outputDescriptionsByName
+			guard inputs.count == 1, let input = inputs.values.first,
+				input.multiArrayConstraint?.shape.map(\.intValue) == [1, 3, side, side],
+				outputs.count == 1, let output = outputs.values.first,
+				output.multiArrayConstraint?.shape.map(\.intValue) == [1, 512],
+				let scratch = TensorScratch(side: side) else {
+				logger.error("Unexpected face embedding model input or output.")
+				return nil
+			}
+			return Network(model: model, inputName: input.name, outputName: output.name, scratch: scratch)
+		} catch {
+			logger.error("Could not load the face embedding model: \(error.localizedDescription)")
+			return nil
+		}
 	}
 
 	func warmUp() {
-		slot.preload()
-		guard let tensor = try? MLMultiArray(shape: [1, 3, NSNumber(value: side), NSNumber(value: side)], dataType: .float32),
-			let input = try? MLDictionaryFeatureProvider(dictionary: [inputName: MLFeatureValue(multiArray: tensor)])
-		else { return }
-		_ = slot.withModel { try? $0.prediction(from: input) }
+		_ = slot.withModel { network in
+			predictionLock.withLock {
+				let tensor = network.scratch.tensor
+				memset(tensor.dataPointer, 0, tensor.count * MemoryLayout<Float>.stride)
+				guard let input = try? MLDictionaryFeatureProvider(
+					dictionary: [network.inputName: MLFeatureValue(multiArray: tensor)]) else { return }
+				_ = try? network.model.prediction(from: input)
+			}
+		}
 	}
 
 	func embed(_ sample: FaceSample) -> Faceprint? {
-		guard let crop = FaceAligner.alignedCrop(sample, side: side) else { return nil }
+		guard let crop = FaceAligner.alignedCrop(sample, side: Self.side) else { return nil }
 		return predict(crop)
 	}
 
@@ -267,6 +268,7 @@ struct CoreMLEmbedder: FaceEmbedder, @unchecked Sendable {
 	/// same model — the half a mask leaves visible, in the same feature space so
 	/// it compares against prints captured the same way at enrolment.
 	func embedUpperFace(_ sample: FaceSample) -> Faceprint? {
+		let side = Self.side
 		guard let crop = FaceAligner.alignedCrop(sample, side: side) else { return nil }
 		guard CVPixelBufferLockBaseAddress(crop, []) == kCVReturnSuccess else { return nil }
 		defer { CVPixelBufferUnlockBaseAddress(crop, []) }
@@ -296,17 +298,17 @@ struct CoreMLEmbedder: FaceEmbedder, @unchecked Sendable {
 	private func predict(_ crop: CVPixelBuffer) -> Faceprint? {
 		// Local reference: the slot lock is released before predicting, so an
 		// unload sweep never waits on a frame (and vice versa beyond a load).
-		guard let model = slot.withModel({ $0 }) else { return nil }
+		guard let network = slot.withModel({ $0 }) else { return nil }
 		guard
 			let output = predictionLock.withLock({ () -> MLFeatureProvider? in
-				guard let tensor = self.fillTensor(from: crop),
+				guard let tensor = self.fillTensor(from: crop, scratch: network.scratch),
 					let input = try? MLDictionaryFeatureProvider(
-						dictionary: [self.inputName: MLFeatureValue(multiArray: tensor)])
+						dictionary: [network.inputName: MLFeatureValue(multiArray: tensor)])
 				else { return nil }
-				return try? model.prediction(from: input)
+				return try? network.model.prediction(from: input)
 			}),
-			let array = output.featureValue(for: outputName)?.multiArrayValue,
-			(1...4096).contains(array.count)
+			let array = output.featureValue(for: network.outputName)?.multiArrayValue,
+			array.count == 512
 		else { return nil }
 
 		// L2-normalise. These embeddings are trained so identity lives in direction, not
@@ -338,7 +340,8 @@ struct CoreMLEmbedder: FaceEmbedder, @unchecked Sendable {
 	/// and 127.5/128 are exactly representable in binary32, the byte-to-float conversion
 	/// is exact, and scaling by a power of two is exact, so this performs the same single
 	/// rounding of the same real value as `(c - 127.5) / 128.0` — bit-identical output.
-	private func fillTensor(from buffer: CVPixelBuffer) -> MLMultiArray? {
+	private func fillTensor(from buffer: CVPixelBuffer, scratch: TensorScratch) -> MLMultiArray? {
+		let side = Self.side
 		guard
 			CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
 			CVPixelBufferGetWidth(buffer) == side, CVPixelBufferGetHeight(buffer) == side,

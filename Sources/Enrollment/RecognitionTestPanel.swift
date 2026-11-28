@@ -65,7 +65,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 								VStack(alignment: .leading, spacing: 6) {
 									Text(readout.complete ? "Movement complete" : "One small movement")
 										.font(.callout.weight(.medium)).foregroundStyle(Theme.secondaryLabel)
-									Text(readout.instruction)
+									Text(LocalizedStringKey(readout.instruction))
 										.font(.system(size: 22, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
 										.accessibilityLabel(readout.instruction)
 										.help(readout.instruction)
@@ -97,9 +97,9 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 							ForEach(rows.indices, id: \.self) { index in
 								let row = rows[index]
 								HStack(alignment: .firstTextBaseline) {
-									Text(row.0).foregroundStyle(Theme.secondaryLabel)
+									Text(LocalizedStringKey(row.0)).foregroundStyle(Theme.secondaryLabel)
 									Spacer()
-									Text(row.1).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
+									Text(LocalizedStringKey(row.1)).monospacedDigit().multilineTextAlignment(.trailing).textSelection(.enabled)
 								}.font(.caption).padding(.vertical, 7)
 								if index != rows.indices.last { Divider() }
 							}
@@ -132,7 +132,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 	private var statusPill: some View {
 		HStack(spacing: 8) {
 			Circle().fill(isRecognised ? Theme.faceID : Color.white.opacity(0.5)).frame(width: 8, height: 8)
-			Text(readout.status).font(.callout.weight(.semibold)).foregroundStyle(.white)
+			Text(LocalizedStringKey(readout.status)).font(.callout.weight(.semibold)).foregroundStyle(.white)
 		}
 		.padding(.horizontal, 12).padding(.vertical, 7)
 		// Dark glass in both modes: it sits on the camera image, under white text.

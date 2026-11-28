@@ -548,7 +548,7 @@ struct SettingsSection<Content: View>: View {
 			} header: {
 				sectionHeader
 			} footer: {
-				if let footer, !footer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(footer) }
+				if let footer, !footer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(LocalizedStringKey(footer)) }
 			}
 		} else {
 			legacyBody
@@ -568,7 +568,7 @@ struct SettingsSection<Content: View>: View {
 			.glassSurface(fill: groupFill)
 
 			if let footer, !footer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-				Text(footer)
+				Text(LocalizedStringKey(footer))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.fixedSize(horizontal: false, vertical: true)
@@ -580,13 +580,13 @@ struct SettingsSection<Content: View>: View {
 	@ViewBuilder private var sectionHeader: some View {
 		if let title {
 			HStack {
-				Text(title)
+				Text(LocalizedStringKey(title))
 					.font(Typography.groupTitle)
 					.foregroundStyle(Theme.secondaryLabel)
 				if let info, !info.isEmpty {
 					Spacer()
 					InfoButton(title: "About \(title)", opensOnHover: true) {
-						Text(info)
+						Text(LocalizedStringKey(info))
 					}
 				}
 			}
@@ -682,9 +682,9 @@ struct SettingRow<Trailing: View>: View {
 							.accessibilityHidden(true)
 					}
 					VStack(alignment: .leading, spacing: 3) {
-						Text(title)
+						Text(LocalizedStringKey(title))
 						if let detail {
-							Text(detail).font(.callout).foregroundStyle(.secondary)
+							Text(LocalizedStringKey(detail)).font(.callout).foregroundStyle(.secondary)
 								.fixedSize(horizontal: false, vertical: true)
 						}
 					}
@@ -713,12 +713,12 @@ struct SettingRow<Trailing: View>: View {
 				IconTile(symbol: symbol, tint: symbolTint, isEnabled: isEnabled)
 			}
 			VStack(alignment: .leading, spacing: 2) {
-				Text(title)
+				Text(LocalizedStringKey(title))
 					.font(Typography.row)
 					.foregroundStyle(isEnabled ? Theme.label : Theme.tertiaryLabel)
 					.fixedSize(horizontal: false, vertical: true)
 				if let detail {
-					Text(detail)
+					Text(LocalizedStringKey(detail))
 						.font(Typography.detail)
 						.foregroundStyle(Theme.secondaryLabel)
 						.fixedSize(horizontal: false, vertical: true)
@@ -752,8 +752,8 @@ struct SettingToggle: View {
 	var body: some View {
 		if nativeForm {
 			Toggle(isOn: $isOn) {
-				Text(title)
-				if let detail { Text(detail) }
+				Text(LocalizedStringKey(title))
+				if let detail { Text(LocalizedStringKey(detail)) }
 			}
 			.disabled(!isEnabled)
 		} else {
@@ -831,7 +831,7 @@ struct StatusLine: View {
 				// The readiness line flips between warning and error as unlock setup
 				// changes underneath it, so the glyph rolls over rather than cutting.
 				.contentTransition(.symbolEffect(.replace.downUp))
-			Text(message)
+			Text(LocalizedStringKey(message))
 				.font(Typography.detail)
 				.foregroundStyle(Theme.secondaryLabel)
 				.fixedSize(horizontal: false, vertical: true)
@@ -1108,7 +1108,7 @@ struct InfoButton<Content: View>: View {
 		.onHover { buttonHovered = $0 }
 		.popover(isPresented: $isShowing, arrowEdge: .bottom) {
 			VStack(alignment: .leading, spacing: 10) {
-				Text(title)
+				Text(LocalizedStringKey(title))
 					.font(Typography.groupTitle)
 					.foregroundStyle(Theme.label)
 				content

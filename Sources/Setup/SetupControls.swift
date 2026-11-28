@@ -20,7 +20,7 @@ struct SetupButton: View {
 
 	private var button: some View {
 		Button(action: action) {
-			Text(title)
+			Text(LocalizedStringKey(title))
 				.font(.body.weight(.semibold).scaled(by: 14.0 / 13.0))
 				.frame(minWidth: 132)
 		}
@@ -32,7 +32,7 @@ struct SetupSecondaryButton: View {
 	var action: () -> Void
 
 	var body: some View {
-		Button(title, action: action)
+		Button(LocalizedStringKey(title), action: action)
 			.buttonStyle(.glass)
 			.buttonBorderShape(.capsule)
 			.controlSize(.regular)

@@ -30,8 +30,16 @@ final class SettingsNavigator {
 	private var nextToken: UInt64 = 0
 
 	func openUpdates() {
+		open(pane: "general", section: "updatesSection")
+	}
+
+	func openUnlock() {
+		open(pane: "face", section: "unlockSection")
+	}
+
+	private func open(pane: String, section: String) {
 		nextToken &+= 1
-		pending = Request(pane: "general", section: "updatesSection", token: nextToken)
+		pending = Request(pane: pane, section: section, token: nextToken)
 		presentSettings?()
 	}
 }
