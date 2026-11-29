@@ -34,12 +34,12 @@ final class LivenessChallenge {
 
 		var prompt: String {
 			switch self {
-			case .turnLeft: return "Turn slightly left"
-			case .turnRight: return "Turn slightly right"
-			case .nod: return "Nod your head"
-			case .blink: return "Blink"
-			case .openMouth: return "Open your mouth"
-			case .lookLeft, .lookRight: return "Follow the light with your eyes"
+			case .turnLeft: return tr("Turn slightly left", "稍微向左转头")
+			case .turnRight: return tr("Turn slightly right", "稍微向右转头")
+			case .nod: return tr("Nod your head", "点头")
+			case .blink: return tr("Blink", "眨眼")
+			case .openMouth: return tr("Open your mouth", "张嘴")
+			case .lookLeft, .lookRight: return tr("Follow the light with your eyes", "用眼睛跟随光标")
 			}
 		}
 
@@ -209,10 +209,10 @@ final class LivenessChallenge {
 	var guidancePrompt: String {
 		guard isReturningToRest else { return action.prompt }
 		switch action {
-		case .turnLeft, .turnRight, .nod: return "Return to your starting position"
-		case .blink: return "Open your eyes"
-		case .openMouth: return "Relax your mouth"
-		case .lookLeft, .lookRight: return "Look back at the middle"
+		case .turnLeft, .turnRight, .nod: return tr("Return to your starting position", "回到起始位置")
+		case .blink: return tr("Open your eyes", "睁开眼睛")
+		case .openMouth: return tr("Relax your mouth", "放松嘴部")
+		case .lookLeft, .lookRight: return tr("Look back at the middle", "重新看向中间")
 		}
 	}
 	var guidanceSymbol: String { isReturningToRest ? "viewfinder" : action.symbol }

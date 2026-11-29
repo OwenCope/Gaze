@@ -34,7 +34,9 @@ struct SetupAccessibilityDemo: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.allowsHitTesting(false)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel(isOn ? "System Settings, with Gaze turned on." : "System Settings, with Gaze turned off.")
+		.accessibilityLabel(isOn
+			? tr("System Settings, with Gaze turned on.", "系统设置中，Gaze 已开启。")
+			: tr("System Settings, with Gaze turned off.", "系统设置中，Gaze 已关闭。"))
 		.task(id: isReady) {
 			if isReady || reduceMotion {
 				isOn = true

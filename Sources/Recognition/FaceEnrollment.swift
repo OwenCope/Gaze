@@ -80,9 +80,9 @@ struct FaceEnrollment: Codable, Sendable, Identifiable {
 	static func defaultName(ordinal: Int) -> String {
 		guard ordinal > 1 else {
 			let full = NSFullUserName().trimmingCharacters(in: .whitespaces)
-			return full.isEmpty ? "Face 1" : full
+			return full.isEmpty ? tr("Face 1", "面容 1") : full
 		}
-		return "Face \(ordinal)"
+		return tr("Face \(ordinal)", "面容 \(ordinal)")
 	}
 
 }
@@ -199,7 +199,9 @@ final class FaceEnrollmentStore {
 	/// The sentence shown wherever a miss needs explaining because every face
 	/// is switched off. One string shared by `matches(_:)` and Settings, so
 	/// the two cannot drift apart.
-	static let allFacesOffMessage = "All faces are off, so Gaze won't unlock your Mac."
+	static var allFacesOffMessage: String {
+		tr("All faces are off, so Gaze won't unlock your Mac.", "所有面容均已关闭，因此 Gaze 不会解锁你的 Mac。")
+	}
 
 	/// The camera every enrolled face was taken on, when they agree.
 	///
@@ -317,10 +319,10 @@ final class FaceEnrollmentStore {
 
 		var errorDescription: String? {
 			switch self {
-			case .notAuthorized: "Owner authentication is required to enroll a face."
-			case .full: "Remove an enrolled face before adding another."
-			case .invalidCapture: "The face capture is incomplete. Try again."
-			case .busy: "An enrollment is already waiting for approval."
+			case .notAuthorized: tr("Owner authentication is required to enroll a face.", "录入面容需要所有者验证。")
+			case .full: tr("Remove an enrolled face before adding another.", "请先移除一个已录入的面容，再添加新的。")
+			case .invalidCapture: tr("The face capture is incomplete. Try again.", "面容采集不完整，请重试。")
+			case .busy: tr("An enrollment is already waiting for approval.", "已有一个录入正在等待批准。")
 			}
 		}
 	}

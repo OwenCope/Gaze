@@ -26,14 +26,14 @@ struct DatasetCaptureView: View {
 						.fill(.black.opacity(0.55))
 						.frame(width: 320, height: 240)
 						.overlay {
-							Text("No face in frame")
+							Text(tr("No face in frame", "画面中没有面部"))
 								.font(.callout.weight(.medium))
 								.foregroundStyle(.white)
 						}
 				}
 			}
 
-			Picker("Recording", selection: $capture.label) {
+			Picker(tr("Recording", "录制"), selection: $capture.label) {
 				ForEach(DatasetCapture.Label.allCases) { label in
 					Text(label.title).tag(label)
 				}
@@ -41,12 +41,12 @@ struct DatasetCaptureView: View {
 			.pickerStyle(.segmented)
 			.disabled(capture.isRecording)
 
-			TextField("What is in front of the camera — \"iPhone 14 screen\", \"printed A4\"", text: $capture.deviceNote)
+			TextField(tr("What is in front of the camera — \"iPhone 14 screen\", \"printed A4\"", "相机前是什么——“iPhone 14 屏幕”、“打印的 A4 纸”"), text: $capture.deviceNote)
 				.textFieldStyle(.roundedBorder)
 				.disabled(capture.isRecording)
 
 			HStack {
-				Button(capture.isRecording ? "Stop" : "Record") {
+				Button(capture.isRecording ? tr("Stop", "停止") : tr("Record", "录制")) {
 					capture.isRecording ? capture.stop() : capture.start()
 				}
 				.keyboardShortcut(.space, modifiers: [])
@@ -55,11 +55,11 @@ struct DatasetCaptureView: View {
 
 				Spacer()
 
-				Text("\(capture.written) frames")
+				Text(tr("\(capture.written) frames", "\(capture.written) 帧"))
 					.font(.callout.monospacedDigit())
 					.foregroundStyle(.secondary)
 
-				Button("Show in Finder") {
+				Button(tr("Show in Finder", "在访达中显示")) {
 					NSWorkspace.shared.activateFileViewerSelecting([capture.root])
 				}
 			}
@@ -68,7 +68,7 @@ struct DatasetCaptureView: View {
 			// be read. A set of one person and one phone teaches "this is Owen's
 			// face", not "this is a screen", and it scores beautifully right up until
 			// somebody else tries it.
-			Text("Record several people and several attack devices. Keep one device out of training entirely and test only on that.")
+			Text(tr("Record several people and several attack devices. Keep one device out of training entirely and test only on that.", "请录制多个人和多台攻击设备。留一台设备完全不参与训练，只用它来测试。"))
 				.font(.caption)
 				.foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)

@@ -202,21 +202,21 @@ final class NotchCapsuleController {
 		case .locked:
 			text = nil
 		case .scanning:
-			text = "Looking for your face"
+			text = tr("Looking for your face", "正在寻找你的面部")
 		case .notRecognised:
-			text = "Face not recognised"
+			text = tr("Face not recognised", "未识别到面部")
 		case .spoofRejected:
-			text = "That looked like a photo or a screen"
+			text = tr("That looked like a photo or a screen", "看起来像是照片或屏幕")
 		case .unavailable(let message):
 			text = message
 		case .challenge(_, _, _, _, _, let isReturningToRest) where isReturningToRest:
-			text = "Now look back at the screen"
+			text = tr("Now look back at the screen", "现在请重新看向屏幕")
 		case .challenge(let prompt, _, _, _, _, _):
 			text = prompt.isEmpty ? nil : prompt
 		case .pending:
-			text = "Waiting for macOS"
+			text = tr("Waiting for macOS", "正在等待 macOS")
 		case .success, .unlocked:
-			text = "Unlocked"
+			text = tr("Unlocked", "已解锁")
 		}
 		guard let text else { return }
 		// The prompt is the announcement for challenges, so the same words twice in
@@ -422,7 +422,9 @@ final class NotchCapsuleController {
 		self.host = host
 
 		if !LockScreenSpace.shared.isAvailable {
-			Self.lastBuildOutcome = ("No lock screen space; capsule will only show when unlocked.", Date())
+			Self.lastBuildOutcome = (
+				tr("No lock screen space; capsule will only show when unlocked.",
+					"没有可用的锁屏空间；胶囊只会在解锁后显示。"), Date())
 			Self.logger.notice("No lock screen space; capsule will only show when unlocked.")
 		} else {
 			Self.lastBuildOutcome = nil

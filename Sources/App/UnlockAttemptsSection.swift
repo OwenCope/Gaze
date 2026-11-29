@@ -17,10 +17,12 @@ struct UnlockAttemptsSection: View {
 	@State private var showsAttempts = false
 
 	var body: some View {
-		SettingsSection(title: "Unlock Attempts", footer: "Photos delete themselves after 30 days.") {
-			SettingRow(title: "Take photos", detail: "Photos stay on this Mac",
+		SettingsSection(title: tr("Unlock Attempts", "解锁记录"),
+			footer: tr("Photos delete themselves after 30 days.", "照片会在 30 天后自动删除。")) {
+			SettingRow(title: tr("Take photos", "拍摄照片"),
+				detail: tr("Photos stay on this Mac", "照片仅保存在这台 Mac 上"),
 				symbol: "camera.viewfinder") {
-				SettingsChoiceMenu(title: "Take photos",
+				SettingsChoiceMenu(title: tr("Take photos", "拍摄照片"),
 					valueLabel: log.photoPolicy.title,
 					selection: $log.photoPolicy) {
 					ForEach(UnlockAttemptLog.PhotoPolicy.allCases, id: \.self) { policy in
@@ -42,7 +44,9 @@ struct UnlockAttemptsSection: View {
 			let recent = Array(log.attempts.prefix(10))
 			RowDivider()
 			if recent.isEmpty {
-				SettingRow(title: "No attempts yet", detail: "Lock your Mac and look at it. Attempts show up here.",
+				SettingRow(title: tr("No attempts yet", "暂无解锁记录"),
+					detail: tr("Lock your Mac and look at it. Attempts show up here.",
+						"锁定 Mac 并看一眼。记录会显示在这里。"),
 					symbol: "clock.arrow.circlepath") { EmptyView() }
 			} else {
 				// Collapsed by default: the list is for when something went wrong, not
@@ -51,7 +55,7 @@ struct UnlockAttemptsSection: View {
 				Button {
 					withAnimation(.snappy) { showsAttempts.toggle() }
 				} label: {
-					SettingRow(title: "Recent attempts", symbol: "clock.arrow.circlepath") {
+					SettingRow(title: tr("Recent attempts", "最近的记录"), symbol: "clock.arrow.circlepath") {
 						HStack(spacing: 8) {
 							Text("\(log.attempts.count)")
 								.font(Typography.detail.monospacedDigit())
@@ -65,7 +69,7 @@ struct UnlockAttemptsSection: View {
 					.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
-				.accessibilityValue(showsAttempts ? "Expanded" : "Collapsed")
+				.accessibilityValue(showsAttempts ? tr("Expanded", "已展开") : tr("Collapsed", "已折叠"))
 				if showsAttempts {
 					ForEach(AttemptGroup.allCases, id: \.self) { group in
 						let attempts = recent.filter { group.contains($0.result) }
@@ -79,8 +83,8 @@ struct UnlockAttemptsSection: View {
 						}
 					}
 					RowDivider()
-					SettingRow(title: "Delete All", symbol: "trash") {
-						Button("Delete All") { log.deleteAll() }
+					SettingRow(title: tr("Delete All", "全部删除"), symbol: "trash") {
+						Button(tr("Delete All", "全部删除")) { log.deleteAll() }
 							.gazeButton()
 					}
 				}
@@ -121,7 +125,7 @@ struct UnlockAttemptsSection: View {
 						.buttonStyle(.glass)
 						.buttonBorderShape(.circle)
 						.keyboardShortcut(.cancelAction)
-						.accessibilityLabel("Close photo")
+						.accessibilityLabel(tr("Close photo", "关闭照片"))
 						.padding(8)
 					}
 					.padding(12)
@@ -136,11 +140,14 @@ struct UnlockAttemptsSection: View {
 
 	/// One line for the last 7 days, in the section's secondary style.
 	private func summaryLine(_ summary: UnlockAttemptSummary) -> some View {
-		let tries = summary.total == 1 ? "1 attempt this week" : "\(summary.total) attempts this week"
+		let tries = summary.total == 1
+			? tr("1 attempt this week", "本周 1 次尝试")
+			: tr("\(summary.total) attempts this week", "本周 \(summary.total) 次尝试")
 		let percent = Int((Double(summary.gazeUnlocked) * 100 / Double(summary.total)).rounded())
-		var line = "\(tries) · \(percent)% unlocked by Gaze"
+		var line = tr("\(tries) · \(percent)% unlocked by Gaze", "\(tries) · \(percent)% 由 Gaze 解锁")
 		if let median = summary.medianGazeDuration {
-			line += " · typically \(String(format: "%.1f", median)) s"
+			line += tr(" · typically \(String(format: "%.1f", median)) s",
+				" · 通常 \(String(format: "%.1f", median)) 秒")
 		}
 		return Text(line)
 			.font(Typography.detail)
@@ -169,9 +176,9 @@ struct UnlockAttemptsSection: View {
 
 		var title: String {
 			switch self {
-			case .gaze: return "Unlocked with Gaze"
-			case .anotherWay: return "Opened another way"
-			case .notUnlocked: return "Not unlocked"
+			case .gaze: return tr("Unlocked with Gaze", "用 Gaze 解锁")
+			case .anotherWay: return tr("Opened another way", "以其他方式打开")
+			case .notUnlocked: return tr("Not unlocked", "未解锁")
 			}
 		}
 
@@ -186,12 +193,12 @@ struct UnlockAttemptsSection: View {
 
 	private static func title(for attempt: UnlockAttempt) -> String {
 		switch attempt.result {
-		case .unlocked: return "Unlocked"
-		case .notRecognised: return "Not recognised"
-		case .unknownFace: return "Unknown face"
-		case .spoofRejected: return "Photo or screen blocked"
-		case .openedAnotherWay, .closedWithoutUnlocking: return "Opened with password or Touch ID"
-		case .leftLocked: return "Left locked"
+		case .unlocked: return tr("Unlocked", "已解锁")
+		case .notRecognised: return tr("Not recognised", "未识别")
+		case .unknownFace: return tr("Unknown face", "未知面容")
+		case .spoofRejected: return tr("Photo or screen blocked", "已拦截照片或屏幕")
+		case .openedAnotherWay, .closedWithoutUnlocking: return tr("Opened with password or Touch ID", "用密码或 Touch ID 打开")
+		case .leftLocked: return tr("Left locked", "保持锁定")
 		}
 	}
 
@@ -208,7 +215,8 @@ struct UnlockAttemptsSection: View {
 		let when = relative.localizedString(for: min(attempt.date, Date()), relativeTo: Date())
 		if attempt.result == .unlocked, let duration = attempt.duration {
 			// The per-stage timings stay in Save Diagnostics; here, one number.
-			return "\(when) · in \(String(format: "%.1f", duration)) s"
+			return tr("\(when) · in \(String(format: "%.1f", duration)) s",
+				"\(when) · 用时 \(String(format: "%.1f", duration)) 秒")
 		}
 		if let reason = attempt.reason {
 			return "\(when) · \(Self.reasonText(reason))"
@@ -218,13 +226,13 @@ struct UnlockAttemptsSection: View {
 
 	private static func reasonText(_ reason: UnlockAttempt.Reason) -> String {
 		switch reason {
-		case .tooDark: return "Too dark or blurry"
-		case .tooFar: return "Too far away"
-		case .faceTurned: return "Face turned away"
-		case .noFace: return "No face seen"
-		case .differentPerson: return "Someone else"
-		case .movementTimedOut: return "Movement not seen in time"
-		case .photoOrScreen: return "Looked like a photo or screen"
+		case .tooDark: return tr("Too dark or blurry", "太暗或太模糊")
+		case .tooFar: return tr("Too far away", "距离太远")
+		case .faceTurned: return tr("Face turned away", "脸转向别处")
+		case .noFace: return tr("No face seen", "没有看到人脸")
+		case .differentPerson: return tr("Someone else", "其他人")
+		case .movementTimedOut: return tr("Movement not seen in time", "未能及时看到动作")
+		case .photoOrScreen: return tr("Looked like a photo or screen", "看起来像照片或屏幕")
 		}
 	}
 }

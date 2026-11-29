@@ -473,7 +473,7 @@ final class LockWatcher {
 		guard store.isEnrolled else { return }
 		guard Preferences.shared.unlockBackend != .keystroke || !PasswordVault.isStale else {
 			Self.logger.notice("\(trigger, privacy: .public) with an out-of-date saved password; not looking.")
-			explainStandDown("Your Mac password changed. Update it in Gaze.")
+			explainStandDown(tr("Your Mac password changed. Update it in Gaze.", "你的 Mac 密码已更改，请在 Gaze 中更新。"))
 			return
 		}
 		// Paused means paused: no camera, no panel, no indicator light. Checked here
@@ -482,13 +482,13 @@ final class LockWatcher {
 		// itself off again would say otherwise.
 		guard !Preferences.shared.isPaused else {
 			Self.logger.notice("\(trigger, privacy: .public) while paused; not looking.")
-			explainStandDown("Gaze is paused.")
+			explainStandDown(tr("Gaze is paused.", "Gaze 已暂停。"))
 			return
 		}
 		guard lockout.mayAttempt() else {
 			Self.logger.notice("\(trigger, privacy: .public) while locked out; not looking.")
 			StateBroadcast.post(.lockedOut)
-			explainStandDown("Too many tries. Unlock with your password.")
+			explainStandDown(tr("Too many tries. Unlock with your password.", "尝试次数过多，请使用密码解锁。"))
 			return
 		}
 		if UnlockExecutionPolicy.current == .scanOnly {
@@ -963,7 +963,7 @@ final class LockWatcher {
 		if let antiSpoof, !antiSpoof.isActive {
 			report(.verificationUnavailable)
 			Self.logger.error("Anti-spoof protection was requested but its model is unavailable. Refusing password submission.")
-			capsule.update(phase: .unavailable("Gaze can’t check faces right now."))
+			capsule.update(phase: .unavailable(tr("Gaze can’t check faces right now.", "Gaze 暂时无法检查面容。")))
 			return
 		}
 		guard requestIsCurrent() else { capsule.hide(); return }
@@ -1040,7 +1040,7 @@ final class LockWatcher {
 			lookConfirmedUntil = nil
 			guard challengeGate.reset() else { return }
 			report(.scanning)
-			updateCapsule("retry", .challenge(prompt: "Face the camera to retry", symbol: "viewfinder",
+			updateCapsule("retry", .challenge(prompt: tr("Face the camera to retry", "面向摄像头重试"), symbol: "viewfinder",
 				hintX: 0, hintY: 0, pulses: false))
 			StateBroadcast.post(.detecting)
 			Self.logger.notice("Movement guidance withdrawn; reacquiring face. reason=\(reason, privacy: .public)")
@@ -1174,7 +1174,7 @@ final class LockWatcher {
 				report(freshFrames.hasReceivedFrame ? .cameraStalled : .firstFrameTimeout)
 				let stage = freshFrames.hasReceivedFrame ? "running stream" : "first frame"
 				Self.logger.error("Camera timed out at \(stage, privacy: .public); analyzed=\(camera.analyzedFrames) expired=\(camera.expiredFrames). No password submitted.")
-				updateCapsule("unavailable", .unavailable("The camera isn’t responding."))
+				updateCapsule("unavailable", .unavailable(tr("The camera isn’t responding.", "摄像头未响应。")))
 				cameraFailed = true
 				return
 			case .waiting:
@@ -1497,7 +1497,7 @@ final class LockWatcher {
 				if case .unavailable = decision {
 					report(.verificationUnavailable)
 					Self.logger.error("Anti-spoof inference failed; refusing password submission.")
-					updateCapsule("unavailable", .unavailable("Gaze can’t check faces right now."))
+					updateCapsule("unavailable", .unavailable(tr("Gaze can’t check faces right now.", "Gaze 暂时无法检查面容。")))
 					return
 				}
 				if case .spoof(let reason, let score) = decision {
@@ -1530,7 +1530,7 @@ final class LockWatcher {
 				matchingHold.reset()
 				challenge?.reset()
 				challengeGate.reset()
-				updateCapsule("unavailable", .unavailable("Gaze can’t check faces right now."))
+				updateCapsule("unavailable", .unavailable(tr("Gaze can’t check faces right now.", "Gaze 暂时无法检查面容。")))
 				return
 			}
 			// A hold broken by an interruption the movement rode out still belongs to the
@@ -1659,7 +1659,7 @@ final class LockWatcher {
 				didSubmitPassword = false
 				// The face matched; typing failed. Not a failed face, so not counted.
 				StateBroadcast.post(.failed)
-				updateCapsule("unavailable", .unavailable("Couldn’t type your password. Use it to unlock."))
+				updateCapsule("unavailable", .unavailable(tr("Couldn’t type your password. Use it to unlock.", "无法自动输入密码，请手动输入以解锁。")))
 				Self.logger.error("Unlock failed: \(error.localizedDescription)")
 				return
 			}

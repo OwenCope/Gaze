@@ -10,6 +10,7 @@ APP="$OUTPUT/Gaze Settings Fixture.app"
 mkdir -p "$APP/Contents/MacOS"
 python3 "$ROOT/Tests/SettingsInteraction/generate.py" "$OUTPUT/SettingsFixture.swift"
 xcrun swiftc -parse-as-library -target "$(host_target)" \
+	"$ROOT/Sources/App/Localization.swift" \
     "$ROOT/Sources/App/Theme.swift" \
     "$ROOT/Sources/Setup/SetupScaffold.swift" \
     "$ROOT/Sources/App/ReleaseNotesView.swift" \
@@ -32,4 +33,4 @@ with open(sys.argv[1], 'wb') as stream:
                   'CFBundlePackageType':'APPL', 'LSMinimumSystemVersion':'26.0'}, stream)
 PY
 codesign --force --sign - "$APP" >/dev/null 2>&1
-"$APP/Contents/MacOS/SettingsFixture" "$OUTPUT" "${@:2}"
+"$APP/Contents/MacOS/SettingsFixture" "$OUTPUT" "${@:2}" -appLanguage english

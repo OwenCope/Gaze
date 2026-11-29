@@ -82,10 +82,13 @@ struct SetupPermissionStep: View {
 		let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
 		_ = AXIsProcessTrustedWithOptions(options)
 		guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else {
-			settingsError = "Open System Settings → Privacy & Security → Accessibility."
+			settingsError = tr("Open System Settings → Privacy & Security → Accessibility.",
+				"请打开“系统设置”→“隐私与安全性”→“辅助功能”。")
 			return
 		}
-		settingsError = NSWorkspace.shared.open(url) ? nil : "Open System Settings → Privacy & Security → Accessibility."
+		settingsError = NSWorkspace.shared.open(url) ? nil
+			: tr("Open System Settings → Privacy & Security → Accessibility.",
+				"请打开“系统设置”→“隐私与安全性”→“辅助功能”。")
 		refresh()
 	}
 
@@ -121,16 +124,22 @@ struct SetupPermissionContent: View {
 		TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: status.isReady ? "Gaze has permission" : "Allow Gaze to enter your password",
+			title: status.isReady
+				? LocalizedStringKey(tr("Gaze has permission", "Gaze 已获得权限"))
+				: LocalizedStringKey(tr("Allow Gaze to enter your password", "允许 Gaze 输入你的密码")),
 			description: status.isReady
-				? "macOS has confirmed access. You can continue."
-				: "Lets Gaze type your password at the lock screen, only after it recognises you."
+				? LocalizedStringKey(tr("macOS has confirmed access. You can continue.",
+					"macOS 已确认授权，你可以继续了。"))
+				: LocalizedStringKey(tr("Lets Gaze type your password at the lock screen, only after it recognises you.",
+					"让 Gaze 在锁屏界面替你输入密码，而且只在认出你之后。"))
 		)
 	}
 
 	@State private var spaceAllowed = SpaceKeyMonitor.isAllowed
 
-	private var primaryTitle: String { status.isReady ? "Continue" : "Open System Settings" }
+	private var primaryTitle: String {
+		status.isReady ? tr("Continue", "继续") : tr("Open System Settings", "打开系统设置")
+	}
 
 	private var primaryAction: () -> Void { status.isReady ? onContinue : onOpenSettings }
 
@@ -138,22 +147,24 @@ struct SetupPermissionContent: View {
 		VStack(spacing: 6) {
 			if !status.isReady, SetupPermissionStep.isOutsideApplications {
 				StatusLine(kind: .warning,
-					message: "Gaze is running from outside Applications. Move it to Applications, then open it from there.")
+					message: tr("Gaze is running from outside Applications. Move it to Applications, then open it from there.",
+						"Gaze 正在“应用程序”文件夹之外运行。请把它移到“应用程序”，再从那里打开。"))
 			}
 			if !status.isReady {
 				Button(SetupPermissionStep.isOutsideApplications
-					? "Show Gaze in Finder"
-					: "Already on, or not listed? Show Gaze in Finder", action: onRevealApp)
+					? tr("Show Gaze in Finder", "在访达中显示 Gaze")
+					: tr("Already on, or not listed? Show Gaze in Finder", "已经打开，或列表里找不到？在访达中显示 Gaze"),
+					action: onRevealApp)
 					.buttonStyle(.link).font(.system(size: 12))
 			}
 			if showRelaunch, !status.isReady {
-				Button("Set Up Later", action: onSkip)
+				Button(tr("Set Up Later", "稍后设置"), action: onSkip)
 					.buttonStyle(.link).font(.system(size: 12))
 			}
 			// Optional, and only once the required access is on: Space on the lock
 			// screen needs Input Monitoring, and setup was the only place nobody asked.
 			if status.isReady && !spaceAllowed {
-				Button("Also let Space retry a scan") {
+				Button(tr("Also let Space retry a scan", "同时允许用空格键重试扫描")) {
 					if !SpaceKeyMonitor.requestAccess(),
 						let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
 						NSWorkspace.shared.open(url)
@@ -181,7 +192,10 @@ struct SetupPermissionContent: View {
 			onClose: onClose ?? onSkip,
 			pageMedia: { _ in AnyView(SetupAccessibilityDemo(isReady: status.isReady)) },
 			pageAccessory: { _ in AnyView(statusBlock) },
-			secondaryButtonTitle: status.isReady ? nil : (showRelaunch ? "Quit and Reopen" : "Set Up Later"),
+			secondaryButtonTitle: status.isReady ? nil
+				: LocalizedStringKey(showRelaunch
+					? tr("Quit and Reopen", "退出并重新打开")
+					: tr("Set Up Later", "稍后设置")),
 			onSecondary: status.isReady ? nil : (showRelaunch ? onRelaunch : onSkip),
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack

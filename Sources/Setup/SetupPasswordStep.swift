@@ -29,21 +29,24 @@ struct SetupPasswordStep: View {
 
 	private var canSubmit: Bool { !password.isEmpty && !isChecking }
 
-	private var buttonTitle: String { isChecking ? "Checking…" : "Save Password" }
+	private var buttonTitle: String {
+		isChecking ? tr("Checking…", "正在检查…") : tr("Save Password", "保存密码")
+	}
 
 	private var page: TourPage {
 		TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: "Your login password",
-			description: "Gaze types it for you after it recognises you. macOS checks it first."
+			title: LocalizedStringKey(tr("Your login password", "你的登录密码")),
+			description: LocalizedStringKey(tr("Gaze types it for you after it recognises you. macOS checks it first.",
+				"Gaze 认出你之后会替你输入。macOS 会先验证一次。"))
 		)
 	}
 
 	private var fieldBlock: some View {
 		VStack(spacing: 0) {
 			GlassField(
-				placeholder: "Mac login password",
+				placeholder: tr("Mac login password", "Mac 登录密码"),
 				text: $password,
 				isEnabled: !isChecking,
 				onSubmit: { if canSubmit { submit() } }
@@ -77,7 +80,7 @@ struct SetupPasswordStep: View {
 		mediaHeight: 330,
 			pageAccessory: { _ in AnyView(fieldBlock) },
 			primaryEnabled: canSubmit,
-			secondaryButtonTitle: "Set Up Later",
+			secondaryButtonTitle: LocalizedStringKey(tr("Set Up Later", "稍后设置")),
 			onSecondary: onSkip,
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
@@ -106,13 +109,15 @@ struct SetupPasswordStep: View {
 					onSaved()
 				case .success(false):
 					// Verified and rejected — the password itself is wrong.
-					error = "That isn't the password for \(NSUserName())."
+					error = tr("That isn't the password for \(NSUserName()).",
+							"这不是 \(NSUserName()) 的密码。")
 					password = ""
 					if !reduceMotion { withAnimation(Theme.Motion.arrive) { shake += 1 } }
 				case .failure(let failure):
 					// Verified and then failed to save: the keychain refused, which is a
 					// different problem and must not read as a typo.
-					error = "Couldn't save it: \(failure.localizedDescription)"
+					error = tr("Couldn't save it: \(failure.localizedDescription)",
+							"无法保存：\(failure.localizedDescription)")
 					password = ""
 				}
 			}

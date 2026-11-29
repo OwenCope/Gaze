@@ -93,9 +93,9 @@ final class UnlockAttemptLog {
 
 		var title: String {
 			switch self {
-			case .off: return "Off"
-			case .whenNotGaze: return "When Gaze doesn't unlock"
-			case .always: return "Every time"
+			case .off: return tr("Off", "关闭")
+			case .whenNotGaze: return tr("When Gaze doesn't unlock", "Gaze 未解锁时")
+			case .always: return tr("Every time", "每次")
 			}
 		}
 	}

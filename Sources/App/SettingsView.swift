@@ -15,15 +15,15 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 
 	var title: String {
 		switch self {
-		case .general: return "General"
-		case .notch: return "Notch"
-		case .face: return "Unlock"
-		case .movements: return "Movements"
-		case .security: return "Security"
-		case .attempts: return "Unlock Attempts"
-		case .apps: return "App Lock"
-		case .credits: return "Credits"
-		case .about: return "About"
+		case .general: return tr("General", "通用")
+		case .notch: return tr("Notch", "刘海")
+		case .face: return tr("Unlock", "解锁")
+		case .movements: return tr("Movements", "动作")
+		case .security: return tr("Security", "安全")
+		case .attempts: return tr("Unlock Attempts", "解锁记录")
+		case .apps: return tr("App Lock", "应用锁定")
+		case .credits: return tr("Credits", "致谢")
+		case .about: return tr("About", "关于")
 		}
 	}
 
@@ -63,23 +63,31 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 	var summary: String {
 		switch self {
 		case .general:
-			return "How Gaze behaves on this Mac, and how it keeps itself up to date"
+			return tr(
+				"How Gaze behaves on this Mac, and how it keeps itself up to date",
+				"Gaze 在这台 Mac 上的运行方式，以及它如何保持更新")
 		case .notch:
-			return "How the panel under the notch looks"
+			return tr("How the panel under the notch looks", "刘海下方的面板外观")
 		case .face:
-			return "Unlock your Mac by looking at it — and what that's allowed to do"
+			return tr(
+				"Unlock your Mac by looking at it — and what that's allowed to do",
+				"看一眼就能解锁 Mac，以及允许它做什么")
 		case .movements:
-			return "What Gaze asks you to do to prove you're there"
+			return tr(
+				"What Gaze asks you to do to prove you're there",
+				"Gaze 要求你做什么来证明你在场")
 		case .security:
-			return "Permissions, and how hard Gaze is to fool"
+			return tr("Permissions, and how hard Gaze is to fool", "权限，以及 Gaze 有多难被欺骗")
 		case .attempts:
-			return "Recent unlocks, and photos of people who couldn't unlock"
+			return tr(
+				"Recent unlocks, and photos of people who couldn't unlock",
+				"最近的解锁记录，以及未能解锁者的照片")
 		case .apps:
-			return "Apps that ask for your face before they open"
+			return tr("Apps that ask for your face before they open", "打开前需要验证面容的应用")
 		case .credits:
-			return "The people whose work this is built on"
+			return tr("The people whose work this is built on", "这个应用所基于的各位作者的工作")
 		case .about:
-			return "What this app is, and what it isn't"
+			return tr("What this app is, and what it isn't", "这个应用是什么，以及它不是什么")
 		}
 	}
 
@@ -115,6 +123,7 @@ struct SettingsView: View {
 		return pane
 	}()
 	@State private var settings = Preferences.shared
+	@State private var localization = Localization.shared
 	@State private var updates = RepoRevealHelper.shared
 	@State private var releases = ReleaseUpdateChecker.shared
 	@State private var navigator = SettingsNavigator.shared
@@ -183,7 +192,7 @@ struct SettingsView: View {
 				searchResults
 			}
 		}
-			.searchable(text: $searchQuery, placement: .toolbar, prompt: "Find a setting")
+			.searchable(text: $searchQuery, placement: .toolbar, prompt: tr("Find a setting", "查找设置"))
 			// AppKit hands first focus to the first text field, which was the enrolled
 			// face's name: opening Settings selected it, one keystroke from renaming.
 			.onAppear {
@@ -240,14 +249,14 @@ struct SettingsView: View {
 								pane = .general
 								revealSettingsSection("updatesSection")
 							} label: {
-								Label("Update available", systemImage: "square.and.arrow.down")
+								Label(tr("Update available", "有可用更新"), systemImage: "square.and.arrow.down")
 									.labelStyle(.iconOnly)
 							}
 							// A plain toolbar button: macOS sizes its glass like the pane
 							// icons beside it. Custom styles here stretched to the row height.
 							.foregroundStyle(.blue)
-							.help("Gaze \(availableDisplayVersion) is ready to install")
-							.accessibilityLabel("Update available")
+							.help(tr("Gaze \(availableDisplayVersion) is ready to install", "Gaze \(availableDisplayVersion) 已可安装"))
+							.accessibilityLabel(tr("Update available", "有可用更新"))
 						}
 					}
 					.transition(reduceMotion ? .identity : .scale.combined(with: .opacity))
@@ -413,7 +422,7 @@ struct SettingsView: View {
 					DisclosureGroup {
 						SettingsCreditsPane()
 					} label: {
-						Theme.disclosureLabel("Credits & Acknowledgements")
+						Theme.disclosureLabel(tr("Credits & Acknowledgements", "致谢与鸣谢"))
 					}
 					.settingsDisclosureRow()
 				}
@@ -470,12 +479,16 @@ struct SettingsView: View {
 		return ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
 				if matches.isEmpty {
-					Text("No settings match \"\(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))\".")
+					Text(
+						tr(
+							"No settings match \"\(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))\".",
+							"没有匹配“\(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))”的设置。")
+					)
 						.font(Typography.detail)
 						.foregroundStyle(Theme.secondaryLabel)
 						.padding(.horizontal, Theme.rowInset)
 						.padding(.vertical, 14)
-					Button("Clear search") {
+					Button(tr("Clear search", "清除搜索")) {
 						searchQuery = ""
 						highlightedSearchSection = nil
 						highlightToken = nil
@@ -598,13 +611,13 @@ struct SettingsView: View {
 				VStack(alignment: .trailing, spacing: 6) {
 					if settings.isPaused {
 						Button { settings.resume() } label: {
-							Text("Resume Gaze").frame(maxWidth: .infinity)
+							Text(tr("Resume Gaze", "恢复 Gaze")).frame(maxWidth: .infinity)
 						}
 						.gazeButton(.primary, size: .large)
 					}
 					if store.isEnrolled, !cameraGranted {
 						Button { revealSettingsSection("permissionsSection") } label: {
-							Text("Review Permissions").frame(maxWidth: .infinity)
+							Text(tr("Review Permissions", "检查权限")).frame(maxWidth: .infinity)
 						}
 						.gazeButton(.primary, size: .large)
 					} else if store.isEnrolled, !settings.isPaused, PasswordReplaySafety.isEnabled,
@@ -612,7 +625,7 @@ struct SettingsView: View {
 						Button {
 							revealSettingsSection(accessibilityGranted ? "unlockSection" : "permissionsSection")
 						} label: {
-							Text("Review Setup").frame(maxWidth: .infinity)
+							Text(tr("Review Setup", "检查设置")).frame(maxWidth: .infinity)
 						}
 						.gazeButton(.primary, size: .large)
 					} else if !store.isEnrolled {
@@ -621,12 +634,15 @@ struct SettingsView: View {
 							AppActivation.bringToFront()
 							openWindow(id: "enrollment")
 						} label: {
-							Text("Set Up Gaze")
+							Text(tr("Set Up Gaze", "设置 Gaze"))
 								.frame(maxWidth: .infinity)
 						}
 						.gazeButton(.primary, size: .large)
 						.disabled(!store.canAddFace)
-						.help(store.canAddFace ? "Add your face to unlock this Mac" : "Remove an enrolled face before adding another")
+						.help(
+							store.canAddFace
+								? tr("Add your face to unlock this Mac", "添加你的面容以解锁这台 Mac")
+								: tr("Remove an enrolled face before adding another", "请先移除一个已录入的面容，再添加新的面容"))
 					}
 
 					if store.isEnrolled {
@@ -634,7 +650,7 @@ struct SettingsView: View {
 							AppActivation.bringToFront()
 							openWindow(id: "test")
 						} label: {
-							Text("Test Recognition").frame(maxWidth: .infinity)
+							Text(tr("Test Recognition", "测试识别")).frame(maxWidth: .infinity)
 						}
 						.gazeButton(size: .large)
 					}
@@ -647,14 +663,20 @@ struct SettingsView: View {
 	}
 
 	private var onboardingSection: some View {
-		SettingsSection(title: "Getting Started") {
-			SettingsNavigationRow(title: "Welcome to Gaze", detail: "Reopen the setup walkthrough.") {
+		SettingsSection(title: tr("Getting Started", "上手指引")) {
+			SettingsNavigationRow(
+				title: tr("Welcome to Gaze", "欢迎使用 Gaze"),
+				detail: tr("Reopen the setup walkthrough.", "重新打开设置引导。")
+			) {
 				SetupRequest.beginOnboarding()
 				AppActivation.bringToFront(userInitiated: true)
 				openWindow(id: "enrollment")
 			}
 			RowDivider()
-			SettingsNavigationRow(title: "Movement guide", detail: "Preview the prompts with the camera off.") {
+			SettingsNavigationRow(
+				title: tr("Movement guide", "动作指南"),
+				detail: tr("Preview the prompts with the camera off.", "在关闭相机的情况下预览提示。")
+			) {
 				AppActivation.bringToFront(userInitiated: true)
 				openWindow(id: "movement-guide")
 			}
@@ -662,28 +684,48 @@ struct SettingsView: View {
 	}
 
 	private var heroTitle: String {
-		if lockout.isLockedOut { return "Gaze is locked out" }
-		if !store.isEnrolled { return "Set up Gaze" }
-		if settings.isPaused { return "Gaze is paused" }
-		if !cameraGranted { return "Camera access needed" }
-		if !PasswordReplaySafety.isEnabled { return "Mac unlocking is off" }
-		if settings.unlockBackend == .none { return "Recognition only" }
-		if readinessProblem != nil { return "Unlock needs attention" }
-		return "Gaze is ready"
+		if lockout.isLockedOut { return tr("Gaze is locked out", "Gaze 已被锁定") }
+		if !store.isEnrolled { return tr("Set up Gaze", "设置 Gaze") }
+		if settings.isPaused { return tr("Gaze is paused", "Gaze 已暂停") }
+		if !cameraGranted { return tr("Camera access needed", "需要相机权限") }
+		if !PasswordReplaySafety.isEnabled { return tr("Mac unlocking is off", "Mac 解锁已关闭") }
+		if settings.unlockBackend == .none { return tr("Recognition only", "仅识别") }
+		if readinessProblem != nil { return tr("Unlock needs attention", "解锁需要处理") }
+		return tr("Gaze is ready", "Gaze 已就绪")
 	}
 
 	private var heroDetail: String {
-		if lockout.isLockedOut { return "Enter your account password below to enable Gaze again." }
-		if store.isCorrupted { return "Your enrolled face couldn’t be read. Enroll it again." }
-		if !store.isEnrolled { return "Add your face to get started." }
-		if settings.isPaused, let until = settings.pausedUntil {
-			return "Face recognition resumes at \(until.formatted(date: .omitted, time: .shortened)). You can resume it sooner here."
+		if lockout.isLockedOut {
+			return tr(
+				"Enter your account password below to enable Gaze again.",
+				"在下方输入你的账户密码，以重新启用 Gaze。")
 		}
-		if !cameraGranted { return "Allow the camera so Gaze can recognise you." }
-		if !PasswordReplaySafety.isEnabled { return "Enable Unlock my Mac to use face verification. Your password and Touch ID remain available." }
-		if settings.unlockBackend == .none { return "Try Test Recognition below. Nothing runs on the lock screen in this mode." }
+		if store.isCorrupted {
+			return tr(
+				"Your enrolled face couldn’t be read. Enroll it again.",
+				"无法读取你已录入的面容。请重新录入。")
+		}
+		if !store.isEnrolled { return tr("Add your face to get started.", "添加你的面容即可开始。") }
+		if settings.isPaused, let until = settings.pausedUntil {
+			return tr(
+				"Face recognition resumes at \(until.formatted(date: .omitted, time: .shortened)). You can resume it sooner here.",
+				"面容识别将于 \(until.formatted(date: .omitted, time: .shortened)) 恢复。你也可以在这里提前恢复。")
+		}
+		if !cameraGranted { return tr("Allow the camera so Gaze can recognise you.", "允许访问相机，Gaze 才能识别你。") }
+		if !PasswordReplaySafety.isEnabled {
+			return tr(
+				"Enable Unlock my Mac to use face verification. Your password and Touch ID remain available.",
+				"启用“解锁我的 Mac”以使用面容验证。你的密码和 Touch ID 仍然可用。")
+		}
+		if settings.unlockBackend == .none {
+			return tr(
+				"Try Test Recognition below. Nothing runs on the lock screen in this mode.",
+				"请在下方试用“测试识别”。此模式下锁屏上不会运行任何东西。")
+		}
 		if let problem = readinessProblem { return problem.message }
-		return store.faces.count == 1 ? "Your face can unlock this Mac." : "Your enrolled faces can unlock this Mac."
+		return store.faces.count == 1
+			? tr("Your face can unlock this Mac.", "你的面容可以解锁这台 Mac。")
+			: tr("Your enrolled faces can unlock this Mac.", "你已录入的面容可以解锁这台 Mac。")
 	}
 
 	/// The enrolled faces, one row each.
@@ -695,7 +737,10 @@ struct SettingsView: View {
 	/// not buried in a document nobody opens.
 	private var manageSection: some View {
 		VStack(alignment: .leading, spacing: 8) {
-			Text(store.faces.count == 1 ? "Enrolled face" : "Enrolled faces")
+			Text(
+				store.faces.count == 1
+					? tr("Enrolled face", "已录入的面容")
+					: tr("Enrolled faces", "已录入的面容"))
 				.font(Typography.groupTitle)
 				.foregroundStyle(Theme.secondaryLabel)
 				.padding(.horizontal, 4)
@@ -780,16 +825,21 @@ struct SettingsView: View {
 		var lines: [String] = []
 		if store.faces.count > 1 {
 			lines.append(
-				"Any of these faces unlocks this Mac with your password. "
-					+ "They are not separate accounts.")
+				tr(
+					"Any of these faces unlocks this Mac with your password. They are not separate accounts.",
+					"这些面容中的任何一个都可以用你的密码解锁这台 Mac。它们并不是各自独立的账户。"))
 		}
 		if !store.canAddFace {
-			lines.append("Gaze holds up to \(FaceEnrollmentStore.maximumFaces) faces.")
+			lines.append(
+				tr(
+					"Gaze holds up to \(FaceEnrollmentStore.maximumFaces) faces.",
+					"Gaze 最多可保存 \(FaceEnrollmentStore.maximumFaces) 个面容。"))
 		}
 		if store.embedder.identifier.hasPrefix("landmark") {
 			lines.append(
-				"No recognition model is installed, so Gaze is matching face geometry only. "
-					+ "That tells you from a stranger but is much weaker than a trained model.")
+				tr(
+					"No recognition model is installed, so Gaze is matching face geometry only. That tells you from a stranger but is much weaker than a trained model.",
+					"未安装识别模型，因此 Gaze 仅按面部几何特征进行匹配。这足以把陌生人区分出来，但比训练过的模型弱得多。"))
 		}
 		return lines.joined(separator: " ")
 	}
@@ -798,21 +848,23 @@ struct SettingsView: View {
 
 	private var lockoutSection: some View {
 		SettingsSection(
-			title: "Locked out",
-			footer: "Gaze is disabled after \(LockoutManager.maxAttempts) failed attempts."
+			title: tr("Locked out", "已锁定"),
+			footer: tr(
+				"Gaze is disabled after \(LockoutManager.maxAttempts) failed attempts.",
+				"连续 \(LockoutManager.maxAttempts) 次尝试失败后，Gaze 会被禁用。")
 		) {
 			VStack(spacing: 0) {
 				SettingRow(
-					title: "Account password",
+					title: tr("Account password", "账户密码"),
 					symbol: "exclamationmark.lock.fill", symbolTint: Theme.danger
 				) {
 					HStack(spacing: 6) {
-						SettingsField(placeholder: "Required", text: $lockoutPassword)
+						SettingsField(placeholder: tr("Required", "必填"), text: $lockoutPassword)
 							.frame(width: 140)
 							.onChange(of: lockoutPassword) { _, value in
 								if !value.isEmpty { lockoutError = nil }
 							}
-						Button("Unlock") { clearLockout() }
+						Button(tr("Unlock", "解锁")) { clearLockout() }
 							.gazeButton()
 							.disabled(lockoutPassword.isEmpty)
 					}
@@ -867,12 +919,14 @@ struct SettingsView: View {
 	// MARK: - Unlocking
 
 	private var unlockSection: some View {
-		SettingsSection(title: "Unlocking",
+		SettingsSection(title: tr("Unlocking", "解锁"),
 			footer: settings.unlockBackend == .authPlugin ? unlockFooter : nil, info: unlockInfo) {
-			SettingToggle(title: "Unlock my Mac",
-				detail: !PasswordReplaySafety.isEnabled ? "Off — your Mac stays locked" : settings.unlockBackend == .keystroke
-					? "Use face recognition on the lock screen"
-					: "Off — your Mac stays locked",
+			SettingToggle(title: tr("Unlock my Mac", "解锁我的 Mac"),
+				detail: !PasswordReplaySafety.isEnabled
+					? tr("Off — your Mac stays locked", "关闭 — 你的 Mac 会保持锁定")
+					: settings.unlockBackend == .keystroke
+						? tr("Use face recognition on the lock screen", "在锁屏上使用面容识别")
+						: tr("Off — your Mac stays locked", "关闭 — 你的 Mac 会保持锁定"),
 				portrait: GazeBrand.toolbarIcon(dark: (settings.appTheme.colorScheme ?? colorScheme) == .dark),
 				isOn: Binding(get: { PasswordReplaySafety.isEnabled && settings.unlockBackend == .keystroke },
 					set: { unlockBinding.wrappedValue = $0 ? .keystroke : .none }))
@@ -895,28 +949,28 @@ struct SettingsView: View {
 
 		RowDivider()
 		SettingToggle(
-			title: "Light up the screen when it’s dark",
-			detail: "Turns up the brightness so the camera can see you",
+			title: tr("Light up the screen when it’s dark", "在暗处点亮屏幕"),
+			detail: tr("Turns up the brightness so the camera can see you", "提高屏幕亮度，让相机能看清你"),
 			symbol: "sun.max",
 			isOn: $settings.screenGlowInDark)
 
 		RowDivider()
 		SettingToggle(
-			title: "Unlock with a mask",
+			title: tr("Unlock with a mask", "戴口罩解锁"),
 			detail: maskUnlockAvailable
-				? "Unlock while wearing a mask or glasses"
-				: "Scan your face again to use this",
+				? tr("Unlock while wearing a mask or glasses", "在戴口罩或戴眼镜时解锁")
+				: tr("Scan your face again to use this", "重新扫描你的面容以使用此功能"),
 			symbol: "facemask.fill",
 			isEnabled: maskUnlockAvailable,
 			isOn: $settings.unlockWithMask)
 
 		RowDivider()
 		SettingRow(
-			title: "Detection distance",
-			detail: "How far away Gaze can recognise you",
+			title: tr("Detection distance", "检测距离"),
+			detail: tr("How far away Gaze can recognise you", "Gaze 能在多远识别出你"),
 			symbol: "ruler"
 		) {
-			SettingsStepSlider(title: "Detection distance",
+			SettingsStepSlider(title: tr("Detection distance", "检测距离"),
 				values: DetectionDistance.allCases,
 				selection: $settings.detectionDistance,
 				label: \.title)
@@ -934,7 +988,9 @@ struct SettingsView: View {
 	/// Apps that need your face to open, modelled on iOS 18's "Require Face ID".
 	private var appLockSection: some View {
 		SettingsSection(
-			footer: "App Lock keeps apps private from people using your Mac. It doesn’t encrypt them. Turning it off or removing an app asks for Touch ID or your password.") {
+			footer: tr(
+				"App Lock keeps apps private from people using your Mac. It doesn’t encrypt them. Turning it off or removing an app asks for Touch ID or your password.",
+				"应用锁定可防止使用你这台 Mac 的其他人查看这些应用，但它不会加密它们。关闭应用锁定或移除应用时，需要 Touch ID 或你的密码。")) {
 			// The same header card the Unlock pane opens with: Gaze's icon, where things
 			// stand in one line, and the one control that matters.
 			HStack(spacing: 14) {
@@ -953,7 +1009,10 @@ struct SettingsView: View {
 					}
 					.accessibilityHidden(true)
 				VStack(alignment: .leading, spacing: 3) {
-					Text(appLockEnabled ? "App Lock is on" : "App Lock is off")
+					Text(
+						appLockEnabled
+							? tr("App Lock is on", "应用锁定已开启")
+							: tr("App Lock is off", "应用锁定已关闭"))
 						.font(Typography.heroTitle)
 						.foregroundStyle(Theme.label)
 						.contentTransition(.opacity)
@@ -963,7 +1022,7 @@ struct SettingsView: View {
 						.fixedSize(horizontal: false, vertical: true)
 				}
 				Spacer(minLength: 8)
-				Toggle("App Lock", isOn: Binding(get: { appLockEnabled },
+				Toggle(tr("App Lock", "应用锁定"), isOn: Binding(get: { appLockEnabled },
 					set: { newValue in
 						// Turning it on only adds protection; turning it off asks first.
 						guard !newValue else { setAppLockEnabled(true); return }
@@ -974,7 +1033,7 @@ struct SettingsView: View {
 					}))
 					.toggleStyle(.switch)
 					.labelsHidden()
-					.accessibilityLabel("App Lock")
+					.accessibilityLabel(tr("App Lock", "应用锁定"))
 			}
 			.padding(.horizontal, Theme.rowInset)
 			.padding(.vertical, 16)
@@ -1009,35 +1068,47 @@ struct SettingsView: View {
 	}
 
 	private var appLockSummary: String {
-		guard appLockEnabled else { return "Turn on to have apps ask for your face before they open" }
+		guard appLockEnabled else {
+			return tr("Turn on to have apps ask for your face before they open", "开启后，应用会在打开前要求验证你的面容")
+		}
 		switch lockedApps.count {
-		case 0: return "Add apps that should ask for your face"
-		case 1: return "\(Self.appName(for: lockedApps[0])) asks for your face before it opens"
-		default: return "\(lockedApps.count) apps ask for your face before they open"
+		case 0: return tr("Add apps that should ask for your face", "添加需要在打开前验证面容的应用")
+		case 1:
+			return tr(
+				"\(Self.appName(for: lockedApps[0])) asks for your face before it opens",
+				"\(Self.appName(for: lockedApps[0])) 会在打开前要求验证你的面容")
+		default:
+			return tr(
+				"\(lockedApps.count) apps ask for your face before they open",
+				"\(lockedApps.count) 个应用会在打开前要求验证你的面容")
 		}
 	}
 
 	/// The locked apps, as a list with its own heading and one way to add to it.
 	private var appLockListSection: some View {
-		SettingsSection(title: "Locked Apps") {
+		SettingsSection(title: tr("Locked Apps", "已锁定的应用")) {
 			if lockedApps.isEmpty {
 				VStack(spacing: 10) {
 					Image(systemName: "lock.app.dashed")
 						.font(.system(size: 30, weight: .light))
 						.foregroundStyle(Theme.secondaryLabel)
 						.accessibilityHidden(true)
-					Text("No locked apps")
+					Text(tr("No locked apps", "没有已锁定的应用"))
 						.font(.system(size: 15, weight: .semibold))
 						.foregroundStyle(Theme.label)
-					Text("Add an app, like Messages or Photos, to ask for your face before it opens.")
+					Text(
+						tr(
+							"Add an app, like Messages or Photos, to ask for your face before it opens.",
+							"添加一个应用（例如“信息”或“照片”），让它在打开前要求验证你的面容。")
+					)
 						.font(Typography.detail)
 						.foregroundStyle(Theme.secondaryLabel)
 						.multilineTextAlignment(.center)
 						.frame(maxWidth: 320)
-					Button("Add App…") { addLockedApp() }
+					Button(tr("Add App…", "添加应用…")) { addLockedApp() }
 						.gazeButton()
 						.padding(.top, 4)
-						.accessibilityLabel("Add an app to lock")
+						.accessibilityLabel(tr("Add an app to lock", "添加要锁定的应用"))
 				}
 				.frame(maxWidth: .infinity)
 				.padding(.vertical, 22)
@@ -1049,24 +1120,35 @@ struct SettingsView: View {
 							Button {
 								removeLockedApp(bundleID)
 							} label: {
-								Label("Remove", systemImage: "minus.circle.fill")
+								Label(tr("Remove", "移除"), systemImage: "minus.circle.fill")
 									.labelStyle(.iconOnly)
 									.font(.system(size: 16))
 									.foregroundStyle(Theme.secondaryLabel)
 									.contentShape(Circle())
 							}
 							.buttonStyle(.plain)
-							.help("Remove \(Self.appName(for: bundleID))")
-							.accessibilityLabel("Remove \(Self.appName(for: bundleID))")
+							.help(
+								tr(
+									"Remove \(Self.appName(for: bundleID))",
+									"移除 \(Self.appName(for: bundleID))"))
+							.accessibilityLabel(
+								tr(
+									"Remove \(Self.appName(for: bundleID))",
+									"移除 \(Self.appName(for: bundleID))"))
 						}
 					}
 					.contextMenu {
-						Button("Remove \(Self.appName(for: bundleID))", role: .destructive) { removeLockedApp(bundleID) }
+						Button(
+							tr(
+								"Remove \(Self.appName(for: bundleID))",
+								"移除 \(Self.appName(for: bundleID))"),
+							role: .destructive
+						) { removeLockedApp(bundleID) }
 					}
 				}
 				RowDivider()
 				Button { addLockedApp() } label: {
-					Label("Add App…", systemImage: "plus")
+					Label(tr("Add App…", "添加应用…"), systemImage: "plus")
 						.font(.body)
 						.frame(maxWidth: .infinity, alignment: .leading)
 						.padding(.horizontal, Theme.rowInset)
@@ -1075,7 +1157,7 @@ struct SettingsView: View {
 				}
 				.buttonStyle(.plain)
 				.foregroundStyle(Color.accentColor)
-				.accessibilityLabel("Add an app to lock")
+				.accessibilityLabel(tr("Add an app to lock", "添加要锁定的应用"))
 			}
 			appLockSuggestions
 		}
@@ -1088,7 +1170,7 @@ struct SettingsView: View {
 		if !suggestedApps.isEmpty {
 			RowDivider(inset: 0)
 			VStack(alignment: .leading, spacing: 10) {
-				Text("Suggested")
+				Text(tr("Suggested", "推荐"))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 				HStack(spacing: 8) {
@@ -1107,8 +1189,9 @@ struct SettingsView: View {
 							.contentShape(Capsule())
 						}
 						.buttonStyle(.plain)
-						.help("Lock \(Self.appName(for: bundleID))")
-						.accessibilityLabel("Lock \(Self.appName(for: bundleID))")
+						.help(tr("Lock \(Self.appName(for: bundleID))", "锁定 \(Self.appName(for: bundleID))"))
+						.accessibilityLabel(
+							tr("Lock \(Self.appName(for: bundleID))", "锁定 \(Self.appName(for: bundleID))"))
 					}
 				}
 			}
@@ -1119,9 +1202,9 @@ struct SettingsView: View {
 	}
 
 	private var appLockOptionsSection: some View {
-		SettingsSection(title: "Options") {
-			SettingRow(title: "Lock again", symbol: "timer") {
-				SettingsChoiceMenu(title: "Lock again",
+		SettingsSection(title: tr("Options", "选项")) {
+			SettingRow(title: tr("Lock again", "再次锁定"), symbol: "timer") {
+				SettingsChoiceMenu(title: tr("Lock again", "再次锁定"),
 					valueLabel: Self.relockTitle(for: relockPolicy),
 					selection: Binding(get: { relockPolicy },
 						set: { newValue in
@@ -1144,14 +1227,14 @@ struct SettingsView: View {
 			}
 			RowDivider()
 			SettingRow(
-				title: "Lock from Finder",
-				detail: "Right-click an app and choose Lock with Gaze",
+				title: tr("Lock from Finder", "从访达锁定"),
+				detail: tr("Right-click an app and choose Lock with Gaze", "右键点按一个应用，然后选择“用 Gaze 锁定”"),
 				symbol: "cursorarrow.click.2"
 			) {
 				if finderExtensionEnabled {
-					Text("On").foregroundStyle(Theme.secondaryLabel)
+					Text(tr("On", "已开启")).foregroundStyle(Theme.secondaryLabel)
 				} else {
-					Button("Turn On…") { openFinderExtensionSettings() }
+					Button(tr("Turn On…", "开启…")) { openFinderExtensionSettings() }
 						.gazeButton()
 						.fixedSize()
 				}
@@ -1168,9 +1251,9 @@ struct SettingsView: View {
 	/// asked again. Raw values persist, so this changes no behaviour.
 	private static func relockTitle(for policy: AppLockRelockPolicy) -> String {
 		switch policy {
-		case .afterQuit: return "When you quit the app"
-		case .afterFiveMinutesInBackground: return "After 5 minutes away"
-		case .everyTime: return "Every time you switch to it"
+		case .afterQuit: return tr("When you quit the app", "当你退出应用时")
+		case .afterFiveMinutesInBackground: return tr("After 5 minutes away", "离开 5 分钟后")
+		case .everyTime: return tr("Every time you switch to it", "每次切换到该应用时")
 		}
 	}
 
@@ -1189,7 +1272,7 @@ struct SettingsView: View {
 		panel.directoryURL = URL(fileURLWithPath: "/Applications")
 		panel.allowedContentTypes = [.applicationBundle]
 		panel.allowsMultipleSelection = true
-		panel.message = "Choose apps to lock"
+		panel.message = tr("Choose apps to lock", "选择要锁定的应用")
 		panel.canChooseDirectories = false
 		panel.canChooseFiles = true
 		panel.begin { response in
@@ -1249,21 +1332,22 @@ struct SettingsView: View {
 	}
 
 	private var unlockInfo: String {
-		"When enabled, Gaze enters your stored account password after verification. Password and Touch ID remain available. "
-			+ "The password is stored on this Mac in recoverable form so Gaze can type it. Turning this off does not delete the stored password; use Revoke to remove it. "
-			+ "Use Test Recognition to practice without unlocking anything."
+		tr(
+			"When enabled, Gaze enters your stored account password after verification. Password and Touch ID remain available. The password is stored on this Mac in recoverable form so Gaze can type it. Turning this off does not delete the stored password; use Revoke to remove it. Use Test Recognition to practice without unlocking anything.",
+			"启用后，Gaze 会在验证通过后输入你已存储的账户密码。密码和 Touch ID 仍然可用。密码以可解密的形式存储在这台 Mac 上，以便 Gaze 能够代为输入。关闭此功能不会删除已存储的密码；如需移除，请使用“撤销”。使用“测试识别”可以在不解锁任何内容的情况下练习。")
 	}
 
 	private var capsuleOutcomeLine: String {
-		guard let capsule = NotchCapsuleController.lastBuildOutcome else { return "Not built yet" }
+		guard let capsule = NotchCapsuleController.lastBuildOutcome else { return tr("Not built yet", "尚未构建") }
 		return capsule.message + " (" + Self.relative.localizedString(for: capsule.at, relativeTo: Date()) + ")"
 	}
 
 	/// Explains the selected option, and the plugin's removal when that is what is selected.
 	private var unlockFooter: String? {
 		if settings.unlockBackend == .authPlugin {
-			return "Legacy authorization is disabled in this source, but existing installations are unchanged. "
-				+ "Have an administrator review the installed components and Apple's lock-screen configuration separately."
+			return tr(
+				"Legacy authorization is disabled in this source, but existing installations are unchanged. Have an administrator review the installed components and Apple's lock-screen configuration separately.",
+				"此源码中已禁用旧版授权，但现有安装保持不变。请让管理员分别检查已安装的组件和 Apple 的锁屏配置。")
 		}
 		return UnlockBackendKind.selectableCases
 			.first { $0 == settings.unlockBackend }?.detail
@@ -1297,18 +1381,18 @@ struct SettingsView: View {
 	private var retainedPasswordRow: some View {
 		VStack(spacing: 0) {
 			SettingRow(
-				title: "Account password",
-				detail: "Stored earlier. Gaze doesn’t use it to unlock in this mode.",
+				title: tr("Account password", "账户密码"),
+				detail: tr("Stored earlier. Gaze doesn’t use it to unlock in this mode.", "此前已存储。此模式下 Gaze 不会用它来解锁。"),
 				symbol: "key.fill"
 			) {
 				HStack(spacing: 6) {
-					Label("Stored", systemImage: "checkmark.circle.fill")
+					Label(tr("Stored", "已存储"), systemImage: "checkmark.circle.fill")
 						.font(.system(.callout, weight: .medium))
 						.foregroundStyle(Theme.faceID)
-					Button("Change") { openSetup(at: .password) }
+					Button(tr("Change", "更改")) { openSetup(at: .password) }
 						.gazeButton()
 						.fixedSize()
-					Button("Revoke", role: .destructive) { revokePassword() }
+					Button(tr("Revoke", "撤销"), role: .destructive) { revokePassword() }
 						.gazeButton()
 						.fixedSize()
 				}
@@ -1322,10 +1406,10 @@ struct SettingsView: View {
 	private var passwordRow: some View {
 		VStack(spacing: 0) {
 			SettingRow(
-				title: "Account password",
+				title: tr("Account password", "账户密码"),
 				detail: hasStoredPassword
-					? "Encrypted with a key from this Mac's Secure Enclave"
-					: "Checked against your account before it's stored",
+					? tr("Encrypted with a key from this Mac's Secure Enclave", "使用这台 Mac 安全隔区中的密钥加密")
+					: tr("Checked against your account before it's stored", "存储前会与你的账户进行核对"),
 				symbol: "key.fill"
 			) {
 				HStack(spacing: 6) {
@@ -1334,7 +1418,7 @@ struct SettingsView: View {
 					// the password is saved was the confusing part (Jis' note): it looked
 					// unsaved. Revoke clears it and brings the field back.
 					if hasStoredPassword {
-						Label("Stored", systemImage: "checkmark.circle.fill")
+						Label(tr("Stored", "已存储"), systemImage: "checkmark.circle.fill")
 							.font(.system(.callout, weight: .medium))
 							.foregroundStyle(Theme.faceID)
 						// Change, not just Revoke.
@@ -1344,16 +1428,16 @@ struct SettingsView: View {
 						// verification screen around it — and leaving the Mac with no stored
 						// password in between. This opens the setup screen built for the job,
 						// which checks the password against the account before saving it.
-						Button("Change") { openSetup(at: .password) }
+						Button(tr("Change", "更改")) { openSetup(at: .password) }
 							.gazeButton()
 							.fixedSize()
-						Button("Revoke", role: .destructive) { revokePassword() }
+						Button(tr("Revoke", "撤销"), role: .destructive) { revokePassword() }
 							.gazeButton()
 							.fixedSize()
 					} else {
-						SettingsField(placeholder: "Required", text: $passwordEntry)
+						SettingsField(placeholder: tr("Required", "必填"), text: $passwordEntry)
 							.frame(width: 140)
-						Button("Store") { storePassword() }
+						Button(tr("Store", "存储")) { storePassword() }
 							.gazeButton()
 							.disabled(passwordEntry.isEmpty)
 							.fixedSize()
@@ -1365,23 +1449,21 @@ struct SettingsView: View {
 					// wants to know, and it was only answered in a file on GitHub. It belongs
 					// at the field you type the password into, at the moment you are deciding
 					// whether to.
-					InfoButton(title: "How your password is stored") {
+					InfoButton(title: tr("How your password is stored", "你的密码如何存储")) {
 						Text(
-							"It's encrypted with a key generated inside this Mac's Secure "
-								+ "Enclave, which never leaves it. Copied to another Mac, the "
-								+ "stored file is useless."
+							tr(
+								"It's encrypted with a key generated inside this Mac's Secure Enclave, which never leaves it. Copied to another Mac, the stored file is useless.",
+								"它使用这台 Mac 安全隔区内生成的密钥加密，该密钥从不离开安全隔区。即使复制到另一台 Mac，存储的文件也无法使用。")
 						)
 						Text(
-							"It is not hashed. The app has to reproduce your exact password in "
-								+ "order to type it, so it keeps something it can decrypt — and "
-								+ "anything running as your user account could decrypt it too. "
-								+ "Your face decides when it gets typed; it isn't part of the "
-								+ "encryption."
+							tr(
+								"It is not hashed. The app has to reproduce your exact password in order to type it, so it keeps something it can decrypt — and anything running as your user account could decrypt it too. Your face decides when it gets typed; it isn't part of the encryption.",
+								"它没有经过哈希处理。应用必须还原出你的完整密码才能代为输入，因此它保存的是可以解密的内容 — 以你的用户账户身份运行的任何程序同样可以解密它。你的面容只决定何时输入，并不参与加密。")
 						)
 						Text(
-							"\"Just recognise me\" does not use an account password to unlock your Mac. "
-								+ "Switching modes does not delete an existing password. Use Revoke and "
-								+ "check that removal succeeds; saved autofill passwords are separate."
+							tr(
+								"\"Just recognise me\" does not use an account password to unlock your Mac. Switching modes does not delete an existing password. Use Revoke and check that removal succeeds; saved autofill passwords are separate.",
+								"“仅识别我”不会使用账户密码来解锁你的 Mac。切换模式不会删除已有密码。请使用“撤销”并确认移除成功；已保存的自动填充密码与此无关。")
 						)
 					}
 				}
@@ -1414,17 +1496,19 @@ struct SettingsView: View {
 	/// this window is open, so the rows show the last refresh rather than a live read.
 	private var permissionsSection: some View {
 		SettingsSection(
-			title: "Permissions",
-			info: "Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional and only lets Space try again."
+			title: tr("Permissions", "权限"),
+			info: tr(
+				"Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional and only lets Space try again.",
+				"Gaze 需要相机才能看到你，需要“辅助功能”权限才能输入密码。“输入监控”是可选的，仅用于让空格键重试。")
 		) {
 			SettingRow(
-				title: "Camera",
+				title: tr("Camera", "相机"),
 				detail: cameraAccessGranted
-					? "Allowed" : "Not allowed — Gaze can't see you",
+					? tr("Allowed", "已允许") : tr("Not allowed — Gaze can't see you", "未允许 — Gaze 看不到你"),
 				symbol: "camera.fill",
 				symbolTint: cameraAccessGranted ? nil : Theme.warning
 			) {
-				Button("Open Settings") {
+				Button(tr("Open Settings", "打开设置")) {
 					openPrivacySettings("Privacy_Camera")
 				}
 				.gazeButton()
@@ -1433,19 +1517,20 @@ struct SettingsView: View {
 
 			RowDivider(inset: 0)
 			SettingRow(
-				title: "Accessibility",
+				title: tr("Accessibility", "辅助功能"),
 				detail: accessibilityGranted
-					? "Allowed" : "Not allowed. If Gaze is already on, remove it and add it again.",
+					? tr("Allowed", "已允许")
+					: tr("Not allowed. If Gaze is already on, remove it and add it again.", "未允许。如果 Gaze 已在列表中，请先移除再重新添加。"),
 				symbol: "accessibility",
 				symbolTint: accessibilityGranted ? nil : Theme.warning
 			) {
 				// Once granted there is nothing to review, so it matches the Camera row.
 				if accessibilityGranted {
-					Button("Open Settings") { openPrivacySettings("Privacy_Accessibility") }
+					Button(tr("Open Settings", "打开设置")) { openPrivacySettings("Privacy_Accessibility") }
 						.gazeButton()
 						.fixedSize()
 				} else {
-					Button("Review") { openSetup(at: .permission) }
+					Button(tr("Review", "检查")) { openSetup(at: .permission) }
 						.gazeButton()
 						.fixedSize()
 				}
@@ -1454,13 +1539,13 @@ struct SettingsView: View {
 			RowDivider(inset: 0)
 			// Optional: without it everything works except Space to try again.
 			SettingRow(
-				title: "Input Monitoring",
+				title: tr("Input Monitoring", "输入监控"),
 				detail: inputMonitoringGranted
-					? "Allowed. Press Space on the lock screen to try again."
-					: "Optional. Lets you press Space on the lock screen to try again.",
+					? tr("Allowed. Press Space on the lock screen to try again.", "已允许。在锁屏上按空格键即可重试。")
+					: tr("Optional. Lets you press Space on the lock screen to try again.", "可选。让你可以在锁屏上按空格键重试。"),
 				symbol: "keyboard"
 			) {
-				Button(inputMonitoringGranted ? "Open Settings" : "Allow…") {
+				Button(inputMonitoringGranted ? tr("Open Settings", "打开设置") : tr("Allow…", "允许…")) {
 					// The first ask shows macOS's own prompt; after that, only System
 					// Settings can change it.
 					if inputMonitoringGranted || !SpaceKeyMonitor.requestAccess() {
@@ -1490,15 +1575,17 @@ struct SettingsView: View {
 	/// What Gaze asks you to do before it unlocks, on its own tab: it made the old
 	/// Security checks group the longest thing in Settings.
 	private var movementsSection: some View {
-		SettingsSection(title: "Movements",
-			info: "Movement verification asks for a random action each time. Password and Touch ID remain available on the lock screen.") {
+		SettingsSection(title: tr("Movements", "动作"),
+			info: tr(
+				"Movement verification asks for a random action each time. Password and Touch ID remain available on the lock screen.",
+				"动作验证每次都会随机要求一个动作。密码和 Touch ID 在锁屏上仍然可用。")) {
 			VStack(spacing: 0) {
 				SettingRow(
-					title: "Movements to unlock this Mac",
-					detail: "Two is recommended. One is quicker.",
+					title: tr("Movements to unlock this Mac", "解锁这台 Mac 所需的动作"),
+					detail: tr("Two is recommended. One is quicker.", "推荐两个。一个更快。"),
 					symbol: "figure.walk.motion"
 				) {
-					SettingsStepSlider(title: "Movements to unlock this Mac",
+					SettingsStepSlider(title: tr("Movements to unlock this Mac", "解锁这台 Mac 所需的动作"),
 						values: Preferences.UnlockMovementCount.allCases,
 						selection: $settings.unlockMovementCount,
 						label: \.shortTitle)
@@ -1508,8 +1595,8 @@ struct SettingsView: View {
 					// The choices sit on their own line under the title, lined up with the
 					// row text: five of them beside a title crowded both.
 					VStack(alignment: .leading, spacing: 0) {
-						SettingRow(title: "Movements Gaze can ask for",
-							detail: "Picked at random each time",
+						SettingRow(title: tr("Movements Gaze can ask for", "Gaze 可以要求的动作"),
+							detail: tr("Picked at random each time", "每次随机选取"),
 							symbol: "shuffle"
 						) { EmptyView() }
 						MovementChoices(disabled: $settings.disabledMovements)
@@ -1518,8 +1605,8 @@ struct SettingsView: View {
 					}
 				}
 				RowDivider()
-				SettingRow(title: "Unlock on first match",
-					detail: "Skip the short steady look. Choose for each movement setting.",
+				SettingRow(title: tr("Unlock on first match", "首次匹配即解锁"),
+					detail: tr("Skip the short steady look. Choose for each movement setting.", "跳过短暂的稳定注视。可为每个动作设置单独选择。"),
 					symbol: "bolt"
 				) {
 					InstantUnlockChoices(settings: settings)
@@ -1528,21 +1615,27 @@ struct SettingsView: View {
 				if settings.unlockMovementCount == .none {
 					StatusLine(kind: .warning,
 						message: instant
-							? "With no movement and Unlock on first match, a good photo or video of you could unlock this Mac. The photo and screen check still runs."
-							: "Without a movement, a good photo or video is more likely to get through. The photo and screen checks still run.")
+							? tr(
+								"With no movement and Unlock on first match, a good photo or video of you could unlock this Mac. The photo and screen check still runs.",
+								"在不要求动作且启用“首次匹配即解锁”时，一张或一段足够好的你的照片或视频就可能解锁这台 Mac。照片和屏幕检查仍会执行。")
+							: tr(
+								"Without a movement, a good photo or video is more likely to get through. The photo and screen checks still run.",
+								"不要求动作时，一张或一段足够好的照片或视频更容易通过。照片和屏幕检查仍会执行。"))
 				} else if instant {
 					StatusLine(kind: .warning,
-						message: "Unlock on first match makes a good photo or video of you more likely to get through. The movement is still asked for.")
+						message: tr(
+							"Unlock on first match makes a good photo or video of you more likely to get through. The movement is still asked for.",
+							"“首次匹配即解锁”会让一张或一段足够好的你的照片或视频更容易通过。动作仍会被要求。"))
 				}
 			}
 
 			RowDivider()
 			SettingRow(
-				title: "Recognition sensitivity",
-				detail: "Relaxed helps in dim rooms. Strict is harder to fool.",
+				title: tr("Recognition sensitivity", "识别灵敏度"),
+				detail: tr("Relaxed helps in dim rooms. Strict is harder to fool.", "宽松在昏暗环境中更有帮助。严格更难被欺骗。"),
 				symbol: "slider.horizontal.3"
 			) {
-				SettingsStepSlider(title: "Recognition sensitivity",
+				SettingsStepSlider(title: tr("Recognition sensitivity", "识别灵敏度"),
 					values: Preferences.RecognitionSensitivity.allCases,
 					selection: $settings.recognitionSensitivity,
 					label: \.shortTitle)
@@ -1551,24 +1644,28 @@ struct SettingsView: View {
 	}
 
 	private var securitySection: some View {
-		SettingsSection(title: "Security checks", footer: securityFooter,
-			info: "Choose which checks Gaze requires before unlocking. Movement verification asks for a random action each time. Password and Touch ID remain available on the lock screen.") {
+		SettingsSection(title: tr("Security checks", "安全检查"), footer: securityFooter,
+			info: tr(
+				"Choose which checks Gaze requires before unlocking. Movement verification asks for a random action each time. Password and Touch ID remain available on the lock screen.",
+				"选择 Gaze 在解锁前要求哪些检查。动作验证每次都会随机要求一个动作。密码和 Touch ID 在锁屏上仍然可用。")) {
 		if settings.unlockBackend == .keystroke {
 			VStack(spacing: 0) {
 				SettingToggle(
-					title: "Allow USB cameras",
-					detail: "For clamshell mode. Each face only unlocks on the camera it was set up with",
+					title: tr("Allow USB cameras", "允许 USB 摄像头"),
+					detail: tr("For clamshell mode. Each face only unlocks on the camera it was set up with", "用于合盖模式。每个面容只能在它设置时所用的摄像头上解锁"),
 					symbol: "web.camera",
 					isOn: $settings.allowExternalCamera)
 				if settings.allowExternalCamera {
 					StatusLine(kind: .warning,
-						message: "A USB device can pretend to be a camera and replay a video of you. Turn this on only if you use your Mac with the lid closed, then add your face again with that camera.")
+						message: tr(
+							"A USB device can pretend to be a camera and replay a video of you. Turn this on only if you use your Mac with the lid closed, then add your face again with that camera.",
+							"USB 设备可以伪装成摄像头并回放你的视频。仅当你合上盖子使用 Mac 时才开启此项，然后使用该摄像头重新添加你的面容。"))
 				}
 			}
 		} else {
 			SettingToggle(
-				title: "Only trust the built-in camera",
-				detail: "Each face only works on the camera it was set up with",
+				title: tr("Only trust the built-in camera", "仅信任内置摄像头"),
+				detail: tr("Each face only works on the camera it was set up with", "每个面容只能在它设置时所用的摄像头上使用"),
 				symbol: "camera.fill",
 				isEnabled: settings.unlockBackend != .keystroke,
 				isOn: Binding(get: { settings.unlockBackend == .keystroke || settings.requireBuiltInCamera },
@@ -1576,13 +1673,15 @@ struct SettingsView: View {
 			RowDivider()
 			VStack(spacing: 0) {
 				SettingToggle(
-					title: "Allow USB cameras",
-					detail: "For clamshell mode. Each face only unlocks on the camera it was set up with",
+					title: tr("Allow USB cameras", "允许 USB 摄像头"),
+					detail: tr("For clamshell mode. Each face only unlocks on the camera it was set up with", "用于合盖模式。每个面容只能在它设置时所用的摄像头上解锁"),
 					symbol: "web.camera",
 					isOn: $settings.allowExternalCamera)
 				if settings.allowExternalCamera {
 					StatusLine(kind: .warning,
-						message: "A USB device can pretend to be a camera and replay a video of you. Turn this on only if you use your Mac with the lid closed, then add your face again with that camera.")
+						message: tr(
+							"A USB device can pretend to be a camera and replay a video of you. Turn this on only if you use your Mac with the lid closed, then add your face again with that camera.",
+							"USB 设备可以伪装成摄像头并回放你的视频。仅当你合上盖子使用 Mac 时才开启此项，然后使用该摄像头重新添加你的面容。"))
 				}
 			}
 		}
@@ -1590,33 +1689,37 @@ struct SettingsView: View {
 
 			RowDivider()
 			SettingRow(
-				title: "Lock when I walk away",
-				detail: "Checks for absence after 20 seconds without input",
+				title: tr("Lock when I walk away", "当我离开时锁定"),
+				detail: tr("Checks for absence after 20 seconds without input", "在 20 秒无输入后检查你是否不在"),
 				symbol: "figure.walk.departure"
 			) {
 				HStack(spacing: 8) {
-					InfoButton(title: "How walk-away lock checks") {
+					InfoButton(title: tr("How walk-away lock checks", "离开锁定如何检查")) {
 						Text(
-							"Opens the camera briefly after 20 seconds without keyboard or pointer input. "
-								+ "Any face found counts as someone there, and the check ends."
+							tr(
+								"Opens the camera briefly after 20 seconds without keyboard or pointer input. Any face found counts as someone there, and the check ends.",
+								"在键盘或指针输入停止 20 秒后短暂打开相机。只要发现任何面容，就视为有人在，检查随即结束。")
 						)
 						Text(
-							"While input stays idle, it checks again no more often than every 30 seconds. "
-								+ "Any input restarts the 20-second wait."
+							tr(
+								"While input stays idle, it checks again no more often than every 30 seconds. Any input restarts the 20-second wait.",
+								"在输入持续空闲时，最多每 30 秒再检查一次。任何输入都会重新开始 20 秒的等待。")
 						)
 						Text(
-							"Locks after four seconds of fresh no-face evidence. "
-								+ "When an app keeps the display awake, checks pause."
+							tr(
+								"Locks after four seconds of fresh no-face evidence. When an app keeps the display awake, checks pause.",
+								"在持续四秒未发现面容后锁定。当某个应用让显示器保持唤醒时，检查会暂停。")
 						)
 						Text(
-							"Needs Camera and Accessibility access. If the camera cannot confirm absence, "
-								+ "Gaze leaves the Mac unlocked. You can still lock it yourself."
+							tr(
+								"Needs Camera and Accessibility access. If the camera cannot confirm absence, Gaze leaves the Mac unlocked. You can still lock it yourself.",
+								"需要相机和“辅助功能”权限。如果相机无法确认你不在，Gaze 会让 Mac 保持解锁。你仍然可以自己锁定它。")
 						)
 					}
-					Toggle("Lock when I walk away", isOn: walkAwayBinding)
+					Toggle(tr("Lock when I walk away", "当我离开时锁定"), isOn: walkAwayBinding)
 						.labelsHidden()
-						.accessibilityLabel("Lock when I walk away")
-						.accessibilityHint("Checks for absence after 20 seconds without input")
+						.accessibilityLabel(tr("Lock when I walk away", "当我离开时锁定"))
+						.accessibilityHint(tr("Checks for absence after 20 seconds without input", "在 20 秒无输入后检查你是否不在"))
 						.toggleStyle(.switch)
 						.controlSize(.small)
 						.tint(Theme.accent)
@@ -1635,8 +1738,8 @@ struct SettingsView: View {
 			// No-sensor Macs hide the row outright — a switch that can never fire
 			// is not a setting — with the footer below saying why.
 			SettingToggle(
-				title: "Ask before removing a face or changing the stored password",
-				detail: "Adding a face always asks, even when this is off.",
+				title: tr("Ask before removing a face or changing the stored password", "移除面容或更改已存储的密码前先询问"),
+				detail: tr("Adding a face always asks, even when this is off.", "添加面容时总会询问，即使此项已关闭。"),
 				// Pink because Apple's own Touch ID icon is pink, not because a fifth hue
 				// was needed. Every tint in this window now points at a System Settings row
 				// that uses the same one.
@@ -1647,8 +1750,10 @@ struct SettingsView: View {
 
 			RowDivider()
 			SettingToggle(
-				title: "Approve admin prompts with your face",
-				detail: "When macOS asks for your password to make a change, Gaze fills it in after a face check.\nNodding gives that app full control of your Mac. Gaze never fills prompts for scripts or Terminal.",
+				title: tr("Approve admin prompts with your face", "用面容批准管理员提示"),
+				detail: tr(
+					"When macOS asks for your password to make a change, Gaze fills it in after a face check.\nNodding gives that app full control of your Mac. Gaze never fills prompts for scripts or Terminal.",
+					"当 macOS 要求输入密码以进行更改时，Gaze 会在面容验证后代为填入。\n点头即表示授予该应用对这台 Mac 的完全控制权。Gaze 从不为脚本或终端填入提示。"),
 				symbol: "lock.shield",
 				isOn: Binding(
 					get: { settings.approveAdminPrompts },
@@ -1662,10 +1767,10 @@ struct SettingsView: View {
 
 			RowDivider()
 			SettingToggle(
-				title: "Approve sudo with your face",
+				title: tr("Approve sudo with your face", "用面容批准 sudo"),
 				detail: sudoInstalled
-					? "In Terminal, Gaze shows the command and asks you to nod."
-					: "In Terminal, Gaze shows the command and asks you to nod. Needs your password once to install.",
+					? tr("In Terminal, Gaze shows the command and asks you to nod.", "在终端中，Gaze 会显示该命令并请你点头确认。")
+					: tr("In Terminal, Gaze shows the command and asks you to nod. Needs your password once to install.", "在终端中，Gaze 会显示该命令并请你点头确认。安装时需要输入一次你的密码。"),
 				symbol: "terminal",
 				isOn: Binding(
 					get: { sudoInstalled },
@@ -1678,7 +1783,10 @@ struct SettingsView: View {
 							} catch SudoApprovalError.cancelled {
 								sudoError = nil
 							} catch {
-								sudoError = (on ? "Couldn’t turn on sudo approval. " : "Couldn’t turn off sudo approval. ")
+								sudoError =
+									(on
+										? tr("Couldn’t turn on sudo approval. ", "无法开启 sudo 批准。")
+										: tr("Couldn’t turn off sudo approval. ", "无法关闭 sudo 批准。"))
 									+ error.localizedDescription
 							}
 							sudoInstalled = SudoApproval.isInstalled
@@ -1693,12 +1801,31 @@ struct SettingsView: View {
 	// MARK: - Behaviour
 
 	private var behaviourSection: some View {
-		SettingsSection(title: "This Mac",
+		SettingsSection(title: tr("This Mac", "这台 Mac"),
 			footer: behaviourFooter,
 			info: behaviourFooter) {
+			SettingRow(
+				title: tr("Language", "语言"),
+				detail: tr("Switches the whole interface immediately.", "立即切换整个界面语言。"),
+				symbol: "globe"
+			) {
+				Picker("", selection: Binding(
+					get: { localization.language },
+					set: { localization.language = $0 })) {
+					ForEach(AppLanguage.allCases) { language in
+						Text(language.title).tag(language)
+					}
+				}
+				.labelsHidden()
+				.pickerStyle(.menu)
+				.fixedSize()
+			}
+
+			RowDivider()
 			SettingToggle(
-				title: "Open at login",
-				detail: loginItemNeedsApproval ? "Waiting for approval in System Settings." : nil,
+				title: tr("Open at login", "登录时打开"),
+				detail: loginItemNeedsApproval
+					? tr("Waiting for approval in System Settings.", "正在等待在“系统设置”中批准。") : nil,
 				// Grey, like Login Items in System Settings — and because `Theme.faceID` is
 				// documented as Gaze identity only. A power button is not Gaze.
 				symbol: "power",
@@ -1709,32 +1836,36 @@ struct SettingsView: View {
 			if loginItemNeedsApproval || loginItemError != nil {
 				RowDivider()
 				SettingRow(
-					title: loginItemError == nil ? "Approval needed" : "Open at login couldn’t be changed",
+					title: loginItemError == nil
+						? tr("Approval needed", "需要批准")
+						: tr("Open at login couldn’t be changed", "无法更改“登录时打开”"),
 					detail: loginItemError,
 					symbol: "exclamationmark.circle"
 				) {
-					Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+					Button(tr("Open Login Items", "打开登录项")) { SMAppService.openSystemSettingsLoginItems() }
 						.gazeButton()
 				}
 			}
 
 			RowDivider()
 			SettingToggle(
-				title: "Ask for a password before quitting",
+				title: tr("Ask for a password before quitting", "退出前要求输入密码"),
 				symbol: "lock.fill",
 				isOn: bind(\.tamperProtection))
 
 			RowDivider()
 			SettingToggle(
-				title: "Show in menu bar",
-				detail: "Open Gaze from Spotlight or Finder when it’s hidden",
+				title: tr("Show in menu bar", "在菜单栏中显示"),
+				detail: tr("Open Gaze from Spotlight or Finder when it’s hidden", "隐藏时可从聚焦搜索或访达打开 Gaze"),
 				symbol: "menubar.rectangle",
 				isOn: $settings.showsMenuBarIcon)
 
 			RowDivider()
 			SettingToggle(
-				title: "Share status with other apps",
-				detail: "Lets apps like DynamicLake show when Gaze is scanning or unlocking. Never shares your face or password.",
+				title: tr("Share status with other apps", "与其他应用共享状态"),
+				detail: tr(
+					"Lets apps like DynamicLake show when Gaze is scanning or unlocking. Never shares your face or password.",
+					"允许 DynamicLake 等应用显示 Gaze 正在扫描或解锁。绝不会共享你的面容或密码。"),
 				symbol: "dot.radiowaves.left.and.right",
 				isOn: $settings.broadcastStatus)
 		}
@@ -1743,7 +1874,12 @@ struct SettingsView: View {
 	private func setLoginItemEnabled(_ requested: Bool) {
 		let succeeded = LoginItem.setEnabled(requested)
 		loginItemFailedRequest = succeeded ? nil : requested
-		loginItemError = succeeded ? nil : "Couldn’t change Open at login. Review Login Items in System Settings, then try again."
+		loginItemError =
+			succeeded
+			? nil
+			: tr(
+				"Couldn’t change Open at login. Review Login Items in System Settings, then try again.",
+				"无法更改“登录时打开”。请在“系统设置”中检查登录项，然后重试。")
 		refreshLoginItemState()
 	}
 
@@ -1763,8 +1899,13 @@ struct SettingsView: View {
 	/// its leading and its line height, which left an unexplained gap under the group.
 	private var securityFooter: String? {
 		var notes: [String] = []
-		if !SpoofDetector.isAvailable { notes.append("The anti-spoof model is missing, so Gaze won't unlock this Mac. Reinstall Gaze to restore it.") }
-		if !BiometricGate.isAvailable { notes.append("This Mac has no Touch ID sensor.") }
+		if !SpoofDetector.isAvailable {
+			notes.append(
+				tr(
+					"The anti-spoof model is missing, so Gaze won't unlock this Mac. Reinstall Gaze to restore it.",
+					"缺少防欺骗模型，因此 Gaze 不会解锁这台 Mac。请重新安装 Gaze 以恢复该模型。"))
+		}
+		if !BiometricGate.isAvailable { notes.append(tr("This Mac has no Touch ID sensor.", "这台 Mac 没有 Touch ID 传感器。")) }
 		return notes.isEmpty ? nil : notes.joined(separator: " ")
 	}
 
@@ -1787,18 +1928,18 @@ struct SettingsView: View {
 		if !AppServices.executionPolicy.permitsAutomaticLocking {
 			StatusLine(
 				kind: .warning,
-				message: "Automatic locking is disabled for this diagnostic session.")
+				message: tr("Automatic locking is disabled for this diagnostic session.", "此诊断会话中已禁用自动锁定。"))
 		} else {
 			VStack(alignment: .leading, spacing: 0) {
 				StatusLine(kind: .warning, message: walkAwayPermissionMessage)
 				HStack(spacing: 6) {
 					if !cameraGranted {
-						Button("Open Camera Settings") { openPrivacySettings("Privacy_Camera") }
+						Button(tr("Open Camera Settings", "打开相机设置")) { openPrivacySettings("Privacy_Camera") }
 							.gazeButton()
 							.fixedSize()
 					}
 					if !accessibilityGranted {
-						Button("Review Accessibility") { openSetup(at: .permission) }
+						Button(tr("Review Accessibility", "检查辅助功能")) { openSetup(at: .permission) }
 							.gazeButton()
 							.fixedSize()
 					}
@@ -1812,11 +1953,15 @@ struct SettingsView: View {
 	private var walkAwayPermissionMessage: String {
 		switch (cameraGranted, accessibilityGranted) {
 		case (false, false):
-			return "Camera and Accessibility access are off, so walk-away lock can neither check nor lock."
+			return tr(
+				"Camera and Accessibility access are off, so walk-away lock can neither check nor lock.",
+				"相机和“辅助功能”权限均已关闭，因此离开锁定既无法检查也无法锁定。")
 		case (false, true):
-			return "Camera access is off, so walk-away lock cannot check."
+			return tr("Camera access is off, so walk-away lock cannot check.", "相机权限已关闭，因此离开锁定无法进行检查。")
 		case (true, false):
-			return "Accessibility access is off, so walk-away lock cannot lock the Mac."
+			return tr(
+				"Accessibility access is off, so walk-away lock cannot lock the Mac.",
+				"“辅助功能”权限已关闭，因此离开锁定无法锁定这台 Mac。")
 		case (true, true):
 			return ""
 		}
@@ -1825,9 +1970,9 @@ struct SettingsView: View {
 	private var behaviourFooter: String {
 		var notes: [String] = []
 		if loginItemNeedsApproval {
-			notes.append("Approve Gaze in System Settings › General › Login Items.")
+			notes.append(tr("Approve Gaze in System Settings › General › Login Items.", "在“系统设置”›“通用”›“登录项”中批准 Gaze。"))
 		}
-		notes.append("Gaze only watches for your screen locking while it's running.")
+		notes.append(tr("Gaze only watches for your screen locking while it's running.", "Gaze 仅在运行时监视你的屏幕是否锁定。"))
 		return notes.joined(separator: " ")
 	}
 
@@ -1840,15 +1985,17 @@ struct SettingsView: View {
 	/// effect you can see the instant you change it, so it does not need to be found first.
 	private var appearanceSection: some View {
 		SettingsSection(
-			title: "Appearance",
+			title: tr("Appearance", "外观"),
 			info: settings.appTheme == .glass
-				? "Semi Liquid Glass uses a dark, translucent surface. Onboarding follows "
-					+ "this appearance too. The notch has its own style in Notch settings."
-				: "Applies to Settings and onboarding. The recognition test keeps a neutral "
-					+ "camera surround. The notch has its own style in Notch settings."
+				? tr(
+					"Semi Liquid Glass uses a dark, translucent surface. Onboarding follows this appearance too. The notch has its own style in Notch settings.",
+					"半透明 Liquid Glass 使用深色的半透明表面。引导流程也遵循此外观。刘海的样式在刘海设置中单独配置。")
+				: tr(
+					"Applies to Settings and onboarding. The recognition test keeps a neutral camera surround. The notch has its own style in Notch settings.",
+					"适用于设置和引导流程。识别测试保留中性的相机取景边框。刘海的样式在刘海设置中单独配置。")
 		) {
 			VStack(alignment: .leading, spacing: 12) {
-				Text("Theme").font(Typography.row).foregroundStyle(Theme.label)
+				Text(tr("Theme", "主题")).font(Typography.row).foregroundStyle(Theme.label)
 				ThemePreviewPicker(selection: $settings.appTheme)
 			}
 			.padding(.horizontal, Theme.rowInset)
@@ -1860,8 +2007,8 @@ struct SettingsView: View {
 
 	private var updatesSection: some View {
 		SettingsSection(
-			title: "Updates",
-			footer: "Gaze installs the update and restarts. Your faces and settings stay."
+			title: tr("Updates", "更新"),
+			footer: tr("Gaze installs the update and restarts. Your faces and settings stay.", "Gaze 会安装更新并重新启动。你的面容和设置都会保留。")
 		) {
 			SettingRow(
 				title: releaseRowTitle,
@@ -1883,7 +2030,7 @@ struct SettingsView: View {
 									.disabled(releases.state == .checking)
 							} else {
 								// A newer build may have shipped since this one was found.
-								Button(releases.isRechecking ? "Checking…" : "Check Again") {
+								Button(releases.isRechecking ? tr("Checking…", "正在检查…") : tr("Check Again", "重新检查")) {
 									Task { await releases.check() }
 								}
 								.gazeButton()
@@ -1967,7 +2114,7 @@ struct SettingsView: View {
 			} else {
 				ProgressView()
 					.progressViewStyle(.linear)
-				Text("Installing…")
+				Text(tr("Installing…", "正在安装…"))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.fixedSize()
@@ -1977,37 +2124,41 @@ struct SettingsView: View {
 	}
 
 	private var installerBusyLabel: String {
-		if case .downloading(let fraction) = releases.installer.state, fraction < 0.99 { return "Downloading…" }
-		return "Installing…"
+		if case .downloading(let fraction) = releases.installer.state, fraction < 0.99 {
+			return tr("Downloading…", "正在下载…")
+		}
+		return tr("Installing…", "正在安装…")
 	}
 
 	private var releaseRowTitle: String {
-		"Version \(updates.currentVersion)"
+		tr("Version \(updates.currentVersion)", "版本 \(updates.currentVersion)")
 	}
 
 	private var releaseRowDetail: String? {
 		switch releases.state {
-		case .idle: return "Check gazeunlock.com for a new build."
-		case .checking: return "Checking gazeunlock.com…"
-		case .upToDate: return "Gaze is up to date"
+		case .idle: return tr("Check gazeunlock.com for a new build.", "到 gazeunlock.com 检查是否有新版本。")
+		case .checking: return tr("Checking gazeunlock.com…", "正在检查 gazeunlock.com…")
+		case .upToDate: return tr("Gaze is up to date", "Gaze 已是最新版本")
 		case .available(let release):
 			if case .failed(let message) = releases.installer.state { return message }
 			// The tag names the build; the release's own title, when it has one
 			// worth showing, says what changed.
 			let version = release.tag.hasPrefix("v") ? String(release.tag.dropFirst()) : release.tag
 			return release.name.isEmpty || release.name == "Gaze \(version)"
-				? "Gaze \(version) is available." : "Gaze \(version) is available — \(release.name)"
+				? tr("Gaze \(version) is available.", "Gaze \(version) 已可用。")
+				: tr("Gaze \(version) is available — \(release.name)", "Gaze \(version) 已可用 — \(release.name)")
 		// Concise on purpose: the raw HTTP status stays in the log, not on screen.
-		case .failed: return "Couldn’t check for updates. Try again."
+		case .failed: return tr("Couldn’t check for updates. Try again.", "无法检查更新。请重试。")
 		}
 	}
 
 	private var releaseButtonTitle: String {
 		switch releases.state {
-		case .available(let release): return release.downloadURL != nil ? "Download" : "View Release"
-		case .checking: return "Checking…"
-		case .failed: return "Retry"
-		default: return "Check for Updates"
+		case .available(let release):
+			return release.downloadURL != nil ? tr("Download", "下载") : tr("View Release", "查看发布说明")
+		case .checking: return tr("Checking…", "正在检查…")
+		case .failed: return tr("Retry", "重试")
+		default: return tr("Check for Updates", "检查更新")
 		}
 	}
 
@@ -2032,7 +2183,7 @@ struct SettingsView: View {
 	}
 
 	private var installButtonTitle: String {
-		"Install Update"
+		tr("Install Update", "安装更新")
 	}
 
 	// MARK: - Actions
@@ -2052,7 +2203,7 @@ struct SettingsView: View {
 					passwordError = nil
 					hasStoredPassword = true
 				} else {
-					passwordError = "That password didn't match your account."
+					passwordError = tr("That password didn't match your account.", "该密码与你的账户不匹配。")
 				}
 			} catch {
 				passwordError = error.localizedDescription
@@ -2083,7 +2234,7 @@ struct SettingsView: View {
 			lockoutPassword = ""
 		} else {
 			lockoutPassword = ""
-			lockoutError = "That password didn’t match. Try again."
+			lockoutError = tr("That password didn’t match. Try again.", "该密码不匹配。请重试。")
 		}
 	}
 }
@@ -2116,17 +2267,21 @@ private struct SettingsCreditsPane: View {
 			// Kept in step with `credits.ts` on the site, which is the list that gets maintained.
 			// People without a public page (nautey) get no link rather than an invented one.
 			SettingsSection(
-				title: "Who helped",
-				footer: "One borrowed model, one app that showed the way, "
-					+ "and the people who made it better."
+				title: tr("Who helped", "帮助过的人"),
+				footer: tr(
+					"One borrowed model, one app that showed the way, and the people who made it better.",
+					"一个借来的模型，一个指明方向的应用，以及让它变得更好的人们。")
 			) {
 				creditRow(
 					name: "Harsh Vardhan Goswami",
-					detail: "Gave Gaze an API key for OpenAI's GPT-6 Astra, which powered much of its development",
+					detail: tr(
+						"Gave Gaze an API key for OpenAI's GPT-6 Astra, which powered much of its development",
+						"为 Gaze 提供了 OpenAI GPT-6 Astra 的 API 密钥，其开发中的很大一部分由此驱动"),
 					symbol: "person.fill",
-					link: "https://github.com/theboringhumane", linkName: "Harsh Vardhan Goswami on GitHub",
+					link: "https://github.com/theboringhumane",
+					linkName: tr("Harsh Vardhan Goswami on GitHub", "Harsh Vardhan Goswami 的 GitHub 主页"),
 					app: .init(
-						name: "TheBoringNotch", what: "The open-source notch app for Mac.",
+						name: "TheBoringNotch", what: tr("The open-source notch app for Mac.", "面向 Mac 的开源刘海应用。"),
 						icon: "app-boringnotch", href: "https://github.com/TheBoredTeam/boring.notch"))
 
 				RowDivider()
@@ -2134,45 +2289,53 @@ private struct SettingsCreditsPane: View {
 				// which bundles the same model, but the model and its licence are InsightFace's.
 				creditRow(
 					name: "deepinsight",
-					detail: "Made the ArcFace model this app recognises faces with (weights for non-commercial use)",
+					detail: tr(
+						"Made the ArcFace model this app recognises faces with (weights for non-commercial use)",
+						"制作了本应用用于面容识别的 ArcFace 模型（权重仅限非商业使用）"),
 					symbol: "brain.head.profile",
-					link: "https://github.com/deepinsight/insightface", linkName: "InsightFace on GitHub",
+					link: "https://github.com/deepinsight/insightface",
+					linkName: tr("InsightFace on GitHub", "InsightFace 的 GitHub 主页"),
 					app: nil)
 
 				RowDivider()
 				creditRow(
 					name: "cshariq",
-					detail: "The Core ML build of that model, from Sapphire",
+					detail: tr("The Core ML build of that model, from Sapphire", "该模型的 Core ML 版本，来自 Sapphire"),
 					symbol: "cpu",
-					link: "https://github.com/cshariq", linkName: "cshariq on GitHub",
+					link: "https://github.com/cshariq",
+					linkName: tr("cshariq on GitHub", "cshariq 的 GitHub 主页"),
 					app: .init(
-						name: "Sapphire", what: "The notch, reimagined.",
+						name: "Sapphire", what: tr("The notch, reimagined.", "重新构想的刘海。"),
 						icon: "app-sapphire", href: "https://sapphire-app.tech/"))
 
 				RowDivider()
 				creditRow(
 					name: "Aviorrok",
-					detail: "The notch panel and this window both follow its lead",
+					detail: tr(
+						"The notch panel and this window both follow its lead",
+						"刘海面板和这个窗口都沿用了它的做法"),
 					symbol: "macbook",
 					link: nil, linkName: nil,
 					app: .init(
-						name: "DynamicLake", what: "Dynamic Island for Mac.",
+						name: "DynamicLake", what: tr("Dynamic Island for Mac.", "Mac 上的灵动岛。"),
 						icon: "app-dynamiclake", href: "https://dynamiclake.com"))
 
 				RowDivider()
 				creditRow(
 					name: "Vanilla",
-					detail: "Built the anti-spoofing pipeline",
+					detail: tr("Built the anti-spoofing pipeline", "构建了防欺骗处理流程"),
 					symbol: "eye.slash.fill",
-					link: "https://github.com/howjin", linkName: "Vanilla on GitHub",
+					link: "https://github.com/howjin",
+					linkName: tr("Vanilla on GitHub", "Vanilla 的 GitHub 主页"),
 					app: nil)
 
 				RowDivider()
 				creditRow(
 					name: "Unxnown",
-					detail: "Helped develop Gaze and set up the Discord",
+					detail: tr("Helped develop Gaze and set up the Discord", "协助开发 Gaze 并搭建了 Discord"),
 					symbol: "bubble.left.and.bubble.right.fill",
-					link: "https://github.com/UnxnownYT", linkName: "Unxnown on GitHub",
+					link: "https://github.com/UnxnownYT",
+					linkName: tr("Unxnown on GitHub", "Unxnown 的 GitHub 主页"),
 					app: .init(
 						name: "WallX", what: nil,
 						icon: "app-wallx", href: "https://github.com/UnxnownYT/WallX"))
@@ -2187,9 +2350,12 @@ private struct SettingsCreditsPane: View {
 				// person" has an obvious answer that a reader would want.
 				creditRow(
 					name: "DanFQ",
-					detail: "Ideas for the app, and a great deal of feedback on it",
+					detail: tr(
+						"Ideas for the app, and a great deal of feedback on it",
+						"为应用提供了想法，并给出了大量反馈"),
 					symbol: "lightbulb.fill",
-					link: "https://github.com/danfq", linkName: "DanFQ on GitHub",
+					link: "https://github.com/danfq",
+					linkName: tr("DanFQ on GitHub", "DanFQ 的 GitHub 主页"),
 					app: .init(
 						name: "Atoll", what: nil,
 						icon: "app-atoll", href: "https://getatoll.app"))
@@ -2200,7 +2366,9 @@ private struct SettingsCreditsPane: View {
 					// "…on the macOS beta" was in the site's copy and does not survive the trip
 					// into a credits row: it reads as a detail about his machine rather than
 					// as a thing he did. What he does is find the breakages first.
-					detail: "Moderates the Discord, and finds what's broken before anyone else",
+					detail: tr(
+						"Moderates the Discord, and finds what's broken before anyone else",
+						"管理 Discord，并且总能最先发现问题"),
 					symbol: "checkmark.seal.fill",
 					link: nil, linkName: nil,
 					app: nil)
@@ -2208,9 +2376,10 @@ private struct SettingsCreditsPane: View {
 				RowDivider()
 				creditRow(
 					name: "Jonathan Zhou",
-					detail: "The Space-to-retry approach, from Glance (MIT)",
+					detail: tr("The Space-to-retry approach, from Glance (MIT)", "来自 Glance（MIT）的空格键重试方案"),
 					symbol: "keyboard",
-					link: "https://github.com/jonnyoo/glance", linkName: "Glance on GitHub",
+					link: "https://github.com/jonnyoo/glance",
+					linkName: tr("Glance on GitHub", "Glance 的 GitHub 主页"),
 					app: .init(
 						name: "Glance", what: nil,
 						icon: "app-glance", href: "https://github.com/jonnyoo/glance"))
@@ -2229,12 +2398,13 @@ private struct SettingsCreditsPane: View {
 			// from it; they learn that the author feels sheepish. Thanks are for the people
 			// who gave the feedback, not an inventory of the feedback.
 			VStack(alignment: .leading, spacing: 6) {
-				Text("And the Discord")
+				Text(tr("And the Discord", "以及 Discord"))
 					.font(Typography.groupTitle)
 					.foregroundStyle(Theme.label)
 				Text(
-					"Every screenshot in this app was picked apart by people there before it "
-						+ "shipped. Most of what they said was right, and most of it is in here."
+					tr(
+						"Every screenshot in this app was picked apart by people there before it shipped. Most of what they said was right, and most of it is in here.",
+						"这个应用里的每一张截图在发布之前都被那里的人仔细挑过毛病。他们说的多数都对，而且多数已经改进在这里了。")
 				)
 				.font(Typography.detail)
 				.foregroundStyle(Theme.secondaryLabel)
@@ -2310,7 +2480,7 @@ private struct SettingsCreditsPane: View {
 
 					VStack(alignment: .leading, spacing: 0) {
 						// Labelled, so the row cannot be misread as a second person.
-						Text("\(app.name) — app")
+						Text(tr("\(app.name) — app", "\(app.name) — 应用"))
 							.font(Typography.detail)
 							.foregroundStyle(Theme.label)
 						if let what = app.what {
@@ -2337,8 +2507,8 @@ private struct SettingsCreditsPane: View {
 			Image(systemName: "arrow.up.forward")
 		}
 		.gazeButton(.standard, size: .small)
-		.help("Open \(name)")
-		.accessibilityLabel("Open \(name)")
+		.help(tr("Open \(name)", "打开 \(name)"))
+		.accessibilityLabel(tr("Open \(name)", "打开 \(name)"))
 	}
 
 	private static func open(_ address: String) {
@@ -2365,21 +2535,26 @@ private struct SettingsAboutPane: View {
 			// a card of its own — directly beneath a header carrying the same glyph and the
 			// same name. Two of them stacked, and the card was mostly empty space. The facts
 			// are facts; they belong in rows.
-			SettingsSection(title: "This app") {
-				SettingRow(title: "Version") {
+			SettingsSection(title: tr("This app", "这个应用")) {
+				SettingRow(title: tr("Version", "版本")) {
 					Text(updates.currentVersion)
 						.font(Typography.control)
 						.foregroundStyle(Theme.secondaryLabel)
 				}
 				RowDivider(inset: Theme.rowInset)
-				SettingRow(title: "Recognition model") {
-					Text("ArcFace, on this Mac")
+				SettingRow(title: tr("Recognition model", "识别模型")) {
+					Text(tr("ArcFace, on this Mac", "ArcFace，在这台 Mac 上运行"))
 						.font(Typography.control)
 						.foregroundStyle(Theme.secondaryLabel)
 				}
 				RowDivider(inset: Theme.rowInset)
-				SettingRow(title: "Diagnostics", detail: "Saves a report to your Desktop to send when something isn’t working. It never includes your password or photos.") {
-					Button(savingDiagnostics ? "Saving…" : "Save Diagnostics") {
+				SettingRow(
+					title: tr("Diagnostics", "诊断"),
+					detail: tr(
+						"Saves a report to your Desktop to send when something isn’t working. It never includes your password or photos.",
+						"将一份报告保存到你的桌面，以便在出现问题时发送。报告绝不会包含你的密码或照片。")
+				) {
+					Button(savingDiagnostics ? tr("Saving…", "正在保存…") : tr("Save Diagnostics", "保存诊断")) {
 						savingDiagnostics = true
 						Task {
 							if let url = try? await GazeDiagnostics.save() {
@@ -2396,14 +2571,14 @@ private struct SettingsAboutPane: View {
 
 			if updates.repositoryURL != nil {
 				SettingsSection(
-					title: "Source build",
-					footer: "For source builds, review and rebuild in your trusted checkout."
+					title: tr("Source build", "源码构建"),
+					footer: tr("For source builds, review and rebuild in your trusted checkout.", "对于源码构建，请在你信任的代码检出中检查并重新构建。")
 				) {
 					SettingRow(
-						title: "Source folder",
+						title: tr("Source folder", "源码文件夹"),
 						symbol: "folder"
 					) {
-						Button("Open Source Folder") { updates.revealRepository() }
+						Button(tr("Open Source Folder", "打开源码文件夹")) { updates.revealRepository() }
 							.gazeButton()
 					}
 				}
@@ -2417,41 +2592,43 @@ private struct SettingsAboutPane: View {
 			// pane is exactly where somebody looks for those, and "Gaze isn't working" with
 			// nowhere in the app to say so is how a bug becomes a person quietly giving up.
 			SettingsSection(
-				title: "Gaze on the web",
-				footer: "Release notes list what changed in each version, including this one."
+				title: tr("Gaze on the web", "Gaze 的网页"),
+				footer: tr("Release notes list what changed in each version, including this one.", "发布说明列出了每个版本（包括这一版）的改动。")
 			) {
 				linkRow(
-					title: "Website",
+					title: tr("Website", "网站"),
 					detail: "gazeunlock.com",
 					symbol: "safari",
 					url: "https://gazeunlock.com")
 				RowDivider(inset: 0)
 				linkRow(
-					title: "Release notes",
-					detail: "What changed, version by version",
+					title: tr("Release notes", "发布说明"),
+					detail: tr("What changed, version by version", "逐个版本的改动内容"),
 					symbol: "list.bullet.rectangle",
 					url: "https://gazeunlock.com/releases")
 				RowDivider(inset: 0)
 				// The Discord, not the issue tracker: the repository is private until launch,
 				// and a support link that lands on a 404 is worse than none.
 				linkRow(
-					title: "Report a problem",
-					detail: "Ask in the Discord",
+					title: tr("Report a problem", "报告问题"),
+					detail: tr("Ask in the Discord", "在 Discord 中提问"),
 					symbol: "exclamationmark.bubble",
 					url: "https://discord.gg/BFgKT5YJH")
 			}
 
 			if let donationURL {
 				SettingsSection(
-					title: "Support",
-					footer: "Gaze is free and always will be. This only exists for anyone who wants to."
+					title: tr("Support", "支持"),
+					footer: tr(
+						"Gaze is free and always will be. This only exists for anyone who wants to.",
+						"Gaze 是免费的，并且永远免费。这一项只为那些想支持的人而存在。")
 				) {
 					SettingRow(
-						title: "Buy me a coffee",
-						detail: "Opens in your browser",
+						title: tr("Buy me a coffee", "请我喝杯咖啡"),
+						detail: tr("Opens in your browser", "在浏览器中打开"),
 						symbol: "heart.fill", symbolTint: Theme.danger
 					) {
-						Button("Open") { NSWorkspace.shared.open(donationURL) }
+						Button(tr("Open", "打开")) { NSWorkspace.shared.open(donationURL) }
 							.gazeButton()
 					}
 				}
@@ -2475,24 +2652,22 @@ private struct SettingsAboutPane: View {
 				// to a reader and a smaller target: the honest sentence is "a facial
 				// recognition app for Mac", and the Face ID paragraph stays because the
 				// difference is worth knowing — as the second thing said, not the first.
-				Text("What this is")
+				Text(tr("What this is", "这是什么"))
 					.font(Typography.groupTitle)
 					.foregroundStyle(Theme.label)
 				Text(
-					"Gaze is a facial recognition app for Mac. It matches the face at your "
-						+ "built-in camera against the one you enrolled, and types your login "
-						+ "password when they agree."
+					tr(
+						"Gaze is a facial recognition app for Mac. It matches the face at your built-in camera against the one you enrolled, and types your login password when they agree.",
+						"Gaze 是一款面向 Mac 的面容识别应用。它会将内置摄像头拍到的面容与你录入的面容进行比对，两者一致时自动输入你的登录密码。")
 				)
 				.font(Typography.detail)
 				.foregroundStyle(Theme.secondaryLabel)
 				.fixedSize(horizontal: false, vertical: true)
 
 				Text(
-					"It is not Apple's Face ID, and not connected to Apple. Face ID uses a "
-						+ "TrueDepth camera that measures the shape of your face with infrared "
-						+ "dots; Macs have no such sensor. Gaze sees a flat image from an "
-						+ "ordinary camera, so it cannot tell a face from a good photograph of "
-						+ "one the way an iPhone can."
+					tr(
+						"It is not Apple's Face ID, and not connected to Apple. Face ID uses a TrueDepth camera that measures the shape of your face with infrared dots; Macs have no such sensor. Gaze sees a flat image from an ordinary camera, so it cannot tell a face from a good photograph of one the way an iPhone can.",
+						"它不是 Apple 的 Face ID，也与 Apple 无关。Face ID 使用 TrueDepth 相机，通过红外点阵测量你面部的形状；Mac 没有这样的传感器。Gaze 看到的只是普通相机拍摄的平面图像，因此无法像 iPhone 那样区分真实面容与一张足够好的照片。")
 				)
 				.font(Typography.detail)
 				.foregroundStyle(Theme.secondaryLabel)
@@ -2518,8 +2693,8 @@ private struct SettingsAboutPane: View {
 				Image(systemName: "arrow.up.forward")
 			}
 			.gazeButton(.standard, size: .small)
-			.help("Open \(title)")
-			.accessibilityLabel("Open \(title)")
+			.help(tr("Open \(title)", "打开 \(title)"))
+			.accessibilityLabel(tr("Open \(title)", "打开 \(title)"))
 		}
 	}
 
@@ -2659,8 +2834,8 @@ private struct FaceTile: View {
 						.background(Circle().fill(.black.opacity(0.55)))
 				}
 				.buttonStyle(.plain)
-				.help("Choose a photo for \(face.name)")
-				.accessibilityLabel("Choose a photo for \(face.name)")
+				.help(tr("Choose a photo for \(face.name)", "为 \(face.name) 选择照片"))
+				.accessibilityLabel(tr("Choose a photo for \(face.name)", "为 \(face.name) 选择照片"))
 				.focused($portraitFocused)
 				.opacity(controlsVisible ? 1 : 0)
 				.allowsHitTesting(controlsVisible)
@@ -2680,8 +2855,8 @@ private struct FaceTile: View {
 						.foregroundStyle(.white, Theme.danger)
 				}
 				.buttonStyle(.plain)
-				.help("Remove \(face.name)")
-				.accessibilityLabel("Remove \(face.name)")
+				.help(tr("Remove \(face.name)", "移除 \(face.name)"))
+				.accessibilityLabel(tr("Remove \(face.name)", "移除 \(face.name)"))
 				.focused($removeFocused)
 				.opacity(controlsVisible ? 1 : 0)
 				.allowsHitTesting(controlsVisible)
@@ -2695,7 +2870,7 @@ private struct FaceTile: View {
 				? nil : .easeOut(duration: 0.12),
 			value: controlsVisible)
 
-			TextField("Name", text: $draft)
+			TextField(tr("Name", "名称"), text: $draft)
 				.textFieldStyle(.plain)
 				.font(Typography.detail)
 				.foregroundStyle(face.isEnabled ? Theme.label : Theme.secondaryLabel)
@@ -2708,7 +2883,7 @@ private struct FaceTile: View {
 					draft = face.name
 					isEditing = false
 				}
-				.accessibilityLabel("Name for \(face.name)")
+				.accessibilityLabel(tr("Name for \(face.name)", "\(face.name) 的名称"))
 				.help(face.name)
 				.onChange(of: isEditing) { _, editing in if !editing { commit() } }
 				// Someone else's edit — a rename from another window, or the record
@@ -2717,7 +2892,7 @@ private struct FaceTile: View {
 				.onChange(of: face.name) { _, name in if !isEditing { draft = name } }
 
 			if !face.isEnabled {
-				Text("Off, can't unlock")
+				Text(tr("Off, can't unlock", "已关闭，无法解锁"))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.multilineTextAlignment(.center)
@@ -2726,25 +2901,25 @@ private struct FaceTile: View {
 					.frame(minWidth: 84)
 			}
 
-			Toggle("Use \(face.name) to unlock", isOn: isEnabled)
+			Toggle(tr("Use \(face.name) to unlock", "使用 \(face.name) 解锁"), isOn: isEnabled)
 				.labelsHidden()
-				.accessibilityLabel("Use \(face.name) to unlock")
+				.accessibilityLabel(tr("Use \(face.name) to unlock", "使用 \(face.name) 解锁"))
 				.toggleStyle(.switch)
 				.controlSize(.small)
 				.tint(Theme.accent)
 		}
 		.contentShape(Rectangle())
 		.contextMenu {
-			Button("Choose Photo…") { choosePortrait() }
+			Button(tr("Choose Photo…", "选择照片…")) { choosePortrait() }
 			if portrait != nil {
-				Button("Remove Photo", role: .destructive) { setPortrait(nil) }
+				Button(tr("Remove Photo", "移除照片"), role: .destructive) { setPortrait(nil) }
 			}
 		}
 		.onHover { hovering = $0 }
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel("Enrolled face, \(face.name)")
-		.accessibilityAction(named: Text("Remove \(face.name)"), remove)
-		.accessibilityAction(named: Text("Choose a photo for \(face.name)"), choosePortrait)
+		.accessibilityLabel(tr("Enrolled face, \(face.name)", "已录入的面容：\(face.name)"))
+		.accessibilityAction(named: Text(tr("Remove \(face.name)", "移除 \(face.name)")), remove)
+		.accessibilityAction(named: Text(tr("Choose a photo for \(face.name)", "为 \(face.name) 选择照片")), choosePortrait)
 	}
 
 	/// When the overlay actions exist at all.
@@ -2770,8 +2945,8 @@ private struct FaceTile: View {
 		panel.allowedContentTypes = [.image]
 		panel.allowsMultipleSelection = false
 		panel.canChooseDirectories = false
-		panel.prompt = "Choose"
-		panel.message = "Pick a photo for \(face.name)."
+		panel.prompt = tr("Choose", "选择")
+		panel.message = tr("Pick a photo for \(face.name).", "为 \(face.name) 选择一张照片。")
 		guard panel.runModal() == .OK, let url = panel.url,
 			let image = NSImage(contentsOf: url)
 		else { return }
@@ -2837,7 +3012,7 @@ private struct AddFaceTile: View {
 							.foregroundStyle(Theme.secondaryLabel)
 					}
 
-				Text("Add a Face")
+				Text(tr("Add a Face", "添加面容"))
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.lineLimit(1)
@@ -2863,7 +3038,7 @@ private struct InstallMorphLabel: View {
 		let morphed = hovered && isEnabled && !reduceMotion
 		Button(action: action) {
 			ZStack {
-				Text("Install")
+				Text(tr("Install", "安装"))
 					.font(.system(size: 14, weight: .semibold))
 					.opacity(morphed ? 0 : 1)
 					.blur(radius: morphed ? 8 : 0)
@@ -2884,7 +3059,7 @@ private struct InstallMorphLabel: View {
 		// On the whole button, glass padding included, not just the word.
 		.contentShape(Capsule())
 		.onHover { hovered = $0 }
-		.accessibilityLabel("Install")
+		.accessibilityLabel(tr("Install", "安装"))
 	}
 }
 
@@ -2920,7 +3095,7 @@ private struct TrackpadSwipeToRemove<Content: View>: View {
 				if offset < 0 {
 					ZStack(alignment: .leading) {
 						Theme.danger
-						Text("Remove")
+						Text(tr("Remove", "移除"))
 							.font(.system(size: 13, weight: .semibold))
 							.foregroundStyle(.white)
 							.lineLimit(1)
@@ -2995,13 +3170,22 @@ private struct TrackpadSwipeToRemove<Content: View>: View {
 private struct MovementChoices: View {
 	@Binding var disabled: Set<String>
 
-	private static let choices: [(id: String, title: String, detail: String)] = [
-		("turn", "Turn", "Turn your head left or right"),
-		("nod", "Nod", "Nod your head"),
-		("blink", "Blink", "Blink"),
-		("openMouth", "Open mouth", "Open your mouth"),
-		("followLight", "Follow the light", "Follow a light on the screen with your eyes. Works best close to the screen."),
-	]
+	/// Computed rather than stored: `tr` reads the current language, so a stored
+	/// array would keep the labels of whichever language was active first.
+	private static var choices: [(id: String, title: String, detail: String)] {
+		[
+			("turn", tr("Turn", "转头"), tr("Turn your head left or right", "向左或向右转头")),
+			("nod", tr("Nod", "点头"), tr("Nod your head", "点头")),
+			("blink", tr("Blink", "眨眼"), tr("Blink", "眨眼")),
+			("openMouth", tr("Open mouth", "张嘴"), tr("Open your mouth", "张嘴")),
+			(
+				"followLight", tr("Follow the light", "跟随光点"),
+				tr(
+					"Follow a light on the screen with your eyes. Works best close to the screen.",
+					"用眼睛跟随屏幕上移动的光点。靠近屏幕时效果最好。")
+			),
+		]
+	}
 
 	var body: some View {
 		HStack(spacing: 18) {
@@ -3017,7 +3201,7 @@ private struct MovementChoices: View {
 				.toggleStyle(.checkbox)
 				// Not disabled: a greyed tick reads as "off". Unticking the last one just
 				// doesn't take.
-				.help(isLast ? "At least one movement stays on" : choice.detail)
+				.help(isLast ? tr("At least one movement stays on", "至少会保留一个动作") : choice.detail)
 			}
 		}
 		.font(Typography.row)
@@ -3038,7 +3222,10 @@ private struct InstantUnlockChoices: View {
 					.toggleStyle(.button)
 					.buttonBorderShape(.capsule)
 					.controlSize(.small)
-					.help("Unlock on first match when movements are set to \(count.shortTitle)")
+					.help(
+						tr(
+							"Unlock on first match when movements are set to \(count.shortTitle)",
+							"当动作设置为 \(count.shortTitle) 时，首次匹配即解锁"))
 			}
 		}
 		.fixedSize()

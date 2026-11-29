@@ -44,18 +44,21 @@ struct UnlockAttemptSummary {
 		let misses = week.filter { $0.result != .unlocked }
 		guard !misses.isEmpty else { return nil }
 		if misses.filter({ $0.reason == .tooDark }).count * 2 > misses.count {
-			return "Most misses were in low light. Turn on Light up the screen when it’s dark."
+			return tr("Most misses were in low light. Turn on Light up the screen when it’s dark.",
+				"大多数失败发生在弱光下。请在暗处打开“变暗时点亮屏幕”。")
 		}
 		let someoneElse = misses.filter {
 			$0.reason == .differentPerson || $0.reason == .photoOrScreen
 				|| $0.result == .unknownFace || $0.result == .spoofRejected
 		}.count
 		if someoneElse * 2 > misses.count {
-			return "Most misses were someone else or a photo. Gaze blocked them as it should."
+			return tr("Most misses were someone else or a photo. Gaze blocked them as it should.",
+				"大多数失败是其他人或照片。Gaze 已按预期拦截。")
 		}
 		if gazeUnlocked * 2 < total,
 			misses.mostCommon(\.result) == .notRecognised {
-			return "Gaze often didn’t recognise you. Try adding your face again in better light."
+			return tr("Gaze often didn’t recognise you. Try adding your face again in better light.",
+				"Gaze 经常没能识别你。请在光线更好的地方重新添加面容。")
 		}
 		return nil
 	}

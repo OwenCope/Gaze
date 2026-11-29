@@ -39,19 +39,19 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 						.overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.separator))
 						.overlay(alignment: .bottomLeading) { statusPill.padding(14) }
 						.overlay(alignment: .topTrailing) {
-							InfoButton(title: "Just a recognition test") {
-								Text("This window checks your face and a movement. It never enters a password or unlocks your Mac. Movement complete is not an authentication result.")
-								Text("The camera stops when you close this window, lock your Mac, sleep, or switch users. Reopen this test after unlocking to start again.")
+							InfoButton(title: tr("Just a recognition test", "仅是一次识别测试")) {
+								Text(tr("This window checks your face and a movement. It never enters a password or unlocks your Mac. Movement complete is not an authentication result.", "此窗口只检查你的面部和一个动作，不会输入密码，也不会解锁你的 Mac。“动作完成”不是身份验证结果。"))
+								Text(tr("The camera stops when you close this window, lock your Mac, sleep, or switch users. Reopen this test after unlocking to start again.", "关闭此窗口、锁定 Mac、睡眠或切换用户时，相机都会停止。解锁后重新打开此测试即可再次开始。"))
 							}
 							.padding(12)
 						}
-						.accessibilityLabel("Live camera preview")
+						.accessibilityLabel(tr("Live camera preview", "实时相机预览"))
 
 					if let onSetup {
 						VStack(spacing: 12) {
-							Text("Enroll your face before testing recognition.")
+							Text(tr("Enroll your face before testing recognition.", "请先录入面容再测试识别。"))
 								.font(.system(size: 17, weight: .semibold)).multilineTextAlignment(.center)
-							Button("Set Up Gaze", action: onSetup)
+							Button(tr("Set Up Gaze", "设置 Gaze"), action: onSetup)
 								.gazeButton(.primary, size: .large)
 						}
 						.frame(maxWidth: .infinity)
@@ -63,7 +63,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 							HStack(spacing: 18) {
 								companion().frame(width: 96, height: 96)
 								VStack(alignment: .leading, spacing: 6) {
-									Text(readout.complete ? "Movement complete" : "One small movement")
+									Text(readout.complete ? tr("Movement complete", "动作完成") : tr("One small movement", "一个小动作"))
 										.font(.callout.weight(.medium)).foregroundStyle(Theme.secondaryLabel)
 									Text(readout.instruction)
 										.font(.system(size: 22, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
@@ -76,11 +76,11 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 								// Only offered once there is a movement to swap; a greyed-out
 								// button beside "look at the camera" read as broken.
 								if readout.canChallenge {
-									Button("Try another", action: next)
+									Button(tr("Try another", "换一个动作"), action: next)
 										.gazeButton(.standard, size: .regular)
 										// Never truncated: the card gives the label its full width first.
 										.fixedSize()
-										.accessibilityLabel("Try another movement")
+										.accessibilityLabel(tr("Try another movement", "换一个动作"))
 										.transition(.opacity)
 								}
 							}
@@ -105,7 +105,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 							}
 						}.padding(.top, 10)
 					} label: {
-						Theme.disclosureLabel("Recognition details")
+						Theme.disclosureLabel(tr("Recognition details", "识别详情"))
 					}
 					.settingsDisclosureRow()
 					.animation(reducedMotion || previewReduceMotion ? nil : .easeOut(duration: 0.2), value: showsDetail)
@@ -114,10 +114,10 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 			}
 			.scrollIndicators(.automatic)
 			HStack {
-				Text("Test only · nothing unlocks")
+				Text(tr("Test only · nothing unlocks", "仅测试 · 不会解锁"))
 					.font(.caption).foregroundStyle(Theme.tertiaryLabel)
 				Spacer()
-				Button("Reset test", action: reset).controlSize(.small)
+				Button(tr("Reset test", "重置测试"), action: reset).controlSize(.small)
 			}
 			.padding(.horizontal, 24).padding(.vertical, 16)
 		}
@@ -126,7 +126,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 	}
 
 	/// Green only when the lock screen would unlock; a blocked match keeps the grey dot.
-	private var isRecognised: Bool { !readout.isCollectingBaseline && readout.matched && readout.status == "Recognised" }
+	private var isRecognised: Bool { !readout.isCollectingBaseline && readout.matched && readout.status == tr("Recognised", "已识别") }
 
 	/// The verdict, on the camera: a dot and a word, on a dark glass pill.
 	private var statusPill: some View {
@@ -152,9 +152,9 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 	private var matchMeter: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			HStack {
-				Text("Face match").font(.callout.weight(.medium))
+				Text(tr("Face match", "面容匹配")).font(.callout.weight(.medium))
 				Spacer()
-				Text(isRecognised ? "Recognised" : "Below the line")
+				Text(isRecognised ? tr("Recognised", "已识别") : tr("Below the line", "低于阈值"))
 					.font(.callout).foregroundStyle(isRecognised ? Theme.faceID : Theme.secondaryLabel)
 			}
 			GeometryReader { geometry in
@@ -173,16 +173,16 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 			.frame(height: 10)
 		}
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("Face match")
-		.accessibilityValue(String(format: "%.2f, recognition starts at %.2f", readout.score, readout.threshold))
+		.accessibilityLabel(tr("Face match", "面容匹配"))
+		.accessibilityValue(String(format: tr("%.2f, recognition starts at %.2f", "%.2f，识别阈值为 %.2f"), readout.score, readout.threshold))
 	}
 
 	private var summaryRows: [(String, String)] {
 		[
-			("Match score", String(format: "%.3f", readout.score)),
-			("Threshold", String(format: "%.2f", readout.threshold)),
-			("Yaw (raw)", readout.yaw.map { String(format: "%+.2f rad", $0) } ?? "—"),
-			("Pitch (raw)", readout.pitch.map { String(format: "%+.2f rad", $0) } ?? "—")
+			(tr("Match score", "匹配分数"), String(format: "%.3f", readout.score)),
+			(tr("Threshold", "阈值"), String(format: "%.2f", readout.threshold)),
+			(tr("Yaw (raw)", "偏航角（原始）"), readout.yaw.map { String(format: "%+.2f rad", $0) } ?? "—"),
+			(tr("Pitch (raw)", "俯仰角（原始）"), readout.pitch.map { String(format: "%+.2f rad", $0) } ?? "—")
 		]
 	}
 }

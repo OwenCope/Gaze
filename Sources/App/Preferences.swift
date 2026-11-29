@@ -29,9 +29,9 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .normal: return "Solid"
-			case .semiLiquidGlass: return "Frosted glass"
-			case .liquidGlass: return "Liquid Glass"
+			case .normal: return tr("Solid", "实心")
+			case .semiLiquidGlass: return tr("Frosted glass", "磨砂玻璃")
+			case .liquidGlass: return tr("Liquid Glass", "Liquid 玻璃")
 			}
 		}
 	}
@@ -56,20 +56,26 @@ final class Preferences {
 		/// to the same question. Both of these say what the panel *does*.
 		var title: String {
 			switch self {
-			case .attached: return "Connected"
-			case .island: return "Floating"
-			case .dynamicIsland: return "Dynamic Island"
+			case .attached: return tr("Connected", "贴合")
+			case .island: return tr("Floating", "悬浮")
+			case .dynamicIsland: return tr("Dynamic Island", "灵动岛")
 			}
 		}
 
 		var detail: String {
 			switch self {
 			case .attached:
-				return "Grows out of the notch, the way the Dynamic Island expands"
+				return tr(
+					"Grows out of the notch, the way the Dynamic Island expands",
+					"从刘海处长出，就像灵动岛展开一样")
 			case .island:
-				return "A separate rounded panel that floats below the notch"
+				return tr(
+					"A separate rounded panel that floats below the notch",
+					"独立的一块圆角面板，悬浮在刘海下方")
 			case .dynamicIsland:
-				return "A floating capsule under the notch, like iPhone"
+				return tr(
+					"A floating capsule under the notch, like iPhone",
+					"刘海下方的悬浮胶囊，如同 iPhone")
 			}
 		}
 	}
@@ -88,8 +94,8 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .centred: return "In the panel"
-			case .ear: return "On the ear"
+			case .centred: return tr("In the panel", "面板内")
+			case .ear: return tr("On the ear", "耳朵旁")
 			}
 		}
 	}
@@ -105,10 +111,10 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .system: return "Follow system"
-			case .light: return "Light"
-			case .dark: return "Dark"
-			case .glass: return "Semi Liquid Glass"
+			case .system: return tr("Follow system", "跟随系统")
+			case .light: return tr("Light", "浅色")
+			case .dark: return tr("Dark", "深色")
+			case .glass: return tr("Semi Liquid Glass", "半透明玻璃")
 			}
 		}
 
@@ -135,8 +141,8 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .blue: return "Blue"
-			case .green: return "Green"
+			case .blue: return tr("Blue", "蓝色")
+			case .green: return tr("Green", "绿色")
 			}
 		}
 	}
@@ -153,18 +159,18 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .none: return "No movement (less secure)"
-			case .one: return "One movement"
-			case .two: return "Two movements (recommended)"
+			case .none: return tr("No movement (less secure)", "不做动作（安全性较低）")
+			case .one: return tr("One movement", "一个动作")
+			case .two: return tr("Two movements (recommended)", "两个动作（推荐）")
 			}
 		}
 
 		/// The name under each step of the Settings slider.
 		var shortTitle: String {
 			switch self {
-			case .none: return "None"
-			case .one: return "One"
-			case .two: return "Two"
+			case .none: return tr("None", "无")
+			case .one: return tr("One", "一")
+			case .two: return tr("Two", "二")
 			}
 		}
 
@@ -186,18 +192,18 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .relaxed: return "Relaxed"
-			case .standard: return "Standard (recommended)"
-			case .strict: return "Strict"
+			case .relaxed: return tr("Relaxed", "宽松")
+			case .standard: return tr("Standard (recommended)", "标准（推荐）")
+			case .strict: return tr("Strict", "严格")
 			}
 		}
 
 		/// The name under each step of the Settings slider.
 		var shortTitle: String {
 			switch self {
-			case .relaxed: return "Relaxed"
-			case .standard: return "Standard"
-			case .strict: return "Strict"
+			case .relaxed: return tr("Relaxed", "宽松")
+			case .standard: return tr("Standard", "标准")
+			case .strict: return tr("Strict", "严格")
 			}
 		}
 
@@ -269,9 +275,9 @@ final class Preferences {
 
 		var title: String {
 			switch self {
-			case .fifteen: "For 15 Minutes"
-			case .thirty: "For 30 Minutes"
-			case .hour: "For 1 Hour"
+			case .fifteen: tr("For 15 Minutes", "暂停 15 分钟")
+			case .thirty: tr("For 30 Minutes", "暂停 30 分钟")
+			case .hour: tr("For 1 Hour", "暂停 1 小时")
 			}
 		}
 	}

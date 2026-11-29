@@ -7,6 +7,7 @@ OUTPUT="${1:-$ROOT/build/lesson-scene-probe}"
 APP="$OUTPUT/Gaze Lesson Scene Probe.app"
 mkdir -p "$APP/Contents/MacOS"
 xcrun swiftc -parse-as-library -target "$(host_target)" \
+	"$ROOT/Sources/App/Localization.swift" \
     "$ROOT/Tests/Onboarding/LessonSceneProbe.swift" \
     "$ROOT/Tests/Support/PreviewPreferences.swift" \
     "$ROOT/Sources/App/Theme.swift" \

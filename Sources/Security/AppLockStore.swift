@@ -14,9 +14,9 @@ enum AppLockRelockPolicy: String, CaseIterable, Sendable {
 
 	var title: String {
 		switch self {
-		case .afterQuit: return "After quitting"
-		case .afterFiveMinutesInBackground: return "After 5 minutes in the background"
-		case .everyTime: return "Every time it opens"
+		case .afterQuit: return tr("After quitting", "退出后")
+		case .afterFiveMinutesInBackground: return tr("After 5 minutes in the background", "在后台 5 分钟后")
+		case .everyTime: return tr("Every time it opens", "每次打开时")
 		}
 	}
 }

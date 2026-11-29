@@ -99,17 +99,19 @@ final class EnrollmentModel {
 	}
 
 	var captureTitle: String {
-		if phase == .complete { return "Scan complete" }
+		if phase == .complete { return tr("Scan complete", "扫描完成") }
 		switch captureStatus {
-		case .noFace: return "Bring your face back into view"
-		case .multipleFaces: return "Only one face in view, please"
-		case .tooSmall: return "Move a little closer"
-		case .lowQuality: return "Pause in brighter light"
-		case .invalidMeasurements, .embeddingUnavailable: return "Hold your face toward the camera"
-		case .inconsistentFace: return "Return to the starting position"
+		case .noFace: return tr("Bring your face back into view", "请让脸回到画面中")
+		case .multipleFaces: return tr("Only one face in view, please", "画面中只能有一张脸")
+		case .tooSmall: return tr("Move a little closer", "请靠近一点")
+		case .lowQuality: return tr("Pause in brighter light", "请在更亮的光线下稍等")
+		case .invalidMeasurements, .embeddingUnavailable: return tr("Hold your face toward the camera", "请让脸正对摄像头")
+		case .inconsistentFace: return tr("Return to the starting position", "请回到起始位置")
 		case .steady, .turning:
-			if case .positioning = phase { return "Center your face" }
-			return targetSegment == nil ? "Move your head slowly" : "Follow the highlighted gap"
+			if case .positioning = phase { return tr("Center your face", "把脸对准中央") }
+			return targetSegment == nil
+				? tr("Move your head slowly", "慢慢移动头部")
+				: tr("Follow the highlighted gap", "对准高亮缺口")
 		}
 	}
 
@@ -127,26 +129,26 @@ final class EnrollmentModel {
 		if case .failed(let message) = phase { return message }
 		if phase != .complete {
 			switch captureStatus {
-			case .noFace: return "Bring your face back into the circle. Your progress is kept."
-			case .multipleFaces: return "Only the person being added should be in view."
-			case .tooSmall: return "Move a little closer to the camera."
-			case .lowQuality: return "Face a light and hold still for a moment."
-			case .invalidMeasurements: return "Look straight ahead for a moment."
-			case .embeddingUnavailable: return "Gaze can see you but couldn’t save this angle. Hold still in even light."
-			case .inconsistentFace: return "Look straight at the camera, then turn slowly."
+			case .noFace: return tr("Bring your face back into the circle. Your progress is kept.", "请让脸回到圆圈内，当前进度会保留。")
+			case .multipleFaces: return tr("Only the person being added should be in view.", "画面中只应有正在录入的人。")
+			case .tooSmall: return tr("Move a little closer to the camera.", "请离摄像头近一点。")
+			case .lowQuality: return tr("Face a light and hold still for a moment.", "面向光源，保持不动片刻。")
+			case .invalidMeasurements: return tr("Look straight ahead for a moment.", "请直视前方片刻。")
+			case .embeddingUnavailable: return tr("Gaze can see you but couldn’t save this angle. Hold still in even light.", "Gaze 能看到你，但无法保存这个角度。请在光线均匀时保持不动。")
+			case .inconsistentFace: return tr("Look straight at the camera, then turn slowly.", "请直视摄像头，然后慢慢转头。")
 			case .steady, .turning: break
 			}
 		}
 		switch phase {
 		case .positioning:
-			return "Position your face in the circle"
+			return tr("Position your face in the circle", "请把脸放进圆圈中")
 		case .capturing:
-			if needsWiderTurn { return "Turn your head a little further to each side." }
-			if stalledForGuidance, targetSegment != nil { return "Tilt your head a little toward the gap" }
-			if captureStatus == .steady { return "Gently turn your head to fill the circle." }
-			return "Move your head slowly to fill the circle"
+			if needsWiderTurn { return tr("Turn your head a little further to each side.", "请向两侧再转头一些。") }
+			if stalledForGuidance, targetSegment != nil { return tr("Tilt your head a little toward the gap", "请朝缺口方向稍微偏一下头") }
+			if captureStatus == .steady { return tr("Gently turn your head to fill the circle.", "轻轻转头以填满圆圈。") }
+			return tr("Move your head slowly to fill the circle", "慢慢移动头部以填满圆圈")
 		case .complete:
-			return "Confirm with Touch ID or your password to save this face."
+			return tr("Confirm with Touch ID or your password to save this face.", "使用 Touch ID 或密码确认以保存这张脸。")
 		case .failed(let message):
 			return message
 		}
@@ -370,7 +372,7 @@ final class EnrollmentModel {
 		} else {
 			phase = prints.count >= Self.minimumPrints
 				? .complete
-				: .failed("Not enough of your face was captured. Choose Try Again and use brighter, even light.")
+				: .failed(tr("Not enough of your face was captured. Choose Try Again and use brighter, even light.", "未能充分采集你的脸。请选择“重试”，并在更明亮、均匀的光线下进行。"))
 		}
 	}
 

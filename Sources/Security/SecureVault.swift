@@ -23,11 +23,11 @@ enum SecureVault {
 
 		var errorDescription: String? {
 			switch self {
-			case .enclaveUnavailable: "The Secure Enclave is unavailable."
-			case .corrupted: "The stored data could not be read."
-			case .missingKey: "The vault key is missing."
-			case .writeFailed: "The Keychain could not save the change."
-			case .deleteFailed: "Deletion could not be confirmed. The stored data may still exist. Try again."
+			case .enclaveUnavailable: tr("The Secure Enclave is unavailable.", "安全隔区不可用。")
+			case .corrupted: tr("The stored data could not be read.", "无法读取已存储的数据。")
+			case .missingKey: tr("The vault key is missing.", "保险库密钥缺失。")
+			case .writeFailed: tr("The Keychain could not save the change.", "钥匙串无法保存更改。")
+			case .deleteFailed: tr("Deletion could not be confirmed. The stored data may still exist. Try again.", "无法确认删除。已存储的数据可能仍然存在，请重试。")
 			}
 		}
 	}
