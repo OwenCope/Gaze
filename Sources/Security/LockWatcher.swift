@@ -60,6 +60,9 @@ final class LockWatcher {
 	/// Every Space the monitor has reported. The scan forgives exactly this many key
 	/// presses, so pressing Space repeatedly never reads as typing a password.
 	private var spacePresses = 0
+	/// Spaces pressed to retry this lock. Each one sits in the password field until
+	/// Gaze types the password or takes them back out.
+	private var spacesInField = 0
 
 	private let capsule = NotchCapsuleController()
 	/// Checks the window server while the Mac is locked, in case the unlock notification
@@ -314,6 +317,7 @@ final class LockWatcher {
 		}
 		isLocked = true
 		explainedStandDown = false
+		spacesInField = 0
 		spaceMonitor.start()
 		closedAttemptLogged = false
 		lastFacePixelBuffer = nil
@@ -328,6 +332,15 @@ final class LockWatcher {
 		// and counted as a miss again and again. The display waking starts the scan instead.
 		guard !Self.displaysAreAsleep() else {
 			Self.logger.notice("Screen locked with the display off; waiting for it to wake.")
+			return
+		}
+		// An idle lock belongs to the screen saver, a timer or walk-away locking, and
+		// nobody is watching it happen. Waiting 300 ms for the saver to announce itself
+		// raced it, and the camera lit under the saver. Wait for the person instead:
+		// the pointer, Space or dismissing the saver starts the scan.
+		guard Self.secondsSinceInput() <= 5 else {
+			Self.logger.notice("Screen locked while idle; waiting for the pointer or Space.")
+			watchPointerForRetry()
 			return
 		}
 		beginAttempt(trigger: "Screen locked")
@@ -395,6 +408,14 @@ final class LockWatcher {
 
 	private static func displaysAreAsleep() -> Bool {
 		CGDisplayIsAsleep(CGMainDisplayID()) != 0
+	}
+
+	/// Seconds since the last key press, click or pointer movement.
+	private static func secondsSinceInput() -> TimeInterval {
+		min(
+			CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
+			CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
+			CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved))
 	}
 
 	/// The Mac woke up. If it woke to a locked screen, look for a face.
@@ -534,24 +555,6 @@ final class LockWatcher {
 					self.attemptID = nil
 				}
 			}
-			// A screen saver that asks for a password locks the session a moment before
-			// it reports starting, so the lock alone raced it and the camera light came
-			// on under the saver. Wait that moment out, with the camera still off.
-			// Only an idle lock can be the screen saver's. A lock right after a key press or
-			// click (Control-Command-Q, the menu, closing the lid) skips the wait, which was
-			// adding 0.6 s before the panel opened on every manual lock.
-			let idle = min(
-				CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
-				CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
-				CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved))
-			if trigger == "Screen locked", idle > 5 {
-				try? await Task.sleep(for: .milliseconds(300))
-				if Self.screenSaverIsRunning() { self.screenSaverRunning = true }
-				guard !Task.isCancelled, !self.screenSaverRunning else {
-					Self.logger.notice("Screen saver took over the lock; not scanning until it's dismissed.")
-					return
-				}
-			}
 			// If the last look needed the light a few minutes ago, the room is still dark:
 			// light it straight away instead of waiting a second and a half to find out.
 			if Preferences.shared.screenGlowInDark, let at = Self.lightNeededAt,
@@ -587,7 +590,15 @@ final class LockWatcher {
 				}
 				try? await Task.sleep(for: settle)
 				guard !Task.isCancelled else {
-					early?.camera.stop()
+					if let early {
+						early.camera.stop()
+						// Its start may still be in flight; stop again once it lands so a
+						// session that finished starting after the first stop doesn't stay on.
+						Task { @MainActor in
+							await early.started.value
+							early.camera.stop()
+						}
+					}
 					return
 				}
 			}
@@ -607,7 +618,10 @@ final class LockWatcher {
 				try? await Task.sleep(for: .seconds(1))
 				guard !Task.isCancelled else { return }
 			}
-			if !Task.isCancelled, self.isLocked { self.watchPointerForRetry() }
+			if !Task.isCancelled, self.isLocked {
+				self.clearRetrySpaces()
+				self.watchPointerForRetry()
+			}
 		}
 	}
 
@@ -625,6 +639,10 @@ final class LockWatcher {
 	private func handleSpaceKey() {
 		lastSpaceAt = Date()
 		spacePresses += 1
+		spacesInField += 1
+		// Pressing a key dismisses the screen saver. If its stop notification never
+		// arrives, a stale flag would ignore every retry for the rest of this lock.
+		if screenSaverRunning, !Self.screenSaverIsRunning() { screenSaverRunning = false }
 		// Space is an explicit "look again", so it lifts the stand-down that earlier
 		// typing or a click caused for this lock. A password with a space in it is
 		// unaffected: Gaze clears the field before it types.
@@ -637,6 +655,19 @@ final class LockWatcher {
 			return
 		}
 		beginAttempt(trigger: "Space pressed on a locked screen")
+	}
+
+	/// A scan that ends without unlocking leaves its retry Spaces in the password field,
+	/// and the password typed after them fails. Cleared only when every key this lock
+	/// was a Space the monitor heard: anything else is someone typing, and their field
+	/// is theirs.
+	private func clearRetrySpaces() {
+		guard spacesInField > 0, spaceMonitor.isListening, spaceMonitor.otherKeyDowns == 0,
+			Self.screenIsLocked(), AXIsProcessTrusted(), CGPreflightPostEventAccess(),
+			let events = try? Keystrokes.clearFieldEvents() else { return }
+		for event in events { event.post(tap: .cghidEventTap) }
+		spacesInField = 0
+		Self.logger.notice("Cleared the retry Spaces from the password field.")
 	}
 
 	/// Moving the mouse or trackpad after a scan has ended starts a new one. Clicks and
@@ -690,6 +721,7 @@ final class LockWatcher {
 				GazeStatusBroadcast.screenUnlocked(by: .other)
 				isLocked = false
 				spaceMonitor.stop()
+				spacesInField = 0
 				submissionID = nil
 				didSubmitPassword = false
 				logAttemptTiming(outcome: "unverified")
@@ -717,6 +749,7 @@ final class LockWatcher {
 		submissionID = nil
 		isLocked = false
 		spaceMonitor.stop()
+		spacesInField = 0
 		StateBroadcast.post(.idle)
 		GazeStatusBroadcast.screenUnlocked(by: didSubmitPassword ? .gaze : .other)
 		// Whatever unlocked the Mac, we are done. Cancelling releases the camera promptly
@@ -1664,6 +1697,8 @@ final class LockWatcher {
 				return
 			}
 			didSubmitPassword = true
+			// Gaze cleared the field before typing, so no retry Space is left in it.
+			spacesInField = 0
 			passwordSubmittedAt = .now
 			report(.submissionPending)
 			let receiptID = UUID()
