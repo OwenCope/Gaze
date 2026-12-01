@@ -115,7 +115,9 @@ final class LockScreenShoot {
 							try? await Task.sleep(for: .seconds(2.2))
 						}
 						if action == .turnLeft || action == .lookLeft {
-							capsule.update(phase: .challenge(prompt: action == .lookLeft ? "Look back at the middle" : "Return to your starting position",
+							capsule.update(phase: .challenge(prompt: action == .lookLeft
+								? tr("Look back at the middle", "重新看向中间")
+								: tr("Return to your starting position", "回到起始位置"),
 								symbol: "viewfinder", hintX: 0, hintY: 0, pulses: false, isReturningToRest: true))
 							try? await Task.sleep(for: .seconds(0.9))
 						}
@@ -178,7 +180,7 @@ struct LockScreenShootView: View {
 				VStack(spacing: 8) {
 					Image(systemName: "photo.badge.exclamationmark")
 						.font(.system(size: 34))
-					Text("Resources/Art/lockscreen-base.png is missing")
+					Text(tr("Resources/Art/lockscreen-base.png is missing", "缺少 Resources/Art/lockscreen-base.png"))
 						.font(.system(size: 13))
 				}
 				.foregroundStyle(.white.opacity(0.5))

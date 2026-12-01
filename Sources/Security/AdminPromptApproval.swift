@@ -255,7 +255,7 @@ final class AdminPromptApproval {
 			guard isOnApplicationsVolume(url) else {
 				return .refused("the requesting app is on a different volume from its Applications folder")
 			}
-			signer = isAppleSigned(bundleURL: url) ? "Apple" : (signerName(bundleURL: url) ?? "Unknown developer")
+			signer = isAppleSigned(bundleURL: url) ? "Apple" : (signerName(bundleURL: url) ?? tr("Unknown developer", "未知开发者"))
 		}
 		guard let frontPID = frontmostPID,
 			match.processIdentifier == frontPID,
@@ -329,8 +329,8 @@ final class AdminPromptApproval {
 		let name = requester.title.name
 		let subject = "\(name) \(requester.title.action)"
 		let details = FaceApprovalCheck.Details(name: name, action: requester.title.action, rows: [
-			(label: "Location", value: AdminPromptRules.abbreviated(requester.path, home: Self.realHome)),
-			(label: "Signed by", value: requester.signer),
+			(label: tr("Location", "位置"), value: AdminPromptRules.abbreviated(requester.path, home: Self.realHome)),
+			(label: tr("Signed by", "签名方"), value: requester.signer),
 		])
 		let outcome = await check.run(subject: subject, details: details,
 			isStillWanted: { [weak self] in self?.enabled == true && Self.isOpen(prompt.window) },

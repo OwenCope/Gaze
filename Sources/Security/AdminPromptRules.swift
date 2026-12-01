@@ -38,13 +38,13 @@ enum AdminPromptRules {
 		let action: String
 		if body.hasSuffix(" wants to make changes") {
 			rawName = String(body.dropLast(" wants to make changes".count))
-			action = "wants to make changes"
+			action = tr("wants to make changes", "想要做出更改")
 		} else if let range = body.range(of: " is trying to ") {
 			rawName = String(body[..<range.lowerBound])
 			let clause = String(body[range.upperBound...])
 			guard !clause.isEmpty, !clause.contains(where: { quoteCharacters.contains($0) }),
 				!clause.contains(" is trying to ") else { return nil }
-			action = "is trying to " + clause
+			action = tr("is trying to ", "正在尝试") + clause
 		} else {
 			return nil
 		}

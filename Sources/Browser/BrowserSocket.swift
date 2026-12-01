@@ -189,7 +189,7 @@ final class BrowserSocketListener: @unchecked Sendable {
 								let response = try await handler(request)
 								try Task.checkCancellation()
 								try connection.write(response)
-							} catch { try? connection.write(request.response(operation: "error", error: "Approval cancelled or unavailable.")) }
+							} catch { try? connection.write(request.response(operation: "error", error: tr("Approval cancelled or unavailable.", "批准已取消或不可用。"))) }
 						}
 						let deadline = ContinuousClock.now.advanced(by: .seconds(90))
 						while done.wait(timeout: .now() + 0.15) != .success {

@@ -335,7 +335,7 @@ esac
 echo "→ Building Finder Sync extension"
 APPEX="$STAGE/Contents/PlugIns/GazeFinder.appex"
 mkdir -p "$APPEX/Contents/MacOS"
-FINDER_SOURCES=("$ROOT"/Sources/FinderExtension/*.swift "$ROOT/Sources/Security/AppLockStore.swift")
+FINDER_SOURCES=("$ROOT"/Sources/FinderExtension/*.swift "$ROOT/Sources/Security/AppLockStore.swift" "$ROOT/Sources/App/Localization.swift")
 case "$GAZE_ARCHS" in
 *" "*)
 	# An array, for the same reason the main binary's slices are: the staging directory

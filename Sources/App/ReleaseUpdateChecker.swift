@@ -283,18 +283,18 @@ final class ReleaseUpdateChecker {
 				ReleaseURLPolicy.isTrusted(finalURL), (200..<300).contains(http.statusCode) else {
 				let code = (response as? HTTPURLResponse)?.statusCode ?? 0
 				Self.logger.error("Release check failed: HTTP \(code, privacy: .public)")
-				state = .failed("The update server answered \(code).")
+				state = .failed(tr("The update server answered \(code).", "更新服务器返回了 \(code)。"))
 				return
 			}
 			guard response.expectedContentLength <= ReleaseURLPolicy.maximumFeedBytes else {
-				state = .failed("The update list is too large.")
+				state = .failed(tr("The update list is too large.", "更新列表过大。"))
 				return
 			}
 			var data = Data()
 			for try await byte in bytes {
 				try Task.checkCancellation()
 				guard data.count < ReleaseURLPolicy.maximumFeedBytes else {
-					state = .failed("The update list is too large.")
+					state = .failed(tr("The update list is too large.", "更新列表过大。"))
 					return
 				}
 				data.append(byte)
@@ -302,7 +302,7 @@ final class ReleaseUpdateChecker {
 			try Task.checkCancellation()
 
 			guard let payload = try? JSONDecoder().decode(Feed.self, from: data) else {
-				state = .failed("Couldn't read the update list.")
+				state = .failed(tr("Couldn't read the update list.", "无法读取更新列表。"))
 				return
 			}
 
@@ -322,7 +322,7 @@ final class ReleaseUpdateChecker {
 			}
 
 			guard let candidate = Version(latest.tag), let current = Version(currentVersion) else {
-				state = .failed("Couldn't read the release version.")
+				state = .failed(tr("Couldn't read the release version.", "无法读取发布版本号。"))
 				return
 			}
 			guard candidate > current else {
@@ -357,7 +357,7 @@ final class ReleaseUpdateChecker {
 			}
 			// Offline is not an error worth alarming anyone about — it is the normal state of
 			// a laptop half the time — so this says what happened and stops.
-			state = .failed("Couldn't reach gazeunlock.com.")
+			state = .failed(tr("Couldn't reach gazeunlock.com.", "无法连接 gazeunlock.com。"))
 		}
 	}
 
@@ -391,15 +391,17 @@ final class ReleaseUpdateChecker {
 		let center = UNUserNotificationCenter.current()
 		center.delegate = ReleaseNotificationDelegate.shared
 		let install = UNNotificationAction(
-			identifier: ReleaseNotificationDelegate.installActionID, title: "Install", options: .foreground)
+			identifier: ReleaseNotificationDelegate.installActionID, title: tr("Install", "安装"), options: .foreground)
 		center.setNotificationCategories([
 			UNNotificationCategory(
 				identifier: ReleaseNotificationDelegate.categoryID, actions: [install],
 				intentIdentifiers: [], options: [])
 		])
 		let content = UNMutableNotificationContent()
-		content.title = "Gaze \(Self.displayVersion(for: release.tag)) is ready"
-		content.body = "Install it now, or anytime from Settings."
+		content.title = tr("Gaze \(Self.displayVersion(for: release.tag)) is ready",
+			"Gaze \(Self.displayVersion(for: release.tag)) 已就绪")
+		content.body = tr("Install it now, or anytime from Settings.",
+			"立即安装，或随时在“设置”中安装。")
 		content.categoryIdentifier = ReleaseNotificationDelegate.categoryID
 		let url = release.downloadURL.flatMap { ReleaseURLPolicy.isTrusted($0) ? $0 : nil }
 			?? ReleaseURLPolicy.releases

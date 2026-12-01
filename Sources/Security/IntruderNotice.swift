@@ -46,11 +46,15 @@ final class IntruderNotice {
 
 	private static func post(tries: Int, firstAt: Date, photo: URL?) {
 		let content = UNMutableNotificationContent()
-		content.title = "Someone tried to unlock your Mac"
+		content.title = tr("Someone tried to unlock your Mac", "有人尝试解锁你的 Mac")
 		let time = firstAt.formatted(date: .omitted, time: .shortened)
 		content.body = tries == 1
-			? "1 try at \(time) while you were away. See it in Gaze."
-			: "\(tries) tries while you were away, starting at \(time). See them in Gaze."
+			? tr(
+				"1 try at \(time) while you were away. See it in Gaze.",
+				"你离开期间在 \(time) 有一次尝试。可在 Gaze 中查看。")
+			: tr(
+				"\(tries) tries while you were away, starting at \(time). See them in Gaze.",
+				"你离开期间共有 \(tries) 次尝试，始于 \(time)。可在 Gaze 中查看。")
 		// UNNotificationAttachment moves its file, so it gets a copy.
 		// Only a photo that decodes is attached: a missing or unreadable one shows as a
 		// grey tile with a spinner that never resolves, so post without it instead.

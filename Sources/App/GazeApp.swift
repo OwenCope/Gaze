@@ -128,7 +128,7 @@ struct GazeApp: App {
 		// previous two attempts at drawing it both ended up looking like a drawing of it.
 		.windowToolbarStyle(.unified(showsTitle: false))
 
-		Window("Test Recognition", id: "test") {
+		Window(tr("Test Recognition", "测试识别"), id: "test") {
 			RecognitionTestView(store: store)
 		}
 		.windowResizability(.contentMinSize)
@@ -138,13 +138,13 @@ struct GazeApp: App {
 		// anti-spoof dataset is a job for whoever is building the model, not a
 		// feature — but the crops have to come from this pipeline, so the tool has
 		// to live in this app.
-		Window("Capture Dataset", id: "dataset") {
+		Window(tr("Capture Dataset", "采集数据集"), id: "dataset") {
 			DatasetCaptureView()
 				.scrollIndicators(.never)
 		}
 		.windowResizability(.contentSize)
 
-		Window("Set Up Gaze", id: "enrollment") {
+		Window(tr("Set Up Gaze", "设置 Gaze"), id: "enrollment") {
 			EnrollmentWindow(store: store)
 				.scrollIndicators(.never)
 				.containerBackground(.clear, for: .window)
@@ -158,7 +158,7 @@ struct GazeApp: App {
 
 		// The camera-free movement guide. Suppressed at launch: it only ever opens
 		// from the guide entries in Settings and Notch settings, never on its own.
-		Window("Movement guide", id: "movement-guide") {
+		Window(tr("Movement guide", "动作指南"), id: "movement-guide") {
 			GazeMovementGuideWindow()
 				.background(KeyablePlainWindow())
 		}
@@ -301,11 +301,17 @@ final class AppServices {
 	static var isUIReview: Bool { executionPolicy != .normal }
 	static var safetyNotice: String {
 		if executionPolicy == .browserOnly {
-			return "Browser approvals only · Mac locking and password entry are off for this run"
+			return tr(
+				"Browser approvals only · Mac locking and password entry are off for this run",
+				"仅浏览器审批 · 本次运行关闭 Mac 锁定与密码输入")
 		}
 		return executionPolicy == .scanOnly
-			? "Scanning enabled on lock and wake · No password entry or automatic locking"
-			: "UI review · Automatic locking and unlocking are off for this run"
+			? tr(
+				"Scanning enabled on lock and wake · No password entry or automatic locking",
+				"锁屏和唤醒时启用扫描 · 不输入密码、不自动锁定")
+			: tr(
+				"UI review · Automatic locking and unlocking are off for this run",
+				"UI 审阅 · 本次运行关闭自动锁定与解锁")
 	}
 
 	let store: FaceEnrollmentStore = {
@@ -820,27 +826,29 @@ struct MenuBarContent: View {
 
 	private var menuStatus: String {
 		switch AppServices.executionPolicy {
-		case .uiReview: return "UI review — unlocking is off"
-		case .scanOnly: return "Scan-only mode — unlocking is off"
-		case .browserOnly: return "Browser approvals only"
+		case .uiReview: return tr("UI review — unlocking is off", "UI 审阅 — 解锁已关闭")
+		case .scanOnly: return tr("Scan-only mode — unlocking is off", "仅扫描模式 — 解锁已关闭")
+		case .browserOnly: return tr("Browser approvals only", "仅浏览器审批")
 		case .normal: break
 		}
-		if lockout.isLockedOut { return "Locked out — password required" }
-		if !store.isEnrolled { return "No face enrolled" }
+		if lockout.isLockedOut { return tr("Locked out — password required", "已锁定 — 需要密码") }
+		if !store.isEnrolled { return tr("No face enrolled", "未录入面容") }
 		if preferences.isPaused {
-			return "Paused until \(Self.clock.string(from: preferences.pausedUntil ?? Date()))"
+			return tr(
+				"Paused until \(Self.clock.string(from: preferences.pausedUntil ?? Date()))",
+				"已暂停至 \(Self.clock.string(from: preferences.pausedUntil ?? Date()))")
 		}
-		if AVCaptureDevice.authorizationStatus(for: .video) != .authorized { return "Camera access needed" }
-		if !PasswordReplaySafety.isEnabled { return "Mac unlocking is off" }
-		if preferences.unlockBackend == .none { return "Recognition only" }
+		if AVCaptureDevice.authorizationStatus(for: .video) != .authorized { return tr("Camera access needed", "需要相机权限") }
+		if !PasswordReplaySafety.isEnabled { return tr("Mac unlocking is off", "Mac 解锁已关闭") }
+		if preferences.unlockBackend == .none { return tr("Recognition only", "仅识别") }
 		let backend: UnlockBackend = switch preferences.unlockBackend {
 		case .none: NoUnlockBackend()
 		case .authPlugin: AuthPluginUnlockBackend()
 		case .keystroke: KeystrokeUnlockBackend()
 		}
 		switch backend.readiness() {
-		case .ready: return "Gaze is ready"
-		case .needsSetup, .unavailable: return "Unlock needs attention — open Settings"
+		case .ready: return tr("Gaze is ready", "Gaze 已就绪")
+		case .needsSetup, .unavailable: return tr("Unlock needs attention — open Settings", "解锁需要处理 — 打开设置")
 		}
 	}
 
@@ -890,15 +898,15 @@ struct MenuBarContent: View {
 		// to do; the rest is configuration.
 		if store.isEnrolled {
 			if preferences.isPaused {
-				Button("Resume Gaze") { preferences.resume() }
+				Button(tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
 			} else {
-				Menu("Pause Gaze") {
+				Menu(tr("Pause Gaze", "暂停 Gaze")) {
 					ForEach(Preferences.PauseSpan.allCases) { span in
 						Button(span.title) { preferences.pause(for: span.seconds) }
 					}
 				}
 			}
-			Button("Lock Screen Now") { ScreenLock.now() }
+			Button(tr("Lock Screen Now", "立即锁定屏幕")) { ScreenLock.now() }
 				.keyboardShortcut("l")
 
 			Divider()
@@ -907,27 +915,57 @@ struct MenuBarContent: View {
 		// Shown whether or not a face is enrolled — there can be more than one now,
 		// and the menu was the only way in for anyone who never opens Settings.
 		if store.canAddFace {
-			Button(store.isEnrolled ? "Add a Face…" : "Set Up Gaze…") {
+			Button(store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…")) {
 				if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
 				AppActivation.bringToFront()
 				openWindow(id: "enrollment")
 			}
 		}
 		if store.isEnrolled {
-			Button("Test Recognition…") {
+			Button(tr("Test Recognition…", "测试识别…")) {
 				AppActivation.bringToFront()
 				openWindow(id: "test")
 			}
 		}
-		Button("Settings…") {
+		Button(tr("Settings…", "设置…")) {
 			AppActivation.bringToFront(userInitiated: true)
 			openWindow(id: "settings")
 		}
 
 		Divider()
 
-		Button("Quit Gaze") { NSApp.terminate(nil) }
+		LanguageMenu()
+
+		Divider()
+
+		Button(tr("Quit Gaze", "退出 Gaze")) { NSApp.terminate(nil) }
 			.keyboardShortcut("q")
+	}
+}
+
+/// A submenu that switches the interface language in place.
+///
+/// In the menu bar as well as Settings because it is the one setting someone who cannot
+/// read the current language needs to reach without reading a menu first. Each language
+/// names itself, so the choice is legible in either state.
+private struct LanguageMenu: View {
+
+	@State private var localization = Localization.shared
+
+	var body: some View {
+		Menu(tr("Language", "语言")) {
+			ForEach(AppLanguage.allCases) { language in
+				Button {
+					localization.language = language
+				} label: {
+					if localization.language == language {
+						Label(language.title, systemImage: "checkmark")
+					} else {
+						Text(language.title)
+					}
+				}
+			}
+		}
 	}
 }
 

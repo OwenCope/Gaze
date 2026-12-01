@@ -76,11 +76,11 @@ struct GazeTourAppLockDemo: View {
 								.offset(x: 6, y: 6)
 						}
 						.accessibilityHidden(true)
-					Text(isSuccess ? "Unlocked" : "Looking for you")
+					Text(isSuccess ? tr("Unlocked", "已解锁") : tr("Looking for you", "正在寻找你"))
 						.font(.system(size: 11))
 						.foregroundStyle(.white.opacity(0.62))
 						.padding(.top, 8)
-					Text("Use Password")
+					Text(tr("Use Password", "使用密码"))
 						.font(.system(size: 10, weight: .medium))
 						.foregroundStyle(.white)
 						.padding(.horizontal, 14)
@@ -98,7 +98,8 @@ struct GazeTourAppLockDemo: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.allowsHitTesting(false)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("Apps you choose open only for your face.")
+		.accessibilityLabel(tr("Apps you choose open only for your face.",
+			"你选择的应用只对你的脸开放。"))
 		.task {
 			if reduceMotion {
 				step = 0

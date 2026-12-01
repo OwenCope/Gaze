@@ -42,7 +42,8 @@ struct GazeTourPrivacyDemo: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.allowsHitTesting(false)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("Not in the cloud: your face data stays locked on this Mac.")
+		.accessibilityLabel(tr("Not in the cloud: your face data stays locked on this Mac.",
+			"不上云：你的人脸数据始终锁在这台 Mac 上。"))
 		.task {
 			if reduceMotion {
 				step = Self.lastStep

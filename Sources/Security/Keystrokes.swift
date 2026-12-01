@@ -7,11 +7,12 @@ enum Keystrokes {
 
 		var errorDescription: String? {
 			switch self {
-			case .emptyPassword: "The saved account password is empty. Save it again in Settings."
+			case .emptyPassword: tr("The saved account password is empty. Save it again in Settings.", "已保存的账户密码为空，请在设置中重新保存。")
 			case .unsupportedControlCharacter:
-				"This password contains a control character that Gaze cannot safely type. Use macOS authentication."
-			case .eventUnavailable: "Gaze could not prepare keyboard input. No password was submitted."
-			case .incompletePayload: "The keyboard event could not hold the full password. Use macOS authentication."
+				tr("This password contains a control character that Gaze cannot safely type. Use macOS authentication.",
+					"该密码包含 Gaze 无法安全输入的控制字符。请使用 macOS 身份验证。")
+			case .eventUnavailable: tr("Gaze could not prepare keyboard input. No password was submitted.", "Gaze 无法准备键盘输入，未提交密码。")
+			case .incompletePayload: tr("The keyboard event could not hold the full password. Use macOS authentication.", "键盘事件无法容纳完整密码。请使用 macOS 身份验证。")
 			}
 		}
 	}

@@ -62,8 +62,8 @@ struct SetupCaptureStep: View {
 		return TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "Try Again",
-			finishButtonTitle: "Try Again",
+			continueButtonTitle: LocalizedStringKey(tr("Try Again", "重试")),
+			finishButtonTitle: LocalizedStringKey(tr("Try Again", "重试")),
 			onFinish: isFailedRetry ? { onRetry?() } : {},
 			onClose: onClose,
 			pageMedia: { _ in AnyView(scanFigure) },
@@ -130,41 +130,49 @@ struct SetupCaptureStep: View {
 	// MARK: - Words
 
 	private var title: String {
-		if case .failed = camera.state { return "The camera couldn’t start" }
-		guard isAuthorized else { return "Gaze needs the camera" }
+		if case .failed = camera.state { return tr("The camera couldn’t start", "摄像头无法启动") }
+		guard isAuthorized else { return tr("Gaze needs the camera", "Gaze 需要摄像头") }
 		if camera.faceMissing {
 			switch camera.absence {
-			case .multipleFaces: return "Only one face in view, please"
-			case .analysisFailed: return "Hold still for a moment"
-			case .detectionFailed: return "The camera frame couldn’t be read"
-			default: return "Center your face"
+			case .multipleFaces: return tr("Only one face in view, please", "画面中只能有一张脸")
+			case .analysisFailed: return tr("Hold still for a moment", "请保持不动一下")
+			case .detectionFailed: return tr("The camera frame couldn’t be read", "无法读取摄像头画面")
+			default: return tr("Center your face", "把脸对准中央")
 			}
 		}
-		return model?.captureTitle ?? "Center your face"
+		return model?.captureTitle ?? tr("Center your face", "把脸对准中央")
 	}
 
 	private var caption: String {
 		if case .failed = camera.state {
 			if onRetry != nil, model?.phase != .complete {
-				return "Make sure the built-in camera is available, then choose Try Again. Your face hasn’t been saved."
+				return tr("Make sure the built-in camera is available, then choose Try Again. Your face hasn’t been saved.",
+					"请确认内置摄像头可用，然后点“重试”。你的人脸还没有保存。")
 			}
 			if onBack != nil {
-				return "Make sure the built-in camera is available. Go back and try again. Your face hasn’t been saved."
+				return tr("Make sure the built-in camera is available. Go back and try again. Your face hasn’t been saved.",
+					"请确认内置摄像头可用。返回后重试，你的人脸还没有保存。")
 			}
-			return "Make sure the built-in camera is available and the lens is unobstructed. Your face hasn’t been saved."
+			return tr("Make sure the built-in camera is available and the lens is unobstructed. Your face hasn’t been saved.",
+				"请确认内置摄像头可用且镜头没有被遮挡。你的人脸还没有保存。")
 		}
 		guard isAuthorized else {
-			return "Nothing is recorded until you enrol, and no images ever leave this Mac."
+			return tr("Nothing is recorded until you enrol, and no images ever leave this Mac.",
+				"在你录入之前不会录制任何内容，图像也绝不会离开这台 Mac。")
 		}
-		guard let model else { return "Starting the camera…" }
+		guard let model else { return tr("Starting the camera…", "正在启动摄像头…") }
 		if camera.faceMissing {
 			switch camera.absence {
-			case .multipleFaces: return "Gaze found more than one face. Only the person being enrolled should be in view."
-			case .analysisFailed: return "Your face was found, but its details couldn’t be measured. Face the camera in even light."
+			case .multipleFaces: return tr("Gaze found more than one face. Only the person being enrolled should be in view.",
+				"Gaze 发现了不止一张脸。画面中只应有正在录入的人。")
+			case .analysisFailed: return tr("Your face was found, but its details couldn’t be measured. Face the camera in even light.",
+				"已经找到你的脸，但无法测量细节。请在光线均匀的地方正对摄像头。")
 			case .detectionFailed:
-				if onBack != nil { return "Face analysis is unavailable for this frame. If it persists, go back and reopen capture." }
-				return "Face analysis is unavailable for this frame. Check the camera and lighting, then continue."
-			default: return "Look at the camera and fill the circle."
+				if onBack != nil { return tr("Face analysis is unavailable for this frame. If it persists, go back and reopen capture.",
+					"这一帧无法进行人脸分析。如果一直如此，请返回并重新进入采集。") }
+				return tr("Face analysis is unavailable for this frame. Check the camera and lighting, then continue.",
+					"这一帧无法进行人脸分析。请检查摄像头和光线后继续。")
+			default: return tr("Look at the camera and fill the circle.", "看着摄像头，把圆圈填满。")
 			}
 		}
 		return model.instruction
@@ -229,12 +237,12 @@ struct SetupCameraAccessContent: View {
 
 	static func actionTitle(for status: AVAuthorizationStatus) -> String? {
 		switch status {
-		case .notDetermined: "Allow Camera Access"
-		case .denied: "Open Camera Settings"
+		case .notDetermined: tr("Allow Camera Access", "允许访问摄像头")
+		case .denied: tr("Open Camera Settings", "打开相机设置")
 		// Restricted is set by an administrator or Screen Time and can't be changed in
 		// System Settings, so a button would lead nowhere; authorized needs none.
 		case .restricted, .authorized: nil
-		@unknown default: "Open Camera Settings"
+		@unknown default: tr("Open Camera Settings", "打开相机设置")
 		}
 	}
 
@@ -242,14 +250,18 @@ struct SetupCameraAccessContent: View {
 		TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: authorization == .restricted ? "Camera access is restricted" : "Let Gaze see you",
+			title: authorization == .restricted
+				? LocalizedStringKey(tr("Camera access is restricted", "摄像头访问受限"))
+				: LocalizedStringKey(tr("Let Gaze see you", "让 Gaze 看到你")),
 			description: "\(message)"
 		)
 	}
 
 	var body: some View {
 		let actionTitle = Self.actionTitle(for: authorization)
-		let primaryTitle = actionTitle.map { isRequesting ? "Waiting for Permission…" : $0 } ?? "Close"
+		let primaryTitle = actionTitle.map {
+			isRequesting ? tr("Waiting for Permission…", "正在等待授权…") : $0
+		} ?? tr("Close", "关闭")
 		return TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
@@ -269,13 +281,17 @@ struct SetupCameraAccessContent: View {
 	private var message: String {
 		switch authorization {
 		case .notDetermined:
-			"Gaze uses your camera to recognise you. Nothing is recorded."
+			tr("Gaze uses your camera to recognise you. Nothing is recorded.",
+				"Gaze 使用摄像头识别你，不会录制任何内容。")
 		case .denied:
-			"Camera access is off. Enable Gaze in Privacy & Security → Camera, then return here to continue."
+			tr("Camera access is off. Enable Gaze in Privacy & Security → Camera, then return here to continue.",
+				"摄像头访问已关闭。请在“隐私与安全性”→“摄像头”中启用 Gaze，然后回到这里继续。")
 		case .restricted:
-			"A system policy is blocking the camera. Close setup, ask your administrator to allow camera access, then try again."
+			tr("A system policy is blocking the camera. Close setup, ask your administrator to allow camera access, then try again.",
+				"系统策略阻止了摄像头。请关闭设置向导，请管理员允许摄像头访问，然后再试一次。")
 		default:
-			"Camera access is unavailable. Close setup and try again."
+			tr("Camera access is unavailable. Close setup and try again.",
+				"摄像头访问不可用。请关闭设置向导后重试。")
 		}
 	}
 }

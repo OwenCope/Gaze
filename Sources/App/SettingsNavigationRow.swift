@@ -25,6 +25,6 @@ struct SettingsNavigationRow: View {
 		.buttonStyle(.plain)
 		.contentShape(.rect)
 		.accessibilityLabel(title)
-		.accessibilityHint(detail ?? "Opens")
+		.accessibilityHint(detail ?? tr("Opens", "打开"))
 	}
 }

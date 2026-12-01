@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SetupButton: View {
-	var title: String = "Continue"
+	var title: String = tr("Continue", "继续")
 	var isProminent = true
 	var action: () -> Void
 

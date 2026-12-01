@@ -42,7 +42,7 @@ final class TamperGuard {
 		guard Preferences.shared.tamperProtection else { return true }
 
 		if requestAdminRights(
-			prompt: "Gaze is protected. Authenticate to quit it.")
+			prompt: tr("Gaze is protected. Authenticate to quit it.", "Gaze 受保护。请验证身份后退出。"))
 		{
 			Self.logger.notice("Quit authorised by administrator.")
 			return true
@@ -148,13 +148,11 @@ final class TamperGuard {
 		// event handler is what turned one rebuild into a CPU spin.
 		let alert = NSAlert()
 		alert.alertStyle = .critical
-		alert.messageText = "Gaze was modified"
-		alert.informativeText = """
-			The Gaze application bundle changed while it was running. If you didn't \
-			update or move it, your enrolled face may no longer be trustworthy — remove \
-			the enrolment and set it up again.
-			"""
-		alert.addButton(withTitle: "OK")
+		alert.messageText = tr("Gaze was modified", "Gaze 已被修改")
+		alert.informativeText = tr(
+			"The Gaze application bundle changed while it was running. If you didn't update or move it, your enrolled face may no longer be trustworthy — remove the enrolment and set it up again.",
+			"Gaze 应用在运行时发生了变化。如果你没有更新或移动它，已录入的面容可能不再可信——请移除录入并重新设置。")
+		alert.addButton(withTitle: tr("OK", "好"))
 		// Deferred, so the event handler returns immediately and the source is free to be
 		// cancelled while the alert is up.
 		DispatchQueue.main.async { alert.runModal() }

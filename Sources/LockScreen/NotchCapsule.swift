@@ -69,11 +69,14 @@ final class NotchCapsuleModel {
 		var isCompact: Bool { self == .locked || self == .unlocked }
 
 		/// The words shown beneath the mark while waiting for macOS to confirm the unlock.
-		static let pendingCaption = "Waiting for macOS"
+		///
+		/// Computed rather than stored so the words follow a language change while the panel
+		/// is still up; a stored `let` would freeze whichever language was current first.
+		static var pendingCaption: String { tr("Waiting for macOS", "正在等待 macOS") }
 		/// Neutral waiting symbol: an hourglass, never a tick or an opening padlock.
 		static let pendingSymbol = "hourglass"
 		/// The words shown when the face does not match, with a retry cue.
-		static let notRecognisedCaption = "Not recognised. Try again."
+		static var notRecognisedCaption: String { tr("Not recognised. Try again.", "未识别到面部，请重试。") }
 		/// The mark's own symbol for a miss, matching the Settings face glyph.
 		static let notRecognisedSymbol = "faceid"
 		/// The words shown when the anti-spoof check refuses the attempt.
@@ -83,11 +86,11 @@ final class NotchCapsuleModel {
 		/// picture on the wall behind it. Naming a cause the app cannot be sure of
 		/// accuses the owner of something they did not do. "Use your password" rather
 		/// than "try again" because looking again will not clear it.
-		static let spoofRejectedCaption = "Face rejected. Use your password."
+		static var spoofRejectedCaption: String { tr("Face rejected. Use your password.", "面部被拒绝，请使用密码。") }
 		/// A blocked-by-a-check symbol, rather than one naming a cause.
 		static let spoofRejectedSymbol = "exclamationmark.shield"
 		/// The brief tick after Follow the light passes, so it is clear it worked.
-		static let movementDoneCaption = "Done"
+		static var movementDoneCaption: String { tr("Done", "完成") }
 		static let movementDoneSymbol = "checkmark"
 
 		/// The words the panel shows, where the phase carries its own.
@@ -131,7 +134,9 @@ final class NotchCapsuleModel {
 		/// recomputed from the cleared gate.
 		static func outwardPrompt(_ prompt: String, completedActions: Int, requiredActions: Int) -> String {
 			guard requiredActions == 2 else { return prompt }
-			return "\(prompt) · \(completedActions + 1) of \(requiredActions)"
+			return tr(
+				"\(prompt) · \(completedActions + 1) of \(requiredActions)",
+				"\(prompt) · 第 \(completedActions + 1) 步，共 \(requiredActions) 步")
 		}
 
 		/// How the mark should move to demonstrate the action, if it should.
@@ -159,14 +164,14 @@ final class NotchCapsuleModel {
 		var markAccessibilityLabel: String {
 			switch self {
 			case .challenge(let prompt, _, _, _, _, _): prompt
-			case .scanning: "Looking for your face"
-			case .pending: "Waiting for macOS"
-			case .success: "Face verified"
-			case .notRecognised: "Face not recognised. Try again."
-			case .spoofRejected: "Face rejected. Use your password."
+			case .scanning: tr("Looking for your face", "正在寻找你的面部")
+			case .pending: tr("Waiting for macOS", "正在等待 macOS")
+			case .success: tr("Face verified", "面部验证通过")
+			case .notRecognised: tr("Face not recognised. Try again.", "未识别到面部，请重试。")
+			case .spoofRejected: tr("Face rejected. Use your password.", "面部被拒绝，请使用密码。")
 			case .unavailable(let message): message
-			case .locked: "Locked"
-			case .unlocked: "Unlocked"
+			case .locked: tr("Locked", "已锁定")
+			case .unlocked: tr("Unlocked", "已解锁")
 			}
 		}
 	}
@@ -521,7 +526,7 @@ struct NotchCapsule: View {
 			let parts = prompt.components(separatedBy: " · ")
 			return parts.count > 1 ? parts.dropLast().joined(separator: " · ") : prompt
 		case .scanning:
-			return "Looking for you"
+			return tr("Looking for you", "正在寻找你")
 		case .pending:
 			return NotchCapsuleModel.Phase.pendingCaption
 		case .notRecognised:
@@ -531,7 +536,7 @@ struct NotchCapsule: View {
 		case .unavailable(let message):
 			return message
 		case .success, .unlocked:
-			return "Unlocked"
+			return tr("Unlocked", "已解锁")
 		default:
 			return nil
 		}
@@ -689,7 +694,7 @@ struct NotchCapsule: View {
 			let parts = prompt.components(separatedBy: " · ")
 			return parts.count > 1 ? parts.dropLast().joined(separator: " · ") : prompt
 		case .scanning:
-			return "Looking for you"
+			return tr("Looking for you", "正在寻找你")
 		case .notRecognised:
 			return NotchCapsuleModel.Phase.notRecognisedCaption
 		case .spoofRejected:
@@ -697,7 +702,7 @@ struct NotchCapsule: View {
 		case .unavailable(let message):
 			return message
 		case .success:
-			return "Unlocked"
+			return tr("Unlocked", "已解锁")
 		default:
 			return nil
 		}

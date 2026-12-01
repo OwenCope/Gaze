@@ -21,7 +21,7 @@ enum AppLockScanState: Equatable {
 @Observable
 @MainActor
 final class AppLockShieldStatus {
-	var caption = "Looking for you"
+	var caption = tr("Looking for you", "正在寻找你")
 	/// Drives the face the same way the lock-screen panel does: looking, the
 	/// frown when it can't help, and the smile when it's you.
 	var phase: NotchCapsuleModel.Phase = .scanning
@@ -50,6 +50,12 @@ final class AppLockShield {
 	private var escMonitor: Any?
 	private var bundleID: String?
 	private var appName = "this app"
+	/// The name people read. The value above is the sentinel this class compares against
+	/// when the running app cannot be named, so it stays as it is; only the words on
+	/// screen and over VoiceOver go through here.
+	private var displayAppName: String {
+		appName == "this app" ? tr("this app", "此 App") : appName
+	}
 	/// Keeps the shield on the app's windows as they move, and waits for the first
 	/// window of an app that's still launching.
 	private var followTask: Task<Void, Never>?
@@ -84,7 +90,7 @@ final class AppLockShield {
 		didUnlock = false
 		let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
 		appName = app?.localizedName ?? "this app"
-		status.caption = "Looking for you"
+		status.caption = tr("Looking for you", "正在寻找你")
 		status.phase = .scanning
 
 		let window = AppLockShieldWindow()
@@ -110,8 +116,8 @@ final class AppLockShield {
 		stopFaceScan?()
 		// The smile first, as on the lock screen, then the shield goes.
 		status.phase = .success
-		status.caption = "Unlocked"
-		announceForVoiceOver("Unlocked")
+		status.caption = tr("Unlocked", "已解锁")
+		announceForVoiceOver(tr("Unlocked", "已解锁"))
 		let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 		Task { @MainActor [weak self] in
 			try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 650))
@@ -124,22 +130,26 @@ final class AppLockShield {
 		guard !didUnlock else { return }
 		switch state {
 		case .scanning:
-			status.caption = "Looking for you"
+			status.caption = tr("Looking for you", "正在寻找你")
 			status.phase = .scanning
 			announceForVoiceOver(
-				appName == "this app" ? "Looking for your face" : "Looking for your face to open \(appName)")
+				appName == "this app"
+					? tr("Looking for your face", "正在寻找你的面部")
+					: tr("Looking for your face to open \(displayAppName)", "正在寻找你的面部以打开 \(displayAppName)"))
 		case .unavailable(let reason):
 			status.caption = reason
 			status.phase = .notRecognised
 			announceForVoiceOver(reason)
 		case .faceDisabled:
-			status.caption = "Use your password to open \(appName)"
+			status.caption = tr("Use your password to open \(displayAppName)", "请使用密码打开 \(displayAppName)")
 			status.phase = .notRecognised
-			announceForVoiceOver("Face unlock is off for this app. Use your password.")
+			announceForVoiceOver(
+				tr("Face unlock is off for this app. Use your password.", "此 App 的面部解锁已关闭，请使用密码。"))
 		case .resting:
-			status.caption = "Click Gaze to look again"
+			status.caption = tr("Click Gaze to look again", "点击 Gaze 重新扫描")
 			status.phase = .locked
-			announceForVoiceOver("Stopped looking. Click to try again, or use your password.")
+			announceForVoiceOver(
+				tr("Stopped looking. Click to try again, or use your password.", "已停止寻找。点击可重试，或使用密码。"))
 		}
 	}
 
@@ -319,7 +329,7 @@ final class AppLockShield {
 
 	private func shieldRoot(icon: NSImage) -> NSView {
 		let host = NSHostingView(rootView: AppLockShieldView(
-			appName: appName,
+			appName: displayAppName,
 			icon: icon,
 			animationColour: Preferences.shared.unlockAnimationColour,
 			status: status,
@@ -338,7 +348,7 @@ final class AppLockShield {
 	/// Clicking the face after the camera has rested starts looking again.
 	private func lookAgain() {
 		guard let id = bundleID, !didUnlock, status.phase == .locked || status.phase == .notRecognised else { return }
-		status.caption = "Looking for you"
+		status.caption = tr("Looking for you", "正在寻找你")
 		status.phase = .scanning
 		faceUnlockAttempt?(id)
 	}
@@ -347,7 +357,7 @@ final class AppLockShield {
 		let context = LAContext()
 		var error: NSError?
 		guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return }
-		context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "open \(appName)") { [weak self] success, _ in
+		context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("open \(displayAppName)", "打开 \(displayAppName)")) { [weak self] success, _ in
 			guard success else { return }
 			Task { @MainActor in self?.unlockSucceeded() }
 		}
@@ -469,7 +479,7 @@ private struct AppLockShieldView: View {
 					.contentShape(Rectangle())
 					.onTapGesture { onLookAgain() }
 					.accessibilityHidden(true)
-				Text("\(appName) is locked")
+				Text(tr("\(appName) is locked", "\(appName) 已锁定"))
 					.font(.system(size: 22, weight: .semibold))
 					.foregroundStyle(primary)
 					.fixedSize()
@@ -484,7 +494,7 @@ private struct AppLockShieldView: View {
 					.animation(reduceMotion ? nil : .smooth(duration: 0.3), value: status.caption)
 					.padding(.top, 6)
 				Button(action: onUsePassword) {
-					Text("Use Password")
+					Text(tr("Use Password", "使用密码"))
 						.font(.system(size: 14, weight: .medium))
 						.foregroundStyle(primary)
 						.padding(.horizontal, 20)
@@ -499,7 +509,7 @@ private struct AppLockShieldView: View {
 				.opacity(status.phase == .success ? 0 : 1)
 				.animation(reduceMotion ? nil : .smooth(duration: 0.25), value: status.phase == .success)
 				.padding(.top, 26)
-				.accessibilityLabel("Use Password")
+				.accessibilityLabel(tr("Use Password", "使用密码"))
 			}
 			.padding(32)
 			// Laid out once at full size, then scaled down to fit a small window, so a
@@ -509,7 +519,7 @@ private struct AppLockShieldView: View {
 			.scaleEffect(appeared || reduceMotion ? 1 : 0.96)
 			.opacity(appeared || reduceMotion ? 1 : 0)
 			.accessibilityElement(children: .contain)
-			.accessibilityLabel("\(appName) is locked. \(status.caption)")
+			.accessibilityLabel(tr("\(appName) is locked. \(status.caption)", "\(appName) 已锁定。\(status.caption)"))
 		}
 		.frame(width: geometry.size.width, height: geometry.size.height)
 		}

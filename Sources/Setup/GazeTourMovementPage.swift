@@ -18,7 +18,7 @@ struct GazeTourMovementPage: View {
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 			.accessibilityElement(children: .ignore)
-			.accessibilityLabel(lesson.map { "\($0.title). \($0.explanation())" } ?? "Gaze companion")
+			.accessibilityLabel(lesson.map { "\($0.title). \($0.explanation())" } ?? tr("Gaze companion", "Gaze 小伙伴"))
 			.accessibilityHidden(lesson == nil)
 	}
 }

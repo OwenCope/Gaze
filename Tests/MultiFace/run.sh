@@ -23,6 +23,7 @@ while cmp -s "$OUT/A.jpg" "$OUT/B.jpg" && [ "$tries" -lt 3 ]; do
 done
 
 xcrun swiftc -warnings-as-errors ${SDK_FLAGS[@]+"${SDK_FLAGS[@]}"} -target "$(host_target)" \
+	"$ROOT/Sources/App/Localization.swift" \
 	"$ROOT/Sources/Recognition/ModelResidency.swift" \
 	"$ROOT/Sources/Recognition/FaceEmbedder.swift" \
 	"$ROOT/Sources/Recognition/FaceAligner.swift" \
@@ -41,4 +42,4 @@ else
 	echo "  ! no FaceEmbedding.mlmodelc staged — check runs on the landmark fallback" >&2
 fi
 
-"$APP/Contents/MacOS/MultiFaceCheck" "$OUT"
+"$APP/Contents/MacOS/MultiFaceCheck" "$OUT" -appLanguage english

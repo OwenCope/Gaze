@@ -4,12 +4,12 @@ enum BrowserBridgeError: LocalizedError {
 	case invalidRequest, insecureOrigin, unavailable, cancelled, untrustedPeer, tooLarge
 	var errorDescription: String? {
 		switch self {
-		case .invalidRequest: "The browser request is invalid or expired. Try again from the website."
-		case .insecureOrigin: "Gaze fills only exact HTTPS website addresses."
-		case .unavailable: "The companion app is not available. Open it and try again."
-		case .cancelled: "The request was cancelled. Nothing was filled."
-		case .untrustedPeer: "The requesting application could not be verified."
-		case .tooLarge: "The request exceeds the supported size."
+		case .invalidRequest: tr("The browser request is invalid or expired. Try again from the website.", "浏览器请求无效或已过期。请在网站上重试。")
+		case .insecureOrigin: tr("Gaze fills only exact HTTPS website addresses.", "Gaze 只填充精确的 HTTPS 网站地址。")
+		case .unavailable: tr("The companion app is not available. Open it and try again.", "配套应用不可用。请打开后重试。")
+		case .cancelled: tr("The request was cancelled. Nothing was filled.", "请求已取消，未填充任何内容。")
+		case .untrustedPeer: tr("The requesting application could not be verified.", "无法验证请求的应用程序。")
+		case .tooLarge: tr("The request exceeds the supported size.", "请求超出支持的大小。")
 		}
 	}
 }

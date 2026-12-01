@@ -127,7 +127,7 @@ enum AutofillOwnerApproval {
 		guard session.isValid else { return false }
 		let context = LAContext()
 		context.touchIDAuthenticationAllowableReuseDuration = 0
-		context.localizedFallbackTitle = "Use Password…"
+		context.localizedFallbackTitle = tr("Use Password…", "使用密码…")
 		session.onInvalidation = { context.invalidate() }
 		defer {
 			session.onInvalidation = nil
