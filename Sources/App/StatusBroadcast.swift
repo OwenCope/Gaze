@@ -51,6 +51,10 @@ enum GazeStatusBroadcast {
 			.init(name), object: nil, userInfo: userInfo, deliverImmediately: true)
 	}
 	static var now: () -> Date = Date.init
+	/// In-process listeners such as `AtollBridge`. Called for every change of phase whether
+	/// or not the public feed is on, since each listener has its own switch, and given
+	/// exactly what the feed would post, so it can say no more than the feed does.
+	static var onTransition: ((Event, [String: Any]) -> Void)?
 
 	private static var phase: Phase = .idle
 	private static var extras: [String: Any] = [:]
@@ -143,6 +147,7 @@ enum GazeStatusBroadcast {
 		let signature = event.rawValue + info.keys.sorted().map { "|\($0)=\(info[$0]!)" }.joined()
 		guard signature != lastSignature else { return }
 		lastSignature = signature
+		onTransition?(event, info)
 		emit(event, info)
 	}
 
