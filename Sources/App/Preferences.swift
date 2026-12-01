@@ -223,6 +223,7 @@ final class Preferences {
 		static let notchHeightAdjust = "notchHeightAdjust"
 		static let notchWidthAdjust = "notchWidthAdjust"
 		static let broadcastStatus = "broadcastStatus"
+		static let showInAtoll = "showInAtoll"
 		static let touchIDFallback = "touchIDFallback"
 		static let tamperProtection = "tamperProtection"
 		static let requireBuiltInCamera = "requireBuiltInCamera"
@@ -533,6 +534,12 @@ final class Preferences {
 		}
 	}
 
+	/// Shows Gaze's status in Atoll's notch (`AtollBridge`). Off by default, like the
+	/// status feed it mirrors.
+	var showInAtoll: Bool {
+		didSet { defaults.set(showInAtoll, forKey: Key.showInAtoll) }
+	}
+
 	private convenience init() {
 		self.init(defaults: .standard)
 	}
@@ -601,6 +608,7 @@ final class Preferences {
 		notchHeightAdjust = defaults.double(forKey: Key.notchHeightAdjust)
 		notchWidthAdjust = defaults.double(forKey: Key.notchWidthAdjust)
 		broadcastStatus = defaults.bool(forKey: Key.broadcastStatus)
+		showInAtoll = defaults.bool(forKey: Key.showInAtoll)
 	}
 }
 

@@ -1737,6 +1737,16 @@ struct SettingsView: View {
 				detail: "Lets apps like DynamicLake show when Gaze is scanning or unlocking. Never shares your face or password.",
 				symbol: "dot.radiowaves.left.and.right",
 				isOn: $settings.broadcastStatus)
+
+			RowDivider()
+			SettingToggle(
+				title: "Show in Atoll",
+				detail: "Shows scanning, movement prompts and unlocks in Atoll’s notch. Atoll asks you to allow Gaze the first time.",
+				symbol: "rectangle.topthird.inset.filled",
+				isOn: $settings.showInAtoll)
+				.onChange(of: settings.showInAtoll) { _, isOn in
+					if isOn { AtollBridge.shared.requestAuthorization() } else { AtollBridge.shared.dismissAll() }
+				}
 		}
 	}
 
