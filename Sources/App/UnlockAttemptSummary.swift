@@ -45,7 +45,7 @@ struct UnlockAttemptSummary {
 		guard !misses.isEmpty else { return nil }
 		if misses.filter({ $0.reason == .tooDark }).count * 2 > misses.count {
 			return tr("Most misses were in low light. Turn on Light up the screen when it’s dark.",
-				"大多数失败发生在弱光下。请在暗处打开“变暗时点亮屏幕”。")
+				"大多数失败发生在弱光下。请打开“在暗处点亮屏幕”。")
 		}
 		let someoneElse = misses.filter {
 			$0.reason == .differentPerson || $0.reason == .photoOrScreen

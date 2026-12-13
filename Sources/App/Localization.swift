@@ -29,7 +29,7 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 /// choice changes: the translation function reads `language`, and a read during a view's
 /// body registers the dependency. Nothing has to be relaunched.
 @Observable
-final class Localization {
+final class Localization: @unchecked Sendable {
 
 	static let shared = Localization()
 

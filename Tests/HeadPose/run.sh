@@ -9,4 +9,4 @@ xcrun swiftc -parse-as-library -warnings-as-errors \
 	"$ROOT/Sources/Recognition/LivenessChallenge.swift" \
 	"$ROOT/Tests/Support/PupilLocatorStub.swift" \
 	"$ROOT/Tests/HeadPose/Tests.swift" -o "$BUILD/tests"
-"$BUILD/tests" "$@" -appLanguage english
+"$BUILD/tests" "$@"

@@ -31,7 +31,7 @@ final class Preferences {
 			switch self {
 			case .normal: return tr("Solid", "实心")
 			case .semiLiquidGlass: return tr("Frosted glass", "磨砂玻璃")
-			case .liquidGlass: return tr("Liquid Glass", "Liquid 玻璃")
+			case .liquidGlass: return tr("Liquid Glass", "Liquid Glass")
 			}
 		}
 	}
