@@ -46,7 +46,9 @@ struct SetupMark: View {
 			.frame(maxWidth: .infinity, alignment: .center)
 			.padding(.top, 12)
 			.accessibilityElement(children: .ignore)
-			.accessibilityLabel(kind == .looking ? "Gaze" : kind == .success ? "Completed" : "Try again")
+			.accessibilityLabel(kind == .looking
+				? "Gaze"
+				: (kind == .success ? tr("Completed", "已完成") : tr("Try again", "请重试")))
 		}
 	}
 }

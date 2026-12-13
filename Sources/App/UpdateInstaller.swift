@@ -34,7 +34,7 @@ final class UpdateInstaller {
 		case .idle, .failed: break
 		}
 		guard let sha256, Self.isSHA256(sha256), ReleaseURLPolicy.isTrusted(url) else {
-			fail("The download didn't match. Try again.")
+			fail(tr("The download didn't match. Try again.", "下载内容不匹配。请重试。"))
 			return
 		}
 		let runningPath = Bundle.main.bundleURL.path
@@ -42,7 +42,7 @@ final class UpdateInstaller {
 			FileManager.default.isWritableFile(
 				atPath: Bundle.main.bundleURL.deletingLastPathComponent().path)
 		else {
-			fail("Move Gaze to Applications to install updates.")
+			fail(tr("Move Gaze to Applications to install updates.", "将 Gaze 移到“应用程序”文件夹以安装更新。"))
 			return
 		}
 		let current =
@@ -50,7 +50,7 @@ final class UpdateInstaller {
 		var expected = expectedVersion.trimmingCharacters(in: .whitespacesAndNewlines)
 		if expected.first == "v" || expected.first == "V" { expected.removeFirst() }
 		guard !expected.isEmpty, ReleaseUpdateChecker.isNewer(expectedVersion, than: current) else {
-			fail("This update couldn't be verified.")
+			fail(tr("This update couldn't be verified.", "无法验证此更新。"))
 			return
 		}
 		state = .downloading(fraction: 0)
@@ -117,7 +117,7 @@ final class UpdateInstaller {
 			Self.logger.notice("Update downloaded.")
 			let digest = try sha256Hex(of: dmg)
 			guard digest.lowercased() == sha256.lowercased() else {
-				throw InstallFailure(message: "The download didn't match. Try again.")
+				throw InstallFailure(message: tr("The download didn't match. Try again.", "下载内容不匹配。请重试。"))
 			}
 			Self.logger.notice("Update checksum verified.")
 			let mount = try mount(dmg: dmg, randomRoot: tmp)
@@ -134,10 +134,10 @@ final class UpdateInstaller {
 			try ensureStagingSpace(for: candidate, parent: parent)
 			try runProcess(
 				"/usr/bin/ditto", [candidate.path, stagedApp.path],
-				message: "Couldn't install the update. Try again.")
+				message: tr("Couldn't install the update. Try again.", "无法安装更新。请重试。"))
 			try runProcess(
 				"/usr/bin/xattr", ["-dr", "com.apple.quarantine", stagedApp.path],
-				message: "Couldn't install the update. Try again.")
+				message: tr("Couldn't install the update. Try again.", "无法安装更新。请重试。"))
 			Self.logger.notice("Update staged.")
 			let script = tmp.appending(path: "update.sh", directoryHint: .notDirectory)
 			try writeSwapScript(
@@ -153,7 +153,7 @@ final class UpdateInstaller {
 			Self.logger.notice("Update failed: couldn't install the update.")
 			if let staged { try? FileManager.default.removeItem(at: staged) }
 			try? FileManager.default.removeItem(at: tmp)
-			return .failure(InstallFailure(message: "Couldn't install the update. Try again."))
+			return .failure(InstallFailure(message: tr("Couldn't install the update. Try again.", "无法安装更新。请重试。")))
 		}
 	}
 
@@ -163,7 +163,8 @@ final class UpdateInstaller {
 		let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey]
 		if let free = try? parent.resourceValues(forKeys: keys).volumeAvailableCapacityForImportantUsage {
 			guard Int64(free) > needed + 200 * 1024 * 1024 else {
-				throw InstallFailure(message: "Not enough disk space to install the update.")
+				throw InstallFailure(message: tr("Not enough disk space to install the update.",
+					"磁盘空间不足，无法安装更新。"))
 			}
 		}
 	}
@@ -216,11 +217,11 @@ final class UpdateInstaller {
 		let output = try runProcess(
 			"/usr/bin/hdiutil",
 			["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountrandom", randomRoot.path, "-plist", dmg.path],
-			message: "Couldn't install the update. Try again.")
+			message: tr("Couldn't install the update. Try again.", "无法安装更新。请重试。"))
 		guard let plist = try? PropertyListSerialization.propertyList(from: output, format: nil) as? [String: Any],
 			let entities = plist["system-entities"] as? [[String: Any]],
 			let mount = entities.compactMap({ $0["mount-point"] as? String }).first
-		else { throw InstallFailure(message: "Couldn't install the update. Try again.") }
+		else { throw InstallFailure(message: tr("Couldn't install the update. Try again.", "无法安装更新。请重试。")) }
 		return mount
 	}
 
@@ -243,7 +244,7 @@ final class UpdateInstaller {
 			let build = info["CFBundleVersion"] as? String,
 			!build.isEmpty,
 			parts.count == 1 || build == String(parts[1])
-		else { throw InstallFailure(message: "This update couldn't be verified.") }
+		else { throw InstallFailure(message: tr("This update couldn't be verified.", "无法验证此更新。")) }
 		// The mounted app must satisfy this app's own designated requirement:
 		// same team and identifier, not just any signed bundle named Gaze.
 		var ownCode: SecCode?
@@ -259,7 +260,7 @@ final class UpdateInstaller {
 				mountedCode,
 				SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode),
 				requirement) == errSecSuccess
-		else { throw InstallFailure(message: "This update couldn't be verified.") }
+		else { throw InstallFailure(message: tr("This update couldn't be verified.", "无法验证此更新。")) }
 	}
 
 	nonisolated static func runProcess(_ path: String, _ args: [String], message: String) throws -> Data {
@@ -379,14 +380,15 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
 	func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
 		if done { return }
 		if tooLarge {
-			finish(.failure(InstallFailure(message: "The download is too large.")))
+			finish(.failure(InstallFailure(message: tr("The download is too large.", "下载内容过大。"))))
 			return
 		}
 		if let error {
 			finish(.failure(error))
 			return
 		}
-		finish(.failure(InstallFailure(message: "Couldn't download the update. Try again.")))
+		finish(.failure(InstallFailure(message: tr("Couldn't download the update. Try again.",
+			"无法下载更新。请重试。"))))
 	}
 
 	private func finish(_ result: Result<URL, any Error>) {

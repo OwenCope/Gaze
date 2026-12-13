@@ -71,7 +71,7 @@ struct RecognitionTestView: View {
 	/// One label per face in view, so the test can be run with a friend beside the owner.
 	@State private var faceLabels: [FaceLabel] = []
 	@State private var frameSize: CGSize = .zero
-	@State private var lockVerdict = "Not recognised"
+	@State private var lockVerdict = tr("Not recognised", "未识别")
 	@State private var lockWillUnlock = false
 	@State private var worker: RecognitionTestWorker?
 
@@ -93,7 +93,7 @@ struct RecognitionTestView: View {
 		var floor: Float = 1
 		var samples = 0
 		var lastProblem: String?
-		var lockVerdict = "Not recognised"
+		var lockVerdict = tr("Not recognised", "未识别")
 		var lockWillUnlock = false
 	}
 
@@ -105,7 +105,7 @@ struct RecognitionTestView: View {
 			GazeCompanionView(motion: companionMotion)
 		}
 		.onChange(of: challenge.isComplete) { _, complete in
-			if complete { AccessibilityNotification.Announcement("Movement complete").post() }
+			if complete { AccessibilityNotification.Announcement(tr("Movement complete", "动作完成")).post() }
 		}
 		.padding(.top, 18)
 		.background(WindowGlass(keepsTitle: true))
@@ -144,9 +144,9 @@ struct RecognitionTestView: View {
 			pending.score = 0
 			spoofConf = nil
 			faceLabels = []
-			lockVerdict = "Not recognised"
+			lockVerdict = tr("Not recognised", "未识别")
 			lockWillUnlock = false
-			pending.lockVerdict = "Not recognised"
+			pending.lockVerdict = tr("Not recognised", "未识别")
 			pending.lockWillUnlock = false
 			challenge.reset()
 		}
@@ -182,41 +182,41 @@ struct RecognitionTestView: View {
 
 	private var readout: RecognitionTestReadout {
 		var rows: [(String, String)] = [
-			("At the lock screen", lockVerdict),
-			("Analyzed / expired frames", "\(camera.analyzedFrames) / \(camera.expiredFrames)"),
-			("Requested movement", challenge.guidancePrompt),
-			("Match score", String(format: "%.3f", score)),
-			("Match threshold", String(format: "%.2f", store.embedder.matchThreshold)),
-			("Lowest / highest", String(format: "%.3f / %.3f", floor == 1 ? 0 : floor, peak)),
-			("Samples", "\(samples)"),
-			("Last problem", lastProblem ?? "None"),
-			("Yaw (raw)", currentYaw.map { String(format: "%+.2f rad", $0) } ?? "—"),
-			("Pitch (raw)", currentPitch.map { String(format: "%+.2f rad", $0) } ?? "—"),
-			("Blink observed", blinked ? "Yes" : "Not yet"),
-			("Eye openness", String(format: "%.3f · %@", eyeOpen, eyesShut ? "shut" : "open"))
+			(tr("At the lock screen", "锁定屏幕结果"), lockVerdict),
+			(tr("Analyzed / expired frames", "已分析 / 已过期帧"), "\(camera.analyzedFrames) / \(camera.expiredFrames)"),
+			(tr("Requested movement", "要求的动作"), challenge.guidancePrompt),
+			(tr("Match score", "匹配分数"), String(format: "%.3f", score)),
+			(tr("Match threshold", "匹配阈值"), String(format: "%.2f", store.embedder.matchThreshold)),
+			(tr("Lowest / highest", "最低 / 最高"), String(format: "%.3f / %.3f", floor == 1 ? 0 : floor, peak)),
+			(tr("Samples", "样本数"), "\(samples)"),
+			(tr("Last problem", "最近的问题"), lastProblem ?? tr("None", "无")),
+			(tr("Yaw (raw)", "偏航角（原始）"), currentYaw.map { String(format: "%+.2f rad", $0) } ?? "—"),
+			(tr("Pitch (raw)", "俯仰角（原始）"), currentPitch.map { String(format: "%+.2f rad", $0) } ?? "—"),
+			(tr("Blink observed", "观察到眨眼"), blinked ? tr("Yes", "是") : tr("Not yet", "尚未")),
+			(tr("Eye openness", "眼睛张开度"), String(format: "%.3f · %@", eyeOpen, eyesShut ? tr("shut", "闭合") : tr("open", "张开")))
 		]
 		if canChallenge, let movement = challenge.poseMeasurement(yaw: pose.yaw, pitch: pose.pitch,
 			yawSource: pose.yawSource, pitchSource: pose.pitchSource) {
-			rows.append(("Movement from start", String(format: "%+.2f rad", movement.offset)))
-			rows.append(("Requested excursion", String(format: "%+.2f rad", movement.target)))
-			rows.append(("Return to start", String(format: "within ±%.2f rad", movement.returnTolerance)))
+			rows.append((tr("Movement from start", "相对起始的移动"), String(format: "%+.2f rad", movement.offset)))
+			rows.append((tr("Requested excursion", "要求的偏移量"), String(format: "%+.2f rad", movement.target)))
+			rows.append((tr("Return to start", "回到起始"), String(format: tr("within ±%.2f rad", "在 ±%.2f rad 以内"), movement.returnTolerance)))
 		}
 		if spoof != nil {
 			let threshold = AntiSpoofGate.defaultSpoofRejectThreshold
-			rows.append(("Photo / screen detector", spoofConf.map { $0 < threshold ? "Clear" : "Device seen" } ?? "Not evaluated"))
-			rows.append(("Detector score / threshold", spoofConf.map { String(format: "%.3f / %.2f", $0, threshold) } ?? "—"))
+			rows.append((tr("Photo / screen detector", "照片 / 屏幕检测器"), spoofConf.map { $0 < threshold ? tr("Clear", "无设备") : tr("Device seen", "检测到设备") } ?? tr("Not evaluated", "未评估")))
+			rows.append((tr("Detector score / threshold", "检测器分数 / 阈值"), spoofConf.map { String(format: "%.3f / %.2f", $0, threshold) } ?? "—"))
 		} else {
-			rows.append(("Photo / screen detector", "Model unavailable"))
+			rows.append((tr("Photo / screen detector", "照片 / 屏幕检测器"), tr("Model unavailable", "模型不可用")))
 		}
 		let instruction: String
 		if !store.isEnrolled {
-			instruction = "Enroll your face to try this."
+			instruction = tr("Enroll your face to try this.", "请先录入面容再试用。")
 		} else if !canChallenge {
-			instruction = "Look at the camera when you're ready."
+			instruction = tr("Look at the camera when you're ready.", "准备好后请看相机。")
 		} else if !challenge.isBaselineReady {
-			instruction = "Face the camera and hold still."
+			instruction = tr("Face the camera and hold still.", "请正对相机并保持不动。")
 		} else {
-			instruction = challenge.isComplete ? "Nicely done." : challenge.guidancePrompt
+			instruction = challenge.isComplete ? tr("Nicely done.", "做得不错。") : challenge.guidancePrompt
 		}
 		return RecognitionTestReadout(status: statusText, matched: matched, score: score,
 			threshold: store.embedder.matchThreshold, instruction: instruction,
@@ -231,14 +231,14 @@ struct RecognitionTestView: View {
 				Theme.surface
 				VStack(spacing: 12) {
 					Image(systemName: "person.crop.rectangle").font(.title2)
-					Text("Enroll your face before testing recognition.")
+					Text(tr("Enroll your face before testing recognition.", "请先录入面容再测试识别。"))
 						.multilineTextAlignment(.center)
 				}.font(.callout).foregroundStyle(Theme.secondaryLabel).padding(24)
 			}
 		} else if ForegroundCameraClaim.shared.appLockIsScanning {
 			ZStack {
 				Theme.surface
-				Text("Paused while App Lock checks your face")
+				Text(tr("Paused while App Lock checks your face", "App Lock 正在检查你的面部，已暂停"))
 					.multilineTextAlignment(.center)
 			}.font(.callout).foregroundStyle(Theme.secondaryLabel).padding(24)
 		} else if camera.state == .running {
@@ -253,12 +253,12 @@ struct RecognitionTestView: View {
 				VStack(spacing: 12) {
 					if camera.state == .idle {
 						ProgressView().controlSize(.small)
-						Text("Starting camera…")
+						Text(tr("Starting camera…", "正在启动相机…"))
 					} else {
 						Image(systemName: "video.slash").font(.title2)
 						Text(statusText).multilineTextAlignment(.center)
 						if camera.state == .denied {
-							Text("Allow camera access in System Settings → Privacy & Security → Camera, then reopen this test.")
+							Text(tr("Allow camera access in System Settings → Privacy & Security → Camera, then reopen this test.", "请在“系统设置”→“隐私与安全性”→“相机”中允许访问，然后重新打开此测试。"))
 								.font(.caption).multilineTextAlignment(.center)
 						}
 					}
@@ -281,7 +281,7 @@ struct RecognitionTestView: View {
 		pending.floor = 1
 		pending.samples = 0
 		pending.lastProblem = nil
-		pending.lockVerdict = "Not recognised"
+		pending.lockVerdict = tr("Not recognised", "未识别")
 		pending.lockWillUnlock = false
 		blinked = false
 		eyesShut = false
@@ -293,19 +293,19 @@ struct RecognitionTestView: View {
 	/// What the lock screen would do with the chosen face's result. Matches
 	/// `UnlockFrameEvaluator.Result.permitsMatchHold(requiresAntiSpoof: true)`.
 	private static func lockScreenVerdict(matched: Bool, decision: AntiSpoofGate.Decision?) -> (String, Bool) {
-		guard matched else { return ("Not recognised", false) }
+		guard matched else { return (tr("Not recognised", "未识别"), false) }
 		switch decision {
 		case .live:
-			return ("Would unlock", true)
+			return (tr("Would unlock", "将会解锁"), true)
 		case .spoof(let reason, _):
 			let text = reason.lowercased()
-			if text.contains("device-bezel") { return ("Blocked: a rectangle around your face", false) }
-			if text.contains("glare") { return ("Blocked: glare on your face", false) }
-			return ("Blocked: looks like a photo or screen", false)
+			if text.contains("device-bezel") { return (tr("Blocked: a rectangle around your face", "已阻止：面部周围有矩形"), false) }
+			if text.contains("glare") { return (tr("Blocked: glare on your face", "已阻止：面部有反光"), false) }
+			return (tr("Blocked: looks like a photo or screen", "已阻止：看起来像照片或屏幕"), false)
 		case .suspect:
-			return ("Checking: this frame looked like a photo", false)
+			return (tr("Checking: this frame looked like a photo", "检查中：这一帧看起来像照片"), false)
 		case .unavailable, nil:
-			return ("Blocked: photo check unavailable", false)
+			return (tr("Blocked: photo check unavailable", "已阻止：照片检测不可用"), false)
 		}
 	}
 
@@ -336,20 +336,20 @@ struct RecognitionTestView: View {
 
 	private var statusText: String {
 		if case .failed(let reason) = camera.state { return reason }
-		if camera.state == .denied { return "Camera access is off" }
-		if camera.state == .idle { return store.isEnrolled ? "Starting camera…" : "Not enrolled" }
-		if camera.lastFrameCapturedAt == nil { return "Getting ready…" }
-		if !store.isEnrolled { return "Not enrolled" }
+		if camera.state == .denied { return tr("Camera access is off", "相机权限已关闭") }
+		if camera.state == .idle { return store.isEnrolled ? tr("Starting camera…", "正在启动相机…") : tr("Not enrolled", "未录入面容") }
+		if camera.lastFrameCapturedAt == nil { return tr("Getting ready…", "正在准备…") }
+		if !store.isEnrolled { return tr("Not enrolled", "未录入面容") }
 		// The reason, not just the fact. This window exists to explain why recognition is or
 		// is not happening, and "No face" over a picture of your own face — which is what a
 		// second face in the background produced — is the least useful thing it could say.
-		if camera.faceMissing { return camera.absence?.summary ?? "No face" }
-		if canChallenge && !challenge.isBaselineReady { return "Scanning. Hold still." }
+		if camera.faceMissing { return camera.absence?.summary ?? tr("No face", "未检测到面容") }
+		if canChallenge && !challenge.isBaselineReady { return tr("Scanning. Hold still.", "正在扫描，保持不动。") }
 		// One pill says it all: recognised and would unlock, or the reason the lock
 		// screen would still refuse. A second pill beside it collided on narrow windows
 		// and repeated "Not recognised" while the first was still starting up.
-		guard matched else { return "Not recognised" }
-		return lockWillUnlock ? "Recognised" : lockVerdict
+		guard matched else { return tr("Not recognised", "未识别") }
+		return lockWillUnlock ? tr("Recognised", "已识别") : lockVerdict
 	}
 
 	private func updateMeasurements() {
@@ -396,7 +396,7 @@ struct RecognitionTestView: View {
 	@ViewBuilder private var eyesRow: some View {
 		if canChallenge {
 			HStack(spacing: 8) {
-				Text("Eyes").font(.caption).foregroundStyle(.white.opacity(0.7))
+				Text(tr("Eyes", "眼睛")).font(.caption).foregroundStyle(.white.opacity(0.7))
 				ZStack {
 					Capsule().fill(.white.opacity(0.2)).frame(width: 120, height: 4)
 					if let vision = pupilVision {
@@ -410,7 +410,7 @@ struct RecognitionTestView: View {
 				}.frame(width: 120)
 				Text(pupilPixel.map { String(format: "%+.2f", $0) } ?? "—")
 					.font(.caption).monospacedDigit().foregroundStyle(.white)
-				Button(eyeCheckStep != nil ? "Checking…" : (eyeCheckResult ?? "Check eyes")) { runEyeCheck() }
+				Button(eyeCheckStep != nil ? tr("Checking…", "正在检查…") : (eyeCheckResult ?? tr("Check eyes", "检查眼睛"))) { runEyeCheck() }
 					.buttonStyle(.plain)
 					.font(.caption.weight(.semibold)).monospacedDigit()
 					.foregroundStyle(.white)
@@ -420,8 +420,8 @@ struct RecognitionTestView: View {
 			.background(.black.opacity(0.55), in: Capsule())
 			.background(.ultraThinMaterial, in: Capsule())
 			.accessibilityElement(children: .combine)
-			.accessibilityLabel("Pupil offset")
-			.accessibilityValue(pupilPixel.map { String(format: "%+.2f", $0) } ?? "No reading")
+			.accessibilityLabel(tr("Pupil offset", "瞳孔偏移"))
+			.accessibilityValue(pupilPixel.map { String(format: "%+.2f", $0) } ?? tr("No reading", "无读数"))
 		}
 	}
 
@@ -436,9 +436,9 @@ struct RecognitionTestView: View {
 		eyeCheckResult = nil
 		Task { @MainActor in
 			let prompts: [(EyeCheckStep, String)] = [
-				(.middle, "Keep your head still and look at the middle of the screen."),
-				(.left, "Now look at the left edge of the screen."),
-				(.right, "Now look at the right edge of the screen."),
+				(.middle, tr("Keep your head still and look at the middle of the screen.", "保持头部不动，看向屏幕中央。")),
+				(.left, tr("Now look at the left edge of the screen.", "现在看向屏幕左边缘。")),
+				(.right, tr("Now look at the right edge of the screen.", "现在看向屏幕右边缘。")),
 			]
 			for (step, line) in prompts {
 				speech.speak(AVSpeechUtterance(string: line))
@@ -447,7 +447,7 @@ struct RecognitionTestView: View {
 				try? await Task.sleep(for: .seconds(2.5))
 				eyeCheckStep = nil
 			}
-			speech.speak(AVSpeechUtterance(string: "Done. You can look back."))
+			speech.speak(AVSpeechUtterance(string: tr("Done. You can look back.", "完成，你可以看回屏幕了。")))
 			func mean(_ step: EyeCheckStep, _ pick: ((pixel: Double?, vision: Double?)) -> Double?) -> Double? {
 				let values = (eyeCheckReadings[step] ?? []).compactMap(pick)
 				return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
@@ -532,14 +532,14 @@ struct RecognitionTestView: View {
 		pending.score = 0
 		spoofConf = nil
 		faceLabels = []
-		lockVerdict = "Not recognised"
+		lockVerdict = tr("Not recognised", "未识别")
 		lockWillUnlock = false
-		pending.lockVerdict = "Not recognised"
+		pending.lockVerdict = tr("Not recognised", "未识别")
 		pending.lockWillUnlock = false
 	}
 
 	private static func labelText(score: Float, matched: Bool) -> String {
-		matched ? "\(Int((score * 100).rounded()))%" : "Not you"
+		matched ? "\(Int((score * 100).rounded()))%" : tr("Not you", "不是你")
 	}
 
 	@ViewBuilder private var faceBoxOverlay: some View {
@@ -583,12 +583,12 @@ struct RecognitionTestView: View {
 
 	private static func problemText(_ failure: UnlockFrameEvaluator.Failure) -> String {
 		switch failure {
-		case .noEnrollment: "No saved face is on"
-		case .embeddingUnavailable: "Recognition model unavailable"
-		case .invalidSimilarity: "Saved face needs adding again"
-		case .unusableFrame: "Face too small or blurry"
-		case .invalidConfiguration: "Recognition settings are invalid"
-		case .cancelled: "Scan was cancelled"
+		case .noEnrollment: tr("No saved face is on", "没有已保存的面容")
+		case .embeddingUnavailable: tr("Recognition model unavailable", "识别模型不可用")
+		case .invalidSimilarity: tr("Saved face needs adding again", "已保存的面容需要重新添加")
+		case .unusableFrame: tr("Face too small or blurry", "面部太小或模糊")
+		case .invalidConfiguration: tr("Recognition settings are invalid", "识别设置无效")
+		case .cancelled: tr("Scan was cancelled", "扫描已取消")
 		}
 	}
 

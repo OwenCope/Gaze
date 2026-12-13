@@ -15,16 +15,17 @@ struct SetupUnfinished: Equatable {
 	var summary: String {
 		switch (needsPassword, needsAccessibility) {
 		case (true, true):
-			return "Gaze recognises you, but it can't unlock yet — it still needs your login "
-				+ "password and Accessibility access. Both are in Settings whenever you want them."
+			return tr("Gaze recognises you, but it can't unlock yet — it still needs your login password and Accessibility access. Both are in Settings whenever you want them.",
+				"Gaze 已经能认出你，但还不能解锁：它还需要你的登录密码和辅助功能权限。想要时随时可以在设置里添加这两项。")
 		case (true, false):
-			return "Gaze recognises you, but it can't unlock yet — it still needs your login "
-				+ "password. You can add it in Settings whenever you want."
+			return tr("Gaze recognises you, but it can't unlock yet — it still needs your login password. You can add it in Settings whenever you want.",
+				"Gaze 已经能认出你，但还不能解锁：它还需要你的登录密码。想要时随时可以在设置里添加。")
 		case (false, true):
-			return "Gaze recognises you, but it can't type at the lock screen until you turn on "
-				+ "Accessibility access. It's in Settings whenever you want it."
+			return tr("Gaze recognises you, but it can't type at the lock screen until you turn on Accessibility access. It's in Settings whenever you want it.",
+				"Gaze 已经能认出你，但在你开启辅助功能权限之前，它还不能在锁屏界面替你输入。想要时随时可以在设置里开启。")
 		case (false, false):
-			return "Your face and unlock settings are saved.\nYour password and Touch ID remain available as usual."
+			return tr("Your face and unlock settings are saved.\nYour password and Touch ID remain available as usual.",
+				"你的人脸和解锁设置已保存。\n密码和 Touch ID 依然照常可用。")
 		}
 	}
 }
@@ -85,14 +86,19 @@ struct SetupDoneStep: View {
 	}
 
 	static func title(failed: Bool, unfinished: SetupUnfinished, isAddingFace: Bool) -> String {
-		if failed { return "Setup didn’t finish" }
-		if isAddingFace { return "Face added" }
-		return unfinished.isComplete ? "Enjoy a little less typing." : "Your face is saved"
+		if failed { return tr("Setup didn’t finish", "设置没有完成") }
+		if isAddingFace { return tr("Face added", "已添加人脸") }
+		return unfinished.isComplete
+			? tr("Enjoy a little less typing.", "少打一点字吧。")
+			: tr("Your face is saved", "人脸已保存")
 	}
 
 	private var message: String {
 		if let failure { return failure }
-		if isAddingFace { return "Your new face is saved.\nYour unlock settings haven’t changed." }
+		if isAddingFace {
+			return tr("Your new face is saved.\nYour unlock settings haven’t changed.",
+				"新的人脸已保存。\n解锁设置没有改变。")
+		}
 		return unfinished.summary
 	}
 
@@ -104,15 +110,16 @@ struct SetupDoneStep: View {
 	private var page: TourPage {
 		let description: String
 		if showsRecognitionAction {
-			description = message + "\n\nTest Recognition uses the camera without locking or unlocking this Mac."
+			description = message + "\n\n" + tr("Test Recognition uses the camera without locking or unlocking this Mac.",
+				"“测试识别”只会使用摄像头，不会锁定或解锁这台 Mac。")
 		} else {
 			description = message
 		}
 		return TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: "\(Self.title(failed: didFail, unfinished: unfinished, isAddingFace: isAddingFace))",
-			description: "\(description)"
+			title: LocalizedStringKey(Self.title(failed: didFail, unfinished: unfinished, isAddingFace: isAddingFace)),
+			description: LocalizedStringKey(description)
 		)
 	}
 
@@ -122,10 +129,10 @@ struct SetupDoneStep: View {
 	/// first-run setup with a recognition opener offers the test; everything
 	/// else just closes.
 	private var primaryTitle: String {
-		if didFail { return "Try Again" }
-		if showsSettingsAction { return "Finish in Settings" }
-		if showsRecognitionAction { return "Test Recognition" }
-		return "Done"
+		if didFail { return tr("Try Again", "重试") }
+		if showsSettingsAction { return tr("Finish in Settings", "在设置中完成") }
+		if showsRecognitionAction { return tr("Test Recognition", "测试识别") }
+		return tr("Done", "完成")
 	}
 
 	/// The primary action for this outcome, matching `primaryTitle`.

@@ -23,10 +23,10 @@ enum FaceAbsence: Equatable, Sendable {
 	/// One short line, for the test window.
 	var summary: String {
 		switch self {
-		case .noFace: return "No face"
-		case .multipleFaces(let count): return "\(count) faces in frame"
-		case .detectionFailed: return "Couldn't read the frame"
-		case .analysisFailed: return "Face found, couldn't measure it"
+		case .noFace: return tr("No face", "未检测到面容")
+		case .multipleFaces(let count): return tr("\(count) faces in frame", "画面中有 \(count) 张面容")
+		case .detectionFailed: return tr("Couldn't read the frame", "无法读取画面")
+		case .analysisFailed: return tr("Face found, couldn't measure it", "检测到面容，但无法测量")
 		}
 	}
 }
@@ -117,7 +117,7 @@ final class CameraController {
 				MainActor.assumeIsolated {
 					guard let self, self.lease.generation != nil else { return }
 					self.stop()
-					self.state = .failed("Camera capture was interrupted. Try again.")
+					self.state = .failed(tr("Camera capture was interrupted. Try again.", "摄像头采集中断，请重试。"))
 				}
 			})
 		}
@@ -135,7 +135,9 @@ final class CameraController {
 		guard sessionGate.begin(onInvalidation: { [weak self] in
 			guard let self, self.lease.generation == generation else { return }
 			self.stop()
-			self.state = .failed("Camera paused when the Mac locked, slept or changed users. Reopen this window after unlocking to restart it.")
+			self.state = .failed(tr(
+					"Camera paused when the Mac locked, slept or changed users. Reopen this window after unlocking to restart it.",
+					"Mac 锁屏、休眠或切换用户时摄像头已暂停。解锁后重新打开此窗口即可恢复。"))
 		}) else {
 			// The lease generation was already minted above; release it so nothing
 			// reads an open lease as an active capture.
@@ -194,7 +196,7 @@ final class CameraController {
 			guard !Task.isCancelled else { stop(); return }
 			guard running else {
 				stop()
-				state = .failed("The camera did not start delivering video.")
+				state = .failed(tr("The camera did not start delivering video.", "摄像头未能开始输出视频。"))
 				return
 			}
 		} catch {
@@ -297,7 +299,7 @@ private final class CameraCaptureDriver: @unchecked Sendable {
 		guard session.canAddInput(input) else {
 			throw NSError(
 				domain: "com.gazeunlock.Gaze", code: 1,
-				userInfo: [NSLocalizedDescriptionKey: "Could not read from the built-in camera."])
+				userInfo: [NSLocalizedDescriptionKey: tr("Could not read from the built-in camera.", "无法从内置摄像头读取画面。")])
 		}
 		session.addInput(input)
 
@@ -315,7 +317,7 @@ private final class CameraCaptureDriver: @unchecked Sendable {
 		guard session.canAddOutput(output) else {
 			throw NSError(
 				domain: "com.gazeunlock.Gaze", code: 2,
-				userInfo: [NSLocalizedDescriptionKey: "Could not attach the video output."])
+				userInfo: [NSLocalizedDescriptionKey: tr("Could not attach the video output.", "无法连接视频输出。")])
 		}
 		session.addOutput(output)
 	}

@@ -18,9 +18,9 @@ enum UnlockBackendKind: String, CaseIterable, Sendable {
 
 	var title: String {
 		switch self {
-		case .none: return "Recognition only"
-		case .authPlugin: return "Authorization plugin"
-		case .keystroke: return "Unlock my Mac"
+		case .none: return tr("Recognition only", "仅识别")
+		case .authPlugin: return tr("Authorization plugin", "授权插件")
+		case .keystroke: return tr("Unlock my Mac", "解锁我的 Mac")
 		}
 	}
 
@@ -38,18 +38,17 @@ enum UnlockBackendKind: String, CaseIterable, Sendable {
 	var detail: String {
 		switch self {
 		case .none:
-			return "See recognition working without wiring it to anything."
+			return tr(
+				"See recognition working without wiring it to anything.",
+				"只查看识别效果，不接入任何解锁流程。")
 		case .authPlugin:
-			return """
-				Legacy face-only authorization is disabled. An old installed plugin must be \
-				reviewed separately; this app does not change your Mac's login policy.
-				"""
+			return tr(
+				"Legacy face-only authorization is disabled. An old installed plugin must be reviewed separately; this app does not change your Mac's login policy.",
+				"旧版仅面容授权已停用。此前安装的插件需要单独检查；本应用不会更改你 Mac 的登录策略。")
 		case .keystroke:
-			return """
-				Enters your password for you when you're recognised. Touch ID keeps \
-				working. Your password is stored on this Mac in recoverable form, which is \
-				what makes this possible.
-				"""
+			return tr(
+				"Enters your password for you when you're recognised. Touch ID keeps working. Your password is stored on this Mac in recoverable form, which is what makes this possible.",
+				"识别到你后自动输入密码。Touch ID 仍可正常使用。密码以可恢复的形式存储在这台 Mac 上，这正是该功能得以实现的原因。")
 		}
 	}
 }
@@ -81,9 +80,9 @@ enum UnlockGuard {
 	static func embedderBlocker() -> BackendReadiness? {
 		let identifier = Embedders.best().identifier
 		guard !trustedPrefixes.contains(where: identifier.hasPrefix) else { return nil }
-		return .unavailable(
-			"The installed face matcher can't reliably tell people apart, so it isn't allowed to unlock "
-				+ "your Mac. Install a recognition model at Resources/FaceEmbedding.mlpackage.")
+		return .unavailable(tr(
+			"The installed face matcher can't reliably tell people apart, so it isn't allowed to unlock your Mac. Install a recognition model at Resources/FaceEmbedding.mlpackage.",
+			"已安装的面容匹配器无法可靠区分不同的人，因此不允许用于解锁你的 Mac。请在 Resources/FaceEmbedding.mlpackage 安装识别模型。"))
 	}
 }
 
@@ -123,20 +122,30 @@ struct KeystrokeUnlockBackend: UnlockBackend {
 		guard PasswordReplaySafety.isEnabled else { return .unavailable(PasswordReplaySafety.explanation) }
 		if let blocker = UnlockGuard.embedderBlocker() { return blocker }
 		if !SpoofDetector.isAvailable {
-			return .unavailable("Anti-spoof protection is enabled, but its model is unavailable. Use macOS authentication until the model is restored.")
+			return .unavailable(tr(
+				"Anti-spoof protection is enabled, but its model is unavailable. Use macOS authentication until the model is restored.",
+				"防伪造保护已启用，但模型不可用。在模型恢复前请使用 macOS 身份验证。"))
 		}
 		do {
 			guard try PasswordVault.containsPassword() else {
-				return .needsSetup("Gaze needs your account password to unlock the Mac.")
+				return .needsSetup(tr(
+					"Gaze needs your account password to unlock the Mac.",
+					"Gaze 需要你的账户密码才能解锁 Mac。"))
 			}
 			guard !PasswordVault.isStale else {
-				return .needsSetup("Your Mac password changed. Choose Change to save the new one, and Gaze will unlock again.")
+				return .needsSetup(tr(
+					"Your Mac password changed. Choose Change to save the new one, and Gaze will unlock again.",
+					"你的 Mac 密码已更改。请选择“更改”保存新密码，Gaze 即可重新解锁。"))
 			}
 		} catch {
-			return .unavailable("The saved account password could not be accessed. Check Keychain access and try again.")
+			return .unavailable(tr(
+				"The saved account password could not be accessed. Check Keychain access and try again.",
+				"无法读取已保存的账户密码。请检查钥匙串访问权限后重试。"))
 		}
 		guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
-			return .needsSetup("Gaze needs Accessibility access to type your password.")
+			return .needsSetup(tr(
+				"Gaze needs Accessibility access to type your password.",
+				"Gaze 需要辅助功能权限才能输入密码。"))
 		}
 		return .ready
 	}
@@ -185,7 +194,9 @@ struct AuthPluginUnlockBackend: UnlockBackend {
 	static let pluginPath = "/Library/Security/SecurityAgentPlugins/Gaze.bundle"
 
 	@MainActor func readiness() -> BackendReadiness {
-		.unavailable("Legacy face-only authorization is disabled. Use macOS authentication and review any previously installed plugin separately.")
+		.unavailable(tr(
+			"Legacy face-only authorization is disabled. Use macOS authentication and review any previously installed plugin separately.",
+			"旧版仅面容授权已停用。请使用 macOS 身份验证，并单独检查此前安装的插件。"))
 	}
 
 	@MainActor func unlock() async throws {
@@ -202,13 +213,19 @@ enum UnlockError: LocalizedError {
 	var errorDescription: String? {
 		switch self {
 		case .verificationRequired:
-			return "A fresh, uninterrupted face check and movement response are required. Use macOS authentication."
+			return tr(
+				"A fresh, uninterrupted face check and movement response are required. Use macOS authentication.",
+				"需要一次全新且不中断的面容检查与动作响应。请使用 macOS 身份验证。")
 		case .noPassword:
-			return "No account password is stored."
+			return tr("No account password is stored.", "未存储账户密码。")
 		case .eventSourceUnavailable:
-			return "Could not post keyboard events. Check Accessibility access."
+			return tr(
+				"Could not post keyboard events. Check Accessibility access.",
+				"无法发送键盘事件。请检查辅助功能权限。")
 		case .pluginNotBuilt:
-			return "The authorization plugin isn't built yet — see Plugin/README.md."
+			return tr(
+				"The authorization plugin isn't built yet — see Plugin/README.md.",
+				"授权插件尚未构建——请参阅 Plugin/README.md。")
 		}
 	}
 }

@@ -85,12 +85,12 @@ final class AppLockRecognizer {
 	private func runScan(bundleID: String, shield: AppLockShield) async {
 		guard !store.isCorrupted, store.isEnrolled else {
 			Self.logger.error("App Lock scan unavailable: face not enrolled")
-			onScanState?(.unavailable(reason: "Face not set up. Use your password."))
+			onScanState?(.unavailable(reason: tr("Face not set up. Use your password.", "尚未设置面容，请使用密码。")))
 			return
 		}
 		guard let pinnedCamera = store.pinnedCameraID, !pinnedCamera.isEmpty else {
 			Self.logger.error("App Lock scan unavailable: no pinned camera")
-			onScanState?(.unavailable(reason: "No camera selected. Use your password."))
+			onScanState?(.unavailable(reason: tr("No camera selected. Use your password.", "尚未选择摄像头，请使用密码。")))
 			return
 		}
 		// Fail closed like the lock screen: without anti-spoof there is no
@@ -98,7 +98,7 @@ final class AppLockRecognizer {
 		let detector = AntiSpoofGate(spoof: SpoofDetector.shared)
 		guard detector.isActive else {
 			Self.logger.error("App Lock scan unavailable: anti-spoof inactive")
-			onScanState?(.unavailable(reason: "Face check unavailable. Use your password."))
+			onScanState?(.unavailable(reason: tr("Face check unavailable. Use your password.", "面容检查不可用，请使用密码。")))
 			return
 		}
 		// Load both models while the camera starts, as the lock screen does. Loading
@@ -121,7 +121,7 @@ final class AppLockRecognizer {
 			case .cameraProblem:
 				failures += 1
 				if failures >= Self.cameraRetries {
-					onScanState?(.unavailable(reason: "Camera unavailable. Use your password."))
+					onScanState?(.unavailable(reason: tr("Camera unavailable. Use your password.", "摄像头不可用，请使用密码。")))
 					return
 				}
 				// A camera that hiccups usually comes back after a beat; keep the

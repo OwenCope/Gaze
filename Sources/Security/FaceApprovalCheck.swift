@@ -128,7 +128,7 @@ final class FaceApprovalCheck {
 		var lastContinuity: UInt64?
 		let deadline = ContinuousClock.now.advanced(by: .seconds(30))
 		var returning = false
-		let consentPrompt = "Nod to approve: \(subject)"
+		let consentPrompt = tr("Nod to approve: \(subject)", "点头以批准：\(subject)")
 		func restart() {
 			hold.reset(); challenge.reset(); gate.reset()
 			if returning || gate.isPresented { panel.update(phase: .scanning) }
@@ -282,11 +282,11 @@ private struct ApprovalDetailsView: View {
 				}
 			}
 			HStack {
-				Text("Nod to approve")
+				Text(tr("Nod to approve", "点头以批准"))
 					.font(.system(size: 11, weight: .medium))
 					.foregroundStyle(.secondary)
 				Spacer(minLength: 12)
-				Button("Don't Allow", action: onDismiss)
+				Button(tr("Don't Allow", "不允许"), action: onDismiss)
 					.buttonStyle(.borderless)
 					.font(.system(size: 12, weight: .semibold))
 					.foregroundStyle(.primary)

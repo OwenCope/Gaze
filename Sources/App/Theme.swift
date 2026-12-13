@@ -585,7 +585,7 @@ struct SettingsSection<Content: View>: View {
 					.foregroundStyle(Theme.secondaryLabel)
 				if let info, !info.isEmpty {
 					Spacer()
-					InfoButton(title: "About \(title)", opensOnHover: true) {
+					InfoButton(title: tr("About \(title)", "关于\(title)"), opensOnHover: true) {
 						Text(info)
 					}
 				}
@@ -813,8 +813,8 @@ struct StatusLine: View {
 		var accessibilityPrefix: String {
 			switch self {
 			case .ok: return ""
-			case .warning: return "Warning: "
-			case .error: return "Problem: "
+			case .warning: return tr("Warning: ", "警告：")
+			case .error: return tr("Problem: ", "问题：")
 			}
 		}
 	}

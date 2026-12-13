@@ -16,13 +16,15 @@ struct GazeTourUnlockDemo: View {
 	}()
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	private static let steps: [(NotchCapsuleModel.Phase, Duration)] = [
-		(.locked, .seconds(1)),
-		(.scanning, .seconds(1.6)),
-		(.challenge(prompt: "Turn slightly left", symbol: "arrow.left", hintX: -1, hintY: 0, pulses: true), .seconds(2.2)),
-		(.success, .seconds(1.4)),
-		(.unlocked, .seconds(1)),
-	]
+	private static var steps: [(NotchCapsuleModel.Phase, Duration)] {
+		[
+			(.locked, .seconds(1)),
+			(.scanning, .seconds(1.6)),
+			(.challenge(prompt: tr("Turn slightly left", "稍微向左转头"), symbol: "arrow.left", hintX: -1, hintY: 0, pulses: true), .seconds(2.2)),
+			(.success, .seconds(1.4)),
+			(.unlocked, .seconds(1)),
+		]
+	}
 
 	var body: some View {
 		ZStack(alignment: .top) {
@@ -36,7 +38,8 @@ struct GazeTourUnlockDemo: View {
 		.padding(.top, -36)
 		.allowsHitTesting(false)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("The Gaze panel drops from the notch, asks you to turn slightly left, then unlocks.")
+		.accessibilityLabel(tr("The Gaze panel drops from the notch, asks you to turn slightly left, then unlocks.",
+			"Gaze 面板从刘海处落下，提示你向左转一点，然后解锁。"))
 		.task {
 			if reduceMotion {
 				model.phase = Self.steps[2].0

@@ -27,7 +27,8 @@ struct ConfirmIdentityIntent: AppIntent {
 		guard Self.callTimes.count < 3 else { return Self.finished(.unavailable) }
 		Self.callTimes.append(now)
 		guard let check = FaceApprovalCenter.check else { return Self.finished(.unavailable) }
-		let subject = "A shortcut asks: \(Self.truncated(reason))"
+		let subject = tr("A shortcut asks: \(Self.truncated(reason))",
+			"快捷指令请求：\(Self.truncated(reason))")
 		let outcome = await check.run(subject: subject, isStillWanted: { true }, onApproved: { true })
 		return Self.finished(outcome)
 	}
@@ -38,10 +39,10 @@ struct ConfirmIdentityIntent: AppIntent {
 	private static func finished(_ outcome: FaceApprovalCheck.Outcome) -> some IntentResult & ReturnsValue<Bool> & ProvidesDialog {
 		let text: String
 		switch outcome {
-		case .approved: text = "Confirmed it’s you."
-		case .failed: text = "Couldn’t confirm it’s you."
-		case .cancelled: text = "Stopped before Gaze could check."
-		case .unavailable: text = "Gaze can’t check right now."
+		case .approved: text = tr("Confirmed it’s you.", "已确认是你。")
+		case .failed: text = tr("Couldn’t confirm it’s you.", "无法确认是你。")
+		case .cancelled: text = tr("Stopped before Gaze could check.", "在 Gaze 检查前已停止。")
+		case .unavailable: text = tr("Gaze can’t check right now.", "Gaze 现在无法检查。")
 		}
 		return .result(value: outcome == .approved, dialog: IntentDialog(stringLiteral: text))
 	}

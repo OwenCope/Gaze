@@ -32,11 +32,15 @@ enum CameraDevice {
 		var description: String {
 			switch self {
 			case .noBuiltInCamera:
-				return "No built-in camera found on this Mac."
+				return tr("No built-in camera found on this Mac.", "这台 Mac 上未找到内置摄像头。")
 			case .notBuiltIn(let name):
-				return "“\(name)” is not the built-in camera. Gaze only trusts the camera built into this Mac."
+				return tr(
+					"“\(name)” is not the built-in camera. Gaze only trusts the camera built into this Mac.",
+					"“\(name)”不是内置摄像头。Gaze 只信任这台 Mac 内置的摄像头。")
 			case .deviceChanged(let expected, let found):
-				return "The camera changed since you enrolled (expected \(expected), found \(found))."
+				return tr(
+					"The camera changed since you enrolled (expected \(expected), found \(found)).",
+					"自录入以来摄像头已发生变化（预期 \(expected)，实际 \(found)）。")
 			}
 		}
 	}

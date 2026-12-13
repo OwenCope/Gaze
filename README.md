@@ -9,6 +9,7 @@
     <a href="LICENSE"><img src="docs/images/badge-license.png" width="143" alt="License: MIT" /></a>
     <a href="https://gazeunlock.com"><img src="docs/images/badge-website.png" width="222" alt="gazeunlock.com" /></a>
   </p>
+  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
 
 <p align="center">

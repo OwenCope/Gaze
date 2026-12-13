@@ -31,6 +31,7 @@ forbid() { # forbid <fixed-string> <why>
 
 echo "-- parse --"
 DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer xcrun swiftc \
+	"$ROOT/Sources/App/Localization.swift" \
 	-parse "$VIEW" -o /dev/null
 echo "ok   - SettingsView.swift parses"
 
@@ -53,9 +54,9 @@ forbid 'if hovering {' \
 	"no overlay action is hover-gated any more"
 need 'hovering || isEditing || portraitFocused || removeFocused' \
 	"reveal condition joins hover with name-field and action focus"
-need 'accessibilityLabel("Remove \(face.name)")' \
+need 'accessibilityLabel(tr("Remove \(face.name)"' \
 	"remove announces per-face to VoiceOver"
-need 'accessibilityLabel("Choose a photo for \(face.name)")' \
+need 'accessibilityLabel(tr("Choose a photo for \(face.name)"' \
 	"portrait action announces per-face to VoiceOver"
 need 'BiometricGate.authorize(.removeEnrollment)' \
 	"existing removal authorization path intact"
@@ -81,7 +82,7 @@ need 'if !SpoofDetector.isAvailable { notes.append(' \
 	"a missing anti-spoof model is reported, since photo rejection is always on"
 need 'Button { settings.resume() } label: {' \
 	"paused Settings offers the existing resume action"
-need 'accessibilityAction(named: Text("Remove \(face.name)"), remove)' \
+need 'accessibilityAction(named: Text(tr("Remove \(face.name)"' \
 	"face removal remains an accessibility action before hover"
 forbid 'if controlsVisible {' \
 	"focusable overlay buttons remain in the hierarchy"

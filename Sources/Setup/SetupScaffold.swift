@@ -59,13 +59,13 @@ struct SetupScaffold<Figure: View, Detail: View, Actions: View>: View {
 
 	private var chrome: some View {
 		HStack {
-			navigationButton("Back", symbol: "chevron.left", action: onBack)
+			navigationButton(tr("Back", "返回"), symbol: "chevron.left", action: onBack)
 			Spacer()
 			Text("Gaze")
 				.font(.system(size: 13, weight: .medium))
 				.foregroundStyle(Theme.setupSecondary)
 			Spacer()
-			navigationButton("Close", symbol: "xmark", action: onClose)
+			navigationButton(tr("Close", "关闭"), symbol: "xmark", action: onClose)
 		}
 		.frame(height: 36)
 		.padding(.top, 12)
@@ -127,6 +127,7 @@ struct SetupProgress: View {
 	private var counter: some View {
 		PageIndicator(totalPages: position.count, currentIndex: position.index)
 			.accessibilityElement(children: .ignore)
-			.accessibilityLabel("Step \(position.index + 1) of \(position.count)")
+			.accessibilityLabel(tr("Step \(position.index + 1) of \(position.count)",
+				"第 \(position.index + 1) 步，共 \(position.count) 步"))
 	}
 }

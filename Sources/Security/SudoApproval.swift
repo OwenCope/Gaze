@@ -369,7 +369,7 @@ final class SudoApproval {
 			guard script?.executeAndReturnError(&failure) != nil, failure == nil else {
 				// -128 is the user cancelling the administrator prompt.
 				if failure?[NSAppleScript.errorNumber] as? Int == -128 { throw SudoApprovalError.cancelled }
-				let message = failure?[NSAppleScript.errorMessage] as? String ?? "the privileged script failed"
+				let message = failure?[NSAppleScript.errorMessage] as? String ?? tr("the privileged script failed", "特权脚本执行失败")
 				logger.error("The sudo setup script failed: \(message, privacy: .public)")
 				throw SudoApprovalError.scriptFailed(message)
 			}
@@ -388,17 +388,23 @@ enum SudoApprovalError: LocalizedError {
 	var errorDescription: String? {
 		switch self {
 		case .moduleMissing:
-			return "Gaze's sudo module (pam_gaze.so) is missing from the app bundle; reinstall Gaze to restore it."
+			return tr(
+				"Gaze's sudo module (pam_gaze.so) is missing from the app bundle; reinstall Gaze to restore it.",
+				"应用包中缺少 Gaze 的 sudo 模块（pam_gaze.so）；请重新安装 Gaze 以恢复。")
 		case .requirementUnavailable:
-			return "Gaze could not read its own code signature; reinstall Gaze to restore it."
+			return tr(
+				"Gaze could not read its own code signature; reinstall Gaze to restore it.",
+				"Gaze 无法读取自身的代码签名；请重新安装 Gaze 以恢复。")
 		case .socketPathTooLong:
-			return "The sudo socket path is too long to bind."
+			return tr("The sudo socket path is too long to bind.", "sudo 套接字路径过长，无法绑定。")
 		case .cancelled:
-			return "The administrator prompt was cancelled."
+			return tr("The administrator prompt was cancelled.", "管理员提示已取消。")
 		case .notInstalledAfterScript:
-			return "The setup ran, but sudo still isn't set up to use Gaze."
+			return tr(
+				"The setup ran, but sudo still isn't set up to use Gaze.",
+				"设置已执行，但 sudo 仍未配置为使用 Gaze。")
 		case .scriptFailed(let message):
-			return "macOS reported: \(message)"
+			return tr("macOS reported: \(message)", "macOS 报告：\(message)")
 		}
 	}
 }

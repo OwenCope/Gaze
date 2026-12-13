@@ -408,7 +408,8 @@ struct SetupFlow: View {
 		// with a full ring and nothing happening — the enrollment was finished and
 		/// the flow simply stopped, which looks like a hang and loses the work.
 		guard let cameraID = camera.boundDeviceID else {
-			fail("Lost the camera before your face could be saved. Try again.")
+			fail(tr("Lost the camera before your face could be saved. Try again.",
+				"还没保存你的人脸，摄像头就断开了。请重试。"))
 			return
 		}
 		do {
@@ -424,7 +425,8 @@ struct SetupFlow: View {
 			if next == .done { enableUnlockIfSetupComplete() }
 		} catch {
 			guard work.isCurrent(revision), isPresented, step == .capture else { return }
-			fail("Couldn't save your face: \(error.localizedDescription)")
+			fail(tr("Couldn't save your face: \(error.localizedDescription)",
+				"无法保存你的人脸：\(error.localizedDescription)"))
 		}
 	}
 

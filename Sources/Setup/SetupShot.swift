@@ -59,13 +59,13 @@ struct SetupShot: View {
 				Image(systemName: "photo.badge.exclamationmark")
 					.font(.system(size: 28, weight: .medium))
 					.foregroundStyle(.white.opacity(0.7))
-				Text("Preview unavailable")
+				Text(tr("Preview unavailable", "预览不可用"))
 					.font(.system(size: 13, weight: .medium))
 					.foregroundStyle(.white.opacity(0.7))
 			}
 		}
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel("Preview unavailable")
+		.accessibilityLabel(tr("Preview unavailable", "预览不可用"))
 	}
 }
 

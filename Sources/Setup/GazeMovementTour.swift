@@ -21,8 +21,8 @@ struct GazeMovementTour: View {
 			pages: Self.pages(movementCount: movementCount),
 			width: GazeTourSizing.panelWidth,
 			initialPageIndex: initialPageIndex,
-			continueButtonTitle: "Next",
-			finishButtonTitle: "Done",
+			continueButtonTitle: LocalizedStringKey(tr("Next", "下一步")),
+			finishButtonTitle: LocalizedStringKey(tr("Done", "完成")),
 			onFinish: onClose,
 			onClose: onClose,
 			pageMedia: { index in
@@ -46,15 +46,20 @@ struct GazeMovementTour: View {
 	private static let lessons: [GazeExpressionLesson] = [.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight]
 
 	private static func pages(movementCount: Int) -> [TourPage] {
+		let movement = movementCount == 1
+			? tr("one small movement", "一个小动作")
+			: tr("two small movements", "两个小动作")
 		var pages = [
 			TourPage(
 				imageName: Self.backdrop,
 				imageBundle: .main,
-				title: "Practice the movements",
+				title: LocalizedStringKey(tr("Practice the movements", "练习这些动作")),
 				description: LocalizedStringKey(
-					stringLiteral: movementCount == 0
-						? "Movements are off, so Gaze unlocks without one. Try them here in case you turn them on. This guide keeps the camera off."
-						: "Gaze asks for \(movementCount == 1 ? "one small movement" : "two small movements") before unlocking. Try each one here. This guide keeps the camera off."
+					movementCount == 0
+						? tr("Movements are off, so Gaze unlocks without one. Try them here in case you turn them on. This guide keeps the camera off.",
+							"动作提示已关闭，所以 Gaze 会直接解锁。你也可以在这里试一试，万一以后要开启。本指引不会开启摄像头。")
+						: tr("Gaze asks for \(movement) before unlocking. Try each one here. This guide keeps the camera off.",
+							"解锁前，Gaze 会要求做\(movement)。在这里把每个动作都试一试。本指引不会开启摄像头。")
 				)
 			)
 		]

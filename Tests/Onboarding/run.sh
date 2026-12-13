@@ -8,6 +8,7 @@ SDK="$(oldest_usable_sdk | awk '{print $1}')"
 APP="$BUILD/Gaze Onboarding Review.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
+	"$ROOT/Sources/App/Localization.swift" \
 	"$ROOT/Tests/Onboarding/Stubs.swift" \
 	"$ROOT/Tests/Onboarding/OnboardingTests.swift" \
 	"$ROOT/Tests/Onboarding/LessonMotionTests.swift" \
@@ -66,5 +67,5 @@ cp "$ROOT/ThirdParty/TourKit/LICENSE" "$APP/Contents/Resources/TourKit-LICENSE.t
 /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AppIcon' "$APP/Contents/Info.plist"
 codesign --force --options runtime --sign - "$APP" >/dev/null 2>&1
-"$APP/Contents/MacOS/OnboardingReview" "${1:-$BUILD/renders}" "${@:2}"
+"$APP/Contents/MacOS/OnboardingReview" "${1:-$BUILD/renders}" "${@:2}" -appLanguage english
 echo "Review app: $APP"

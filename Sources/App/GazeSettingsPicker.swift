@@ -38,7 +38,7 @@ struct GazeSettingsPicker: NSViewRepresentable {
 		control.segmentCount = SettingsPane.toolbarPanes.count
 		control.trackingMode = .selectOne
 		control.segmentStyle = .automatic
-		control.setAccessibilityLabel("Settings")
+		control.setAccessibilityLabel(tr("Settings", "设置"))
 		for (index, pane) in SettingsPane.toolbarPanes.enumerated() {
 			control.setLabel("", forSegment: index)
 			control.setToolTip(pane.title, forSegment: index)
@@ -180,7 +180,7 @@ final class GazeToolbarControl: NSSegmentedControl {
 	private func drawGaze(at time: Double) {
 		guard segmentCount > 0 else { return }
 		let image = GazeBrand.toolbarIcon(dark: dark, gaze: gaze.value(at: time), opaque: opaqueBody)
-		image.accessibilityDescription = "Unlock"
+		image.accessibilityDescription = tr("Unlock", "解锁")
 		setImage(image, forSegment: 0)
 	}
 

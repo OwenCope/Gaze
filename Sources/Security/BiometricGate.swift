@@ -70,7 +70,7 @@ enum BiometricGate {
 		session.onInvalidation = { context.invalidate() }
 		defer { session.onInvalidation = nil; context.invalidate() }
 		context.touchIDAuthenticationAllowableReuseDuration = 0
-		context.localizedFallbackTitle = "Use Password…"
+		context.localizedFallbackTitle = tr("Use Password…", "使用密码…")
 
 		// `deviceOwnerAuthentication` — not `…WithBiometrics` — so a Mac without Touch ID,
 		// or a finger that will not read, falls through to the password sheet.

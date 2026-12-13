@@ -144,18 +144,18 @@ final class GazeBrowserApproval {
 	}
 
 	private var captureWindowIsOpen: Bool {
-		NSApp.windows.contains { $0.isVisible && (["enrollment", "test", "dataset"].contains($0.identifier?.rawValue ?? "") || ["Set Up Gaze", "Test Recognition", "Capture Dataset"].contains($0.title)) }
+		NSApp.windows.contains { $0.isVisible && (["enrollment", "test", "dataset"].contains($0.identifier?.rawValue ?? "") || [tr("Set Up Gaze", "设置 Gaze"), tr("Test Recognition", "测试识别"), tr("Capture Dataset", "采集数据集")].contains($0.title)) }
 	}
 
 	private var readinessIssue: String? {
-		if busy { return "Gaze is already verifying another request." }
-		if Preferences.shared.isPaused { return "Resume Gaze before approving a browser request." }
-		if captureWindowIsOpen { return "Close face enrollment or Test Recognition before using browser approval." }
-		if store.isCorrupted { return "Gaze cannot read the enrolled face. Open Gaze to review enrollment." }
-		if !store.isEnrolled || store.pinnedCameraID?.isEmpty != false { return "Add a face in Gaze before using browser approval." }
-		if UnlockGuard.embedderBlocker() != nil { return "Gaze’s recognition model is unavailable." }
-		if !SpoofDetector.isAvailable { return "Gaze’s anti-spoof model is unavailable. Approval remains blocked." }
-		if lockout.isLockedOut { return "Gaze is locked out. Review Gaze’s authentication settings." }
+		if busy { return tr("Gaze is already verifying another request.", "Gaze 正在验证另一个请求。") }
+		if Preferences.shared.isPaused { return tr("Resume Gaze before approving a browser request.", "请先恢复 Gaze，再批准浏览器请求。") }
+		if captureWindowIsOpen { return tr("Close face enrollment or Test Recognition before using browser approval.", "请先关闭面容录入或“测试识别”，再使用浏览器批准。") }
+		if store.isCorrupted { return tr("Gaze cannot read the enrolled face. Open Gaze to review enrollment.", "Gaze 无法读取已录入的面容。请打开 Gaze 检查录入。") }
+		if !store.isEnrolled || store.pinnedCameraID?.isEmpty != false { return tr("Add a face in Gaze before using browser approval.", "请先在 Gaze 中添加面容，再使用浏览器批准。") }
+		if UnlockGuard.embedderBlocker() != nil { return tr("Gaze’s recognition model is unavailable.", "Gaze 的识别模型不可用。") }
+		if !SpoofDetector.isAvailable { return tr("Gaze’s anti-spoof model is unavailable. Approval remains blocked.", "Gaze 的防伪造模型不可用，批准仍被阻止。") }
+		if lockout.isLockedOut { return tr("Gaze is locked out. Review Gaze’s authentication settings.", "Gaze 已被锁定。请检查 Gaze 的身份验证设置。") }
 		return nil
 	}
 }
@@ -191,11 +191,11 @@ private struct BrowserGuidanceView: View {
 	@Environment(\.colorScheme) private var colorScheme
 	var body: some View {
 		VStack(spacing: 12) {
-			Text("Approve with Gaze").font(.headline)
+			Text(tr("Approve with Gaze", "使用 Gaze 批准")).font(.headline)
 			Text(model.origin.value).font(.caption).lineLimit(2).textSelection(.enabled)
 			GazeLessonAnimation(motion: model.motion, paused: false, material: colorScheme == .dark ? .ink : .charcoal).frame(width: 108, height: 108)
-			Text(model.motion == .scanning ? "Look at Gaze" : "Follow this movement").font(.callout).foregroundStyle(.secondary)
-			Button("Cancel") { model.cancelled = true }.gazeButton().keyboardShortcut(.cancelAction)
+			Text(model.motion == .scanning ? tr("Look at Gaze", "看向 Gaze") : tr("Follow this movement", "跟随这个动作")).font(.callout).foregroundStyle(.secondary)
+			Button(tr("Cancel", "取消")) { model.cancelled = true }.gazeButton().keyboardShortcut(.cancelAction)
 		}.padding(20).frame(width: 330, height: 250).gazeGlassPanel(cornerRadius: 28, castsShadow: false)
 	}
 }

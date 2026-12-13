@@ -72,6 +72,7 @@ fi
 PANES="$SCRATCH/SettingsPane.swift"
 { echo 'enum SettingsPane: String {'; sed -n '/^enum SettingsPane:/,/^}/p' "$ROOT/Sources/App/SettingsView.swift" | grep -m1 -E '^[[:space:]]+case '; echo '}'; } > "$PANES"
 xcrun swiftc -o "$EXE" \
+	"$ROOT/Sources/App/Localization.swift" \
 	"${SDKFLAG[@]+"${SDKFLAG[@]}"}" -target "$(host_target)" \
 	"$ROOT/Sources/App/SettingsLaunchHandoff.swift" \
 	"$ROOT/Tests/SettingsLaunch/Fixture.swift" "$PANES" >>"$LOG" 2>&1 \

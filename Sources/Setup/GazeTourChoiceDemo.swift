@@ -21,7 +21,8 @@ struct GazeTourChoiceDemo: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.allowsHitTesting(false)
 		.accessibilityElement(children: .ignore)
-		.accessibilityLabel("Automatic unlocking stays off until you switch it on.")
+		.accessibilityLabel(tr("Automatic unlocking stays off until you switch it on.",
+			"在你手动开启之前，自动解锁会保持关闭。"))
 		.task {
 			if reduceMotion {
 				step = 0

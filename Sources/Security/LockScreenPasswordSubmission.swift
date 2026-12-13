@@ -4,7 +4,11 @@ import CoreGraphics
 enum PasswordReplaySafety {
 	private static let consentKey = "passwordReplayOptInV1"
 	static var isEnabled: Bool { isEnabled(in: .standard) }
-	static let explanation = "Automatic Mac unlocking is off. Enable Unlock my Mac in Gaze Settings to use face verification. Your Mac password and Touch ID remain available."
+	static var explanation: String {
+		tr(
+			"Automatic Mac unlocking is off. Enable Unlock my Mac in Gaze Settings to use face verification. Your Mac password and Touch ID remain available.",
+			"Mac 自动解锁已关闭。请在 Gaze 设置中启用“解锁我的 Mac”以使用面容验证。你的 Mac 密码和 Touch ID 仍然可用。")
+	}
 
 	static func isEnabled(in defaults: UserDefaults) -> Bool {
 		defaults.object(forKey: consentKey) as? Bool == true
@@ -68,11 +72,12 @@ enum LockScreenPasswordSubmission {
 		var errorDescription: String? {
 			switch self {
 			case .unsafeSession:
-				"The locked console session changed or could not be verified. Password submission stopped."
-			case .disabled: "Gaze is paused or password unlocking is disabled."
-			case .permissionDenied: "Keyboard posting is not authorized. Check Gaze's Accessibility permission."
-			case .noPassword: "No account password is stored. Save it in Settings or use macOS authentication."
-			case .verificationExpired: "The face verification expired before password submission finished. Use macOS authentication."
+				tr("The locked console session changed or could not be verified. Password submission stopped.",
+					"锁定的控制台会话已更改或无法验证，已停止提交密码。")
+			case .disabled: tr("Gaze is paused or password unlocking is disabled.", "Gaze 已暂停或密码解锁已禁用。")
+			case .permissionDenied: tr("Keyboard posting is not authorized. Check Gaze's Accessibility permission.", "未获准发送键盘事件。请检查 Gaze 的辅助功能权限。")
+			case .noPassword: tr("No account password is stored. Save it in Settings or use macOS authentication.", "未存储账户密码。请在设置中保存，或使用 macOS 身份验证。")
+			case .verificationExpired: tr("The face verification expired before password submission finished. Use macOS authentication.", "面容验证在密码提交完成前已过期。请使用 macOS 身份验证。")
 			}
 		}
 	}

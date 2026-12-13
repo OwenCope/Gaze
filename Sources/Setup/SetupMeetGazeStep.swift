@@ -5,30 +5,43 @@ enum GazeExpressionLesson: String, CaseIterable, Identifiable {
 	var id: String { rawValue }
 	var title: String {
 		switch self {
-		case .waiting: "Ready when you are"
-		case .scanning: "Looking for you"
-		case .turnLeft: "Turn left"
-		case .turnRight: "Turn right"
-		case .nod: "Nod"
-		case .blink: "Blink"
-		case .openMouth: "Open mouth"
-		case .followLight: "Follow the light"
-		case .success: "Verified"
-		case .retry: "Not verified"
+		case .waiting: tr("Ready when you are", "随时可以开始")
+		case .scanning: tr("Looking for you", "正在寻找你")
+		case .turnLeft: tr("Turn left", "向左转头")
+		case .turnRight: tr("Turn right", "向右转头")
+		case .nod: tr("Nod", "点头")
+		case .blink: tr("Blink", "眨眼")
+		case .openMouth: tr("Open mouth", "张嘴")
+		case .followLight: tr("Follow the light", "跟随光点")
+		case .success: tr("Verified", "验证通过")
+		case .retry: tr("Not verified", "验证未通过")
 		}
 	}
 	func explanation(movementCount: Int = 2) -> String {
+		let movement = movementCount == 1
+			? tr("one short movement", "一个短动作")
+			: tr("two short movements", "两个短动作")
 		switch self {
-		case .waiting: "Gaze is ready. Its eyes may wander—you don’t need to follow them."
-		case .scanning: "Look toward the camera and hold still. Before unlocking, Gaze asks for \(movementCount == 1 ? "one short movement" : "two short movements"). Follow along, then return to your starting position."
-		case .turnLeft: "Make a small turn toward your own left, then return to your starting position."
-		case .turnRight: "Make a small turn toward your own right, then return to your starting position."
-		case .nod: "Lower your chin a little, then return to your starting position. You don’t need to look up."
-		case .blink: "Close both eyes briefly, then open them. Gaze only blinks when it’s asking you to."
-		case .openMouth: "Open your mouth briefly, then relax. Keep your face toward the camera."
-		case .followLight: "A light glides out from the middle of the screen. Follow it with your eyes and keep your head still."
-		case .success: "Gaze recognised you. The smile means your face check passed—there’s no movement to copy."
-		case .retry: "Gaze couldn’t confirm it’s you. Use your password or Touch ID, if available."
+		case .waiting: return tr("Gaze is ready. Its eyes may wander—you don’t need to follow them.",
+			"Gaze 准备好了。它的目光可能会到处看，你不用跟着它。")
+		case .scanning: return tr("Look toward the camera and hold still. Before unlocking, Gaze asks for \(movement). Follow along, then return to your starting position.",
+			"看向摄像头，保持不动。解锁前，Gaze 会要求做\(movement)。跟着做，然后回到起始姿势。")
+		case .turnLeft: return tr("Make a small turn toward your own left, then return to your starting position.",
+			"向你的左侧稍微转一点头，然后回到起始姿势。")
+		case .turnRight: return tr("Make a small turn toward your own right, then return to your starting position.",
+			"向你的右侧稍微转一点头，然后回到起始姿势。")
+		case .nod: return tr("Lower your chin a little, then return to your starting position. You don’t need to look up.",
+			"稍微收一点下巴，然后回到起始姿势。不用抬头。")
+		case .blink: return tr("Close both eyes briefly, then open them. Gaze only blinks when it’s asking you to.",
+			"轻轻闭上双眼再睁开。只有在提示你眨眼时，Gaze 才会眨眼。")
+		case .openMouth: return tr("Open your mouth briefly, then relax. Keep your face toward the camera.",
+			"稍微张开嘴再放松，脸保持朝向摄像头。")
+		case .followLight: return tr("A light glides out from the middle of the screen. Follow it with your eyes and keep your head still.",
+			"一个光点会从屏幕中央滑出。用眼睛跟随它，头部保持不动。")
+		case .success: return tr("Gaze recognised you. The smile means your face check passed—there’s no movement to copy.",
+			"Gaze 认出了你。微笑表示人脸检查已通过，不用再跟着做动作。")
+		case .retry: return tr("Gaze couldn’t confirm it’s you. Use your password or Touch ID, if available.",
+			"Gaze 无法确认是你。你可以使用密码或 Touch ID（如果可用）。")
 		}
 	}
 	var motion: GazeFaceMotion {
@@ -47,9 +60,9 @@ enum GazeExpressionLesson: String, CaseIterable, Identifiable {
 	}
 	var category: String {
 		switch self {
-		case .waiting, .scanning: "Just look at the camera"
-		case .success, .retry: "Your result"
-		default: "When asked, follow along"
+		case .waiting, .scanning: tr("Just look at the camera", "看着摄像头即可")
+		case .success, .retry: tr("Your result", "你的结果")
+		default: tr("When asked, follow along", "提示时跟着做")
 		}
 	}
 	var index: Int { Self.allCases.firstIndex(of: self)! }
@@ -100,37 +113,47 @@ struct GazeExpressionGuide: View {
 			.frame(height: compact ? 154 : 180)
 			HStack(spacing: 12) {
 				Button { if let previous = lesson.previous { select(previous) } } label: {
-					Label("Previous", systemImage: "chevron.left")
+					Label(tr("Previous", "上一个"), systemImage: "chevron.left")
 						.frame(minWidth: compact ? 75 : 88)
 				}
 				.disabled(lesson.previous == nil)
-				.help(lesson.previous.map { "Previous expression: \($0.title)" } ?? "First expression")
+				.help(lesson.previous.map {
+					tr("Previous expression: \($0.title)", "上一个表情：\($0.title)")
+				} ?? tr("First expression", "这已经是第一个表情"))
 				Button { paused.toggle() } label: {
-					Label(paused ? "Play" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+					Label(paused ? tr("Play", "播放") : tr("Pause", "暂停"),
+						systemImage: paused ? "play.fill" : "pause.fill")
 						.frame(minWidth: compact ? 56 : 64)
 				}
 				.disabled(reduceMotion || previewReduceMotion)
-				.help(paused ? "Resume this animation" : "Pause this animation")
+				.help(paused ? tr("Resume this animation", "继续播放这个动画")
+					: tr("Pause this animation", "暂停这个动画"))
 				Button {
 					select(lesson.next ?? .waiting)
 				} label: {
 					HStack(spacing: 8) {
-						Text(lesson.next == nil ? "Again" : "Next")
+						Text(lesson.next == nil ? tr("Again", "再来一次") : tr("Next", "下一个"))
 						Image(systemName: lesson.next == nil ? "arrow.counterclockwise" : "chevron.right")
 					}
 					.frame(minWidth: compact ? 75 : 88)
 				}
-				.help(lesson.next.map { "Next expression: \($0.title)" } ?? "Watch from the beginning")
+				.help(lesson.next.map {
+					tr("Next expression: \($0.title)", "下一个表情：\($0.title)")
+				} ?? tr("Watch from the beginning", "从头开始观看"))
 			}
 			.buttonStyle(.glass)
 			.buttonBorderShape(.capsule)
 			.controlSize(.large)
 			HStack(spacing: 6) {
-				Text(reduceMotion || previewReduceMotion ? "Reduce Motion is on · Camera off" : "Just a demonstration · Camera off")
+				Text(reduceMotion || previewReduceMotion
+					? tr("Reduce Motion is on · Camera off", "已开启“减弱动态效果” · 摄像头关闭")
+					: tr("Just a demonstration · Camera off", "仅为演示 · 摄像头关闭"))
 					.font(.caption).foregroundStyle(.secondary)
-				InfoButton(title: "A preview, not a face check") {
-					Text("Your camera stays off here. During a real check, only copy the movement Gaze asks for—not its idle glances or the nod after a smile.")
-					Text("These use Gaze’s real animations. Results repeat at a gentler pace here so you can learn them. macOS still handles unlocking; a preview never unlocks anything.")
+				InfoButton(title: tr("A preview, not a face check", "这是预览，不是人脸验证")) {
+					Text(tr("Your camera stays off here. During a real check, only copy the movement Gaze asks for—not its idle glances or the nod after a smile.",
+						"这里不会开启摄像头。真正验证时，只需模仿 Gaze 要求的动作，不用学它随意的目光，也不用学微笑后的点头。"))
+					Text(tr("These use Gaze’s real animations. Results repeat at a gentler pace here so you can learn them. macOS still handles unlocking; a preview never unlocks anything.",
+						"这些是 Gaze 的真实动画。这里的表情会以更慢的节奏循环，方便你熟悉。解锁仍由 macOS 处理；预览不会解锁任何东西。"))
 				}
 			}
 		}
@@ -139,11 +162,12 @@ struct GazeExpressionGuide: View {
 
 	private var lessonMenu: some View {
 		Menu {
-			Section("Waiting") { choices([.waiting, .scanning]) }
-			Section("Movement prompts") { choices([.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight]) }
-			Section("Results") { choices([.success, .retry]) }
+			Section(header: Text(tr("Waiting", "等待"))) { choices([.waiting, .scanning]) }
+			Section(header: Text(tr("Movement prompts", "动作提示"))) { choices([.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight]) }
+			Section(header: Text(tr("Results", "结果"))) { choices([.success, .retry]) }
 		} label: {
-			Text("\(lesson.index + 1) of \(GazeExpressionLesson.allCases.count)")
+			Text(tr("\(lesson.index + 1) of \(GazeExpressionLesson.allCases.count)",
+				"第 \(lesson.index + 1) 个，共 \(GazeExpressionLesson.allCases.count) 个"))
 				.font(.system(size: 12, weight: .medium)).monospacedDigit()
 				.padding(.horizontal, 6)
 		}
@@ -151,8 +175,9 @@ struct GazeExpressionGuide: View {
 		.buttonStyle(.glass)
 		.buttonBorderShape(.capsule)
 		.controlSize(.large)
-		.accessibilityLabel("Choose an expression, \(lesson.index + 1) of \(GazeExpressionLesson.allCases.count)")
-		.help("See all expressions")
+		.accessibilityLabel(tr("Choose an expression, \(lesson.index + 1) of \(GazeExpressionLesson.allCases.count)",
+			"选择表情，第 \(lesson.index + 1) 个，共 \(GazeExpressionLesson.allCases.count) 个"))
+		.help(tr("See all expressions", "查看所有表情"))
 		.fixedSize()
 	}
 
@@ -182,23 +207,29 @@ struct SetupMeetGazeStep: View {
 		TourPage(
 			imageName: "Art/tour-backdrop.png",
 			imageBundle: .main,
-			title: "Meet Gaze",
-			description: "\(message)"
+			title: LocalizedStringKey(tr("Meet Gaze", "认识 Gaze")),
+			description: LocalizedStringKey(message)
 		)
 	}
 
 	private var message: String {
-		movementCount == 0
-			? "Movements are off in Settings, but here is what one looks like. When it turns back, return your head to where you started."
-			: "Gaze asks for \(movementCount == 1 ? "one small movement" : "two small movements"). When it turns back, return your head to where you started."
+		guard movementCount != 0 else {
+			return tr("Movements are off in Settings, but here is what one looks like. When it turns back, return your head to where you started.",
+				"设置中已关闭动作提示，但这里可以看看动作是什么样。它转回来之后，把头回到原来的位置。")
+		}
+		let movement = movementCount == 1
+			? tr("one small movement", "一个小动作")
+			: tr("two small movements", "两个小动作")
+		return tr("Gaze asks for \(movement). When it turns back, return your head to where you started.",
+			"Gaze 会要求做\(movement)。它转回来之后，把头回到原来的位置。")
 	}
 
 	var body: some View {
 		TourSlideshowView(
 			pages: [page],
 			width: GazeTourSizing.panelWidth,
-			continueButtonTitle: "Continue Setup",
-			finishButtonTitle: "Continue Setup",
+			continueButtonTitle: LocalizedStringKey(tr("Continue Setup", "继续设置")),
+			finishButtonTitle: LocalizedStringKey(tr("Continue Setup", "继续设置")),
 			onFinish: onContinue,
 			onClose: onClose,
 			pageMedia: { _ in AnyView(lessonMedia) },

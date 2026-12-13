@@ -6,6 +6,7 @@ trap 'rm -rf "$BUILD"' EXIT
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode-beta.app/Contents/Developer}"
 SDK="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(uname -m)-apple-macos26.0" \
+	"$ROOT/Sources/App/Localization.swift" \
 	"$ROOT/Tests/Support/PreviewPreferences.swift" \
 	"$ROOT/Sources/App/Theme.swift" \
 	"$ROOT/Sources/LockScreen/GazeFaceMark.swift" \
@@ -21,4 +22,4 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(uname -m)-apple-macos26.0"
 	"$ROOT/Tests/Support/CompanionCapture.swift" \
 	"$ROOT/Tests/Notch/NotchTests.swift" \
 	-o "$BUILD/notch-tests"
-"$BUILD/notch-tests" "${1:-$BUILD/renders}"
+"$BUILD/notch-tests" "${1:-$BUILD/renders}" -appLanguage english

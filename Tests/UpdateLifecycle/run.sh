@@ -26,6 +26,7 @@ echo "✓ schedule wiring (instance-owned, weak timer, stoppable)"
 BUILD="$(mktemp -d "${TMPDIR:-/tmp}/gaze-update-lifecycle-tests.XXXXXX")"
 trap 'rm -rf "$BUILD"' EXIT
 xcrun swiftc -parse-as-library \
+	"$ROOT/Sources/App/Localization.swift" \
 	"$ROOT/Sources/App/ReleaseUpdateChecker.swift" \
 	"$ROOT/Sources/App/ReleaseURLPolicy.swift" \
 	"$ROOT/Sources/App/UpdateInstaller.swift" \
@@ -35,4 +36,4 @@ xcrun swiftc -parse-as-library \
 	-framework Security \
 	-framework CryptoKit \
 	-o "$BUILD/update-lifecycle-tests"
-"$BUILD/update-lifecycle-tests"
+"$BUILD/update-lifecycle-tests" -appLanguage english
