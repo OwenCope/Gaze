@@ -31,6 +31,7 @@ final class NotchCapsuleController {
 	private var builtChallengeRoom: CGFloat = 0
 	private var builtCutoutWidth: CGFloat = 0
 	private var builtHasNotch = false
+	private var screenObserver: NSObjectProtocol?
 	/// Height of the region hidden behind the physical cutout, so the glyph can be
 	/// centred in the visible part rather than in the whole window.
 	private var notchInset: CGFloat = 0
@@ -88,24 +89,7 @@ final class NotchCapsuleController {
 
 		guard let window else { return }
 		if !needsMount, let screen = NSScreen.main {
-			let next = geometry(on: screen)
-			if next.windowFrame != window.frame || next.contentSize != contentSize
-				|| next.notchInset != notchInset || next.challengeRoom != builtChallengeRoom
-				|| (NotchMetrics.width(on: screen) ?? 180) != builtCutoutWidth
-				|| NotchMetrics.hasNotch(on: screen) != builtHasNotch {
-				// Resizing the window alone leaves the capsule using the dimensions captured
-				// by its original root view. Refresh both, keeping the observable model.
-				host?.rootView = capsuleView(
-					on: screen, size: next.contentSize,
-					windowSize: next.windowFrame.size, notchHeight: next.notchInset)
-				window.setFrame(next.windowFrame, display: true)
-				host?.frame = NSRect(origin: .zero, size: next.windowFrame.size)
-				contentSize = next.contentSize
-				notchInset = next.notchInset
-				builtChallengeRoom = next.challengeRoom
-				builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
-				builtHasNotch = NotchMetrics.hasNotch(on: screen)
-			}
+			refit(window, on: screen)
 		}
 		syncBackdrop(for: window)
 		window.alphaValue = 1
@@ -265,6 +249,7 @@ final class NotchCapsuleController {
 			guard self.window === window else { return }
 			LockScreenSpace.shared.release(window)
 			window.orderOut(nil)
+			self.stopObservingScreenChanges()
 			self.window = nil
 			self.host = nil
 			self.dismissalTask = nil
@@ -428,6 +413,7 @@ final class NotchCapsuleController {
 
 		self.window = window
 		self.host = host
+		observeScreenChanges()
 
 		if !LockScreenSpace.shared.isAvailable {
 			Self.lastBuildOutcome = ("No lock screen space; capsule will only show when unlocked.", Date())
@@ -435,6 +421,52 @@ final class NotchCapsuleController {
 		} else {
 			Self.lastBuildOutcome = nil
 		}
+	}
+
+	/// Moves and resizes a mounted panel to the screen's current geometry.
+	private func refit(_ window: NSWindow, on screen: NSScreen) {
+		let next = geometry(on: screen)
+		guard next.windowFrame != window.frame || next.contentSize != contentSize
+			|| next.notchInset != notchInset || next.challengeRoom != builtChallengeRoom
+			|| (NotchMetrics.width(on: screen) ?? 180) != builtCutoutWidth
+			|| NotchMetrics.hasNotch(on: screen) != builtHasNotch
+		else { return }
+		// Resizing the window alone leaves the capsule using the dimensions captured
+		// by its original root view. Refresh both, keeping the observable model.
+		host?.rootView = capsuleView(
+			on: screen, size: next.contentSize,
+			windowSize: next.windowFrame.size, notchHeight: next.notchInset)
+		window.setFrame(next.windowFrame, display: true)
+		host?.frame = NSRect(origin: .zero, size: next.windowFrame.size)
+		contentSize = next.contentSize
+		notchInset = next.notchInset
+		builtChallengeRoom = next.challengeRoom
+		builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
+		builtHasNotch = NotchMetrics.hasNotch(on: screen)
+	}
+
+	/// The panel is built when the screen locks, often while the display is asleep. On
+	/// wake the display can report new geometry (scaled resolutions such as More Space
+	/// change the point size of the screen), and a panel placed for the old geometry sits
+	/// off-centre under the notch (#112). Re-fit whenever macOS says the screens changed.
+	private func observeScreenChanges() {
+		guard screenObserver == nil else { return }
+		screenObserver = NotificationCenter.default.addObserver(
+			forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+		) { [weak self] _ in
+			MainActor.assumeIsolated { self?.screenParametersChanged() }
+		}
+	}
+
+	private func stopObservingScreenChanges() {
+		if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+		screenObserver = nil
+	}
+
+	private func screenParametersChanged() {
+		guard let window, let screen = NSScreen.main else { return }
+		refit(window, on: screen)
+		syncBackdrop(for: window)
 	}
 
 	private func capsuleView(on screen: NSScreen, size: CGSize, windowSize: CGSize, notchHeight: CGFloat) -> AnyView {

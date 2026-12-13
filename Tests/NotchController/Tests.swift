@@ -28,6 +28,17 @@ import SwiftUI
 		controller.show()
 		precondition(panel.frame.width >= 380, "Dynamic Island must reserve its 340pt body and margins")
 		precondition(panel.contentView?.frame.size == panel.frame.size, "Hosting view follows window size")
-		print("PASS: mounted capsule height, width, shape changes and top-centre alignment")
+		// After waking, the display can report new geometry while the panel is up and no
+		// further show() arrives (#112). A screen-parameters change alone must re-fit it.
+		prefs.panelShape = .attached
+		controller.show()
+		let beforeScreenChange = panel.frame
+		prefs.notchHeightAdjust = 30
+		NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+		precondition(panel.frame.height == beforeScreenChange.height + 10,
+			"A screen change re-fits the mounted panel without another show()")
+		precondition(panel.frame.maxY == beforeScreenChange.maxY, "Re-fitted panel stays attached to the screen top")
+		precondition(panel.contentView?.frame.size == panel.frame.size, "Hosting view follows the re-fit")
+		print("PASS: mounted capsule height, width, shape changes, screen changes and top-centre alignment")
 	}
 }
