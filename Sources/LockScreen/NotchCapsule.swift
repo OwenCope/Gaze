@@ -214,7 +214,7 @@ enum IslandMetrics {
 	static let gap: CGFloat = 8
 
 	/// Empty space below the island for its shadow to fall into.
-	static let shadowRoom: CGFloat = 24
+	static let shadowRoom: CGFloat = 40
 
 	/// The window's drop for an island of a given cutout width.
 	static func dropHeight(cutoutWidth: CGFloat) -> CGFloat {
@@ -409,18 +409,6 @@ struct NotchCapsule: View {
 				.init(color: .black.opacity(0.94 + lightWallpaperBoost), location: 0),
 				.init(color: .black.opacity(0.90 + lightWallpaperBoost), location: 0.45),
 				.init(color: .black.opacity(0.84 + lightWallpaperBoost), location: 1),
-			],
-			startPoint: .top,
-			endPoint: .bottom)
-	}
-
-	/// A hint, at the bottom, and nowhere else.
-	private var islandGreen: LinearGradient {
-		LinearGradient(
-			stops: [
-				.init(color: .clear, location: 0.42),
-				.init(color: Theme.faceID.opacity(0.05), location: 0.72),
-				.init(color: Theme.faceID.opacity(0.15), location: 1),
 			],
 			startPoint: .top,
 			endPoint: .bottom)
@@ -965,6 +953,8 @@ struct NotchCapsule: View {
 			if model.shape == .island {
 				islandBody.glassEffectID("island", in: panelGlass)
 					.glassEffectTransition(.materialize)
+					.shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+					.shadow(color: .black.opacity(0.24), radius: 20, y: 10)
 					.frame(width: islandCurrentWidth, height: islandCurrentHeight)
 					// The mark rides *inside* the island rather than being positioned against
 					// the window. It scales evenly, never with the shape's axis stretch.
@@ -1089,38 +1079,17 @@ struct NotchCapsule: View {
 	/// Liquid Glass changed the bar above the island and left the island itself identical.
 	/// A style setting that visibly applies to one half of the panel is worse than none.
 	///
-	/// Nebulark's green stays in every style — it is the island's own identity rather than a
-	/// property of the material, and it is the one thing that makes this shape *this* shape.
+	/// The island stays black in every style, with no green tint at the bottom.
 	@ViewBuilder
 	private var islandBody: some View {
 		if model.style == .liquidGlass {
-			// Glass has no fill to hang a backing off: the ultra-thin backing and the green
-			// wash over it were what made this a flat grey slab with murky green at the
-			// bottom. The green stays as light along the lower rim instead.
 			liquidSurface(islandShape, outline: .rounded(islandShape.cornerSize.width))
-				.shadow(color: .black.opacity(0.3), radius: 18, y: 8)
-				.overlay { islandGlow }
 		} else {
 			islandShape
 				.fill(islandFill)
-				.background { islandBacking.shadow(color: .black.opacity(0.35), radius: 18, y: 8) }
-				.overlay { islandShape.fill(islandGreen).blendMode(.sourceAtop) }
+				.background { islandBacking }
 				.overlay { islandEdge }
 		}
-	}
-
-	/// Nebulark's green on glass: a soft glow at the bottom edge, not a fill.
-	private var islandGlow: some View {
-		islandShape
-			.strokeBorder(Theme.faceID.opacity(0.45), lineWidth: 2)
-			.blur(radius: 4)
-			.mask {
-				LinearGradient(
-					stops: [.init(color: .clear, location: 0.55), .init(color: .black, location: 1)],
-					startPoint: .top, endPoint: .bottom)
-			}
-			.clipShape(islandShape)
-			.allowsHitTesting(false)
 	}
 
 	/// Liquid glass gets the specular edge; Solid and Frosted get a hairline.
