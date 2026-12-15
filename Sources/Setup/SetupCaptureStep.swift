@@ -2,6 +2,12 @@ import SwiftUI
 import AVFoundation
 import AppKit
 
+/// A camera the setup capture screen can offer when USB cameras are allowed.
+struct SetupCameraOption: Identifiable, Equatable {
+	let id: String
+	let name: String
+}
+
 /// One screen for the whole capture: permission, framing, and the two passes.
 ///
 /// Split into a "position your face" screen and a "scanning" screen, this needed
@@ -24,9 +30,15 @@ struct SetupCaptureStep: View {
 	var onBack: (() -> Void)?
 	var onClose: (() -> Void)? = nil
 	var onRetry: (() -> Void)? = nil
+	/// Shown only when the Settings toggle for USB cameras is on.
+	var showsCameraPicker = false
+	var cameras: [SetupCameraOption] = []
+	var selectedCameraID: String? = nil
+	var onSelectCamera: ((String) -> Void)? = nil
 
 	@State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
 	@State private var isRequesting = false
+	@State private var isCameraPickerHovered = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	private var isAuthorized: Bool { authorization == .authorized }
 
@@ -69,14 +81,21 @@ struct SetupCaptureStep: View {
 			pageMedia: { _ in AnyView(scanFigure) },
 			mediaHeight: ringSide + 76,
 			pageAccessory: { _ in
-				guard !isFailedRetry else { return nil }
+				// Gone once the scan is complete: switching then would throw a finished scan away.
+				let pickerVisible = showsCameraPicker && !cameras.isEmpty && model?.phase != .complete
+				guard pickerVisible || !isFailedRetry else { return nil }
 				return AnyView(
-					Text(model.map { "\(Int($0.overallProgress * 100))%" } ?? "")
-						.font(Typography.setupBody.weight(.semibold).monospacedDigit())
-						.foregroundStyle(Theme.setupTertiary)
-						.opacity(showsPercentage ? 1 : 0)
-						.animation(reduceMotion ? nil : Theme.Motion.quick, value: showsPercentage)
-						.frame(height: 28)
+					HStack(spacing: 12) {
+						if pickerVisible { cameraPicker }
+						if !isFailedRetry {
+							Text(model.map { "\(Int($0.overallProgress * 100))%" } ?? "")
+								.font(Typography.setupBody.weight(.semibold).monospacedDigit())
+								.foregroundStyle(Theme.setupTertiary)
+								.opacity(showsPercentage ? 1 : 0)
+								.animation(reduceMotion ? nil : Theme.Motion.quick, value: showsPercentage)
+								.frame(height: 28)
+						}
+					}
 				)
 			},
 			showsPrimaryButton: isFailedRetry,
@@ -127,6 +146,56 @@ struct SetupCaptureStep: View {
 		}
 	}
 
+	private var cameraPicker: some View {
+		Menu {
+			ForEach(cameras) { option in
+				Button {
+					onSelectCamera?(option.id)
+				} label: {
+					if option.id == selectedCameraID {
+						Label(option.name, systemImage: "checkmark")
+					} else {
+						Text(option.name)
+					}
+				}
+			}
+		} label: {
+			HStack(spacing: 7) {
+				Image(systemName: "video.fill")
+					.font(.system(size: 12, weight: .semibold))
+					.foregroundStyle(Theme.setupSecondary)
+				Text(selectedCameraName ?? tr("Choose Camera", "选择摄像头"))
+					.font(Typography.setupBody.weight(.semibold))
+					.foregroundStyle(.primary)
+					.lineLimit(1)
+				Image(systemName: "chevron.down")
+					.font(.system(size: 9, weight: .bold))
+					.foregroundStyle(Theme.setupTertiary)
+			}
+			.padding(.horizontal, 16)
+			.padding(.vertical, 8)
+			.contentShape(Capsule())
+		}
+		.menuStyle(.borderlessButton)
+		.menuIndicator(.hidden)
+		.fixedSize()
+		.glassEffect(.regular, in: .capsule)
+		.overlay {
+			Capsule(style: .continuous)
+				.strokeBorder(.white.opacity(isCameraPickerHovered ? 0.32 : 0.14), lineWidth: 1)
+		}
+		.scaleEffect(isCameraPickerHovered ? 1.02 : 1)
+		.animation(reduceMotion ? nil : Theme.Motion.quick, value: isCameraPickerHovered)
+		.onHover { isCameraPickerHovered = $0 }
+		.accessibilityLabel(tr("Camera", "摄像头"))
+		.accessibilityValue(selectedCameraName ?? tr("No camera selected", "未选择摄像头"))
+		.help(tr("Choose the camera Gaze uses to add your face", "选择 Gaze 用来录入面容的摄像头"))
+	}
+
+	private var selectedCameraName: String? {
+		(cameras.first { $0.id == selectedCameraID } ?? cameras.first)?.name
+	}
+
 	// MARK: - Words
 
 	private var title: String {
@@ -145,16 +214,17 @@ struct SetupCaptureStep: View {
 
 	private var caption: String {
 		if case .failed = camera.state {
+			let cameraName = showsCameraPicker ? tr("selected camera", "所选摄像头") : tr("built-in camera", "内置摄像头")
 			if onRetry != nil, model?.phase != .complete {
-				return tr("Make sure the built-in camera is available, then choose Try Again. Your face hasn’t been saved.",
-					"请确认内置摄像头可用，然后点“重试”。你的人脸还没有保存。")
+				return tr("Make sure the \(cameraName) is available, then choose Try Again. Your face hasn’t been saved.",
+					"请确认\(cameraName)可用，然后点“重试”。你的人脸还没有保存。")
 			}
 			if onBack != nil {
-				return tr("Make sure the built-in camera is available. Go back and try again. Your face hasn’t been saved.",
-					"请确认内置摄像头可用。返回后重试，你的人脸还没有保存。")
+				return tr("Make sure the \(cameraName) is available. Go back and try again. Your face hasn’t been saved.",
+					"请确认\(cameraName)可用。返回后重试，你的人脸还没有保存。")
 			}
-			return tr("Make sure the built-in camera is available and the lens is unobstructed. Your face hasn’t been saved.",
-				"请确认内置摄像头可用且镜头没有被遮挡。你的人脸还没有保存。")
+			return tr("Make sure the \(cameraName) is available and the lens is unobstructed. Your face hasn’t been saved.",
+				"请确认\(cameraName)可用且镜头没有被遮挡。你的人脸还没有保存。")
 		}
 		guard isAuthorized else {
 			return tr("Nothing is recorded until you enrol, and no images ever leave this Mac.",
