@@ -217,6 +217,7 @@ final class Preferences {
 		static let appTheme = "appTheme"
 		static let glyphPlacement = "notchGlyphPlacement"
 		static let panelShape = "notchPanelShape"
+		static let minimalized = "minimalizedPanel"
 		static let notchStyle = "notchStyle"
 		static let notchTransparency = "notchTransparency"
 		static let showNotchCaptions = "showNotchCaptions"
@@ -480,6 +481,11 @@ final class Preferences {
 		didSet { defaults.set(panelShape.rawValue, forKey: Key.panelShape) }
 	}
 
+	/// Show the compact Dynamic Island layout in the notched panel shape.
+	var minimalized: Bool {
+		didSet { defaults.set(minimalized, forKey: Key.minimalized) }
+	}
+
 	var glyphPlacement: GlyphPlacement {
 		didSet { defaults.set(glyphPlacement.rawValue, forKey: Key.glyphPlacement) }
 	}
@@ -580,6 +586,7 @@ final class Preferences {
 		panelShape =
 			defaults.string(forKey: Key.panelShape)
 			.flatMap(PanelShape.init(rawValue:)) ?? .attached
+		minimalized = defaults.object(forKey: Key.minimalized) as? Bool ?? false
 		glyphPlacement =
 			defaults.string(forKey: Key.glyphPlacement)
 			.flatMap(GlyphPlacement.init(rawValue:)) ?? .centred

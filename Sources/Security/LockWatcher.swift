@@ -14,6 +14,13 @@ import os
 ///
 /// Deliberately does nothing until the screen is actually locked. Running the camera
 /// speculatively would burn battery and light the recording indicator for no reason.
+/// One camera started at lock, paired with the faces enrolled on it.
+private struct CandidateCamera {
+	let choice: UnlockCamera
+	let camera: CameraController
+	let started: Task<Void, Never>
+}
+
 @Observable
 @MainActor
 final class LockWatcher {
@@ -172,6 +179,11 @@ final class LockWatcher {
 
 	/// The pause between a rejection and the next attempt.
 	private static let retryCooldown: TimeInterval = 2.0
+
+	/// How long a running camera may see no face before the next camera with
+	/// enrolled faces is tried. A wrong camera sees nobody when the user sits in
+	/// front of another one; this keeps that from waiting out the search window.
+	private static let cameraSwitchDelay: TimeInterval = 2.0
 
 	/// Below this overlap a match counts as a different physical subject, even for the
 	/// same enrolled face, and restarts the hold rather than inheriting it.
@@ -579,24 +591,25 @@ final class LockWatcher {
 			// the other cost every lid-open unlock roughly half a second. The frames that
 			// arrive during the settle are the dark ones it exists to skip, and the scan
 			// loop only begins after it, so nothing looks at them.
-			var early: (camera: CameraController, started: Task<Void, Never>)?
+			var early: [CandidateCamera] = []
 			if settle > .zero {
 				let allowExternal = Preferences.shared.allowExternalCamera
 				let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
-				if let pinned = self.store.unlockCamera(allowExternal: allowExternal, available: available)?.cameraID,
-					!pinned.isEmpty {
+				let choices = self.store.unlockCameras(allowExternal: allowExternal, available: available)
+				early = choices.map { choice in
 					let camera = CameraController(accessScope: .lockScreen)
-					early = (camera, Task { await camera.start(pinnedDeviceID: pinned) })
+					let started = Task { await camera.start(pinnedDeviceID: choice.cameraID) }
+					return CandidateCamera(choice: choice, camera: camera, started: started)
 				}
 				try? await Task.sleep(for: settle)
 				guard !Task.isCancelled else {
-					if let early {
-						early.camera.stop()
+					for item in early {
+						item.camera.stop()
 						// Its start may still be in flight; stop again once it lands so a
 						// session that finished starting after the first stop doesn't stay on.
 						Task { @MainActor in
-							await early.started.value
-							early.camera.stop()
+							await item.started.value
+							item.camera.stop()
 						}
 					}
 					return
@@ -611,8 +624,8 @@ final class LockWatcher {
 			for retry in 0..<2 {
 				self.cameraFailed = false
 				await self.attemptUnlock(inputSnapshot: inputSnapshot, identifier: identifier,
-					prestarted: retry == 0 ? early : nil)
-				if retry == 0 { early = nil }
+					prestarted: retry == 0 ? early : [])
+				if retry == 0 { early = [] }
 				guard self.cameraFailed, retry == 0, !Task.isCancelled, self.isLocked else { break }
 				Self.logger.notice("Camera failed; restarting it once.")
 				try? await Task.sleep(for: .seconds(1))
@@ -873,17 +886,19 @@ final class LockWatcher {
 	// MARK: - Attempt
 
 	private func attemptUnlock(inputSnapshot: LockScreenInputSnapshot, identifier: UUID,
-		prestarted: (camera: CameraController, started: Task<Void, Never>)? = nil) async {
-		// Any early return below must not leave the early-started camera running.
+		prestarted: [CandidateCamera] = []) async {
+		// Any early return below must not leave early-started cameras running.
 		var adoptedPrestarted = false
 		defer {
-			if !adoptedPrestarted, let prestarted {
-				prestarted.camera.stop()
-				// Its start may still be in flight; stop again once it lands so a session
-				// that finished starting after the first stop doesn't stay on.
-				Task { @MainActor in
-					await prestarted.started.value
-					prestarted.camera.stop()
+			if !adoptedPrestarted {
+				for item in prestarted {
+					item.camera.stop()
+					// Its start may still be in flight; stop again once it lands so a
+					// session that finished starting after the first stop doesn't stay on.
+					Task { @MainActor in
+						await item.started.value
+						item.camera.stop()
+					}
 				}
 			}
 		}
@@ -899,9 +914,11 @@ final class LockWatcher {
 		// Only switched-on faces may unlock; a face turned off mid-attempt ends the attempt.
 		let allowExternal = Preferences.shared.allowExternalCamera
 		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
-		guard let choice = store.unlockCamera(allowExternal: allowExternal, available: available), !choice.cameraID.isEmpty else { report(.cameraUnavailable); return }
-		let pinnedCamera = choice.cameraID
-		let enrolledFaces = choice.faceIDs
+		let choices = store.unlockCameras(allowExternal: allowExternal, available: available)
+		guard let firstChoice = choices.first, !firstChoice.cameraID.isEmpty else { report(.cameraUnavailable); return }
+		var choiceIndex = 0
+		var pinnedCamera = firstChoice.cameraID
+		var enrolledFaces = firstChoice.faceIDs
 		let movementCount = Preferences.shared.unlockMovementCount
 		// First matching frame unlocks, when chosen for this movement count. Every frame
 		// still passes the photo and screen check, and movements are still asked for.
@@ -931,8 +948,8 @@ final class LockWatcher {
 				(Preferences.shared.unlockWithMask && Preferences.shared.unlockMovementCount != .none) == maskUnlock,
 				Embedders.best().identifier == entryEmbedder,
 				!store.isCorrupted, Preferences.shared.allowExternalCamera == allowExternal else { return false }
-			guard let current = store.unlockCamera(allowExternal: allowExternal, available: available),
-				current.cameraID == pinnedCamera, current.faceIDs == enrolledFaces else { return false }
+			guard let current = store.unlockCameras(allowExternal: allowExternal, available: available)
+				.first(where: { $0.cameraID == pinnedCamera }), current.faceIDs == enrolledFaces else { return false }
 			return true
 		}
 		func requestIsCurrent() -> Bool {
@@ -1009,16 +1026,75 @@ final class LockWatcher {
 			SpoofDetector.shared?.warmUp()
 			IrisLocator.warmUp()
 		}
-		let camera = prestarted?.camera ?? CameraController(accessScope: .lockScreen)
-		adoptedPrestarted = true
-		let cameraRequestedAt = ContinuousClock.now
-		if let prestarted {
-			await prestarted.started.value
-		} else {
-			await camera.start(pinnedDeviceID: pinnedCamera)
+		// Start every camera with enrolled faces together, so the one in front of
+		// the user is ready without waiting for another camera to time out.
+		let earlyByID = Dictionary(prestarted.map { ($0.choice.cameraID, $0) },
+			uniquingKeysWith: { first, _ in first })
+		var candidates: [CandidateCamera] = choices.map { choice in
+			if let existing = earlyByID[choice.cameraID] { return existing }
+			let camera = CameraController(accessScope: .lockScreen)
+			let started = Task { await camera.start(pinnedDeviceID: choice.cameraID) }
+			return CandidateCamera(choice: choice, camera: camera, started: started)
 		}
+		for item in prestarted where !choices.contains(where: { $0.cameraID == item.choice.cameraID }) {
+			item.camera.stop()
+			Task { @MainActor in
+				await item.started.value
+				item.camera.stop()
+			}
+		}
+		adoptedPrestarted = true
+		defer { for candidate in candidates { candidate.camera.stop() } }
+
+		let cameraRequestedAt = ContinuousClock.now
+		var selectedIndex: Int?
+		var allSettledAt: ContinuousClock.Instant?
+		let selectionDeadline = cameraRequestedAt.advanced(by: .seconds(5))
+		while requestIsCurrent(), ContinuousClock.now < selectionDeadline {
+			if let index = candidates.firstIndex(where: { candidate in
+				candidate.camera.state == .running
+					&& candidate.camera.boundDeviceID == candidate.choice.cameraID
+					&& candidate.camera.sample != nil
+			}) {
+				selectedIndex = index
+				break
+			}
+			let allSettled = candidates.allSatisfy { candidate in
+				if case .idle = candidate.camera.state { return false }
+				return true
+			}
+			if allSettled {
+				let now = ContinuousClock.now
+				let since = allSettledAt ?? now
+				allSettledAt = since
+				// With several cameras, give their first frames a brief moment so a
+				// face on a camera that is not first in line wins without a fallback.
+				let grace: Duration = candidates.count > 1 ? .milliseconds(350) : .zero
+				if since.duration(to: now) >= grace {
+					selectedIndex = candidates.firstIndex(where: {
+						$0.camera.state == .running && $0.camera.boundDeviceID == $0.choice.cameraID
+					})
+					break
+				}
+			} else {
+				allSettledAt = nil
+			}
+			try? await Task.sleep(for: .milliseconds(30))
+		}
+		guard let selectedIndex, requestIsCurrent() else {
+			if contextIsCurrent() {
+				report(.cameraUnavailable)
+				cameraFailed = true
+			}
+			return
+		}
+		choiceIndex = selectedIndex
+		let active = candidates[choiceIndex]
+		var camera = active.camera
+		pinnedCamera = active.choice.cameraID
+		enrolledFaces = active.choice.faceIDs
+		await active.started.value
 		await warmUp.value
-		defer { camera.stop() }
 
 		guard camera.state == .running, camera.boundDeviceID == pinnedCamera, requestIsCurrent() else {
 			if contextIsCurrent() {
@@ -1034,7 +1110,7 @@ final class LockWatcher {
 		capsule.update(phase: .scanning)
 		var freshFrames = RecognitionFrameGate()
 		var evaluatedContinuity: UInt64?
-		let evaluator = UnlockFrameEvaluator(embedder: store.embedder, faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) }, antiSpoof: antiSpoof, allowsMaskUnlock: maskUnlock)
+		var evaluator = UnlockFrameEvaluator(embedder: store.embedder, faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) }, antiSpoof: antiSpoof, allowsMaskUnlock: maskUnlock)
 		// Under Reduce Motion there is no moving light: Follow the light is left out and
 		// the other offered movements are asked for instead.
 		let challenge: LivenessChallenge? = LivenessChallenge(
@@ -1278,6 +1354,49 @@ final class LockWatcher {
 				let secondFace: Bool
 				if case .multipleFaces? = camera.absence { secondFace = true } else { secondFace = false }
 				if !secondFace, ridesOutInterruption("face unavailable") { continue }
+				if !secondFace, Date().timeIntervalSince(lastFaceAt) >= Self.cameraSwitchDelay,
+					choiceIndex + 1 < choices.count {
+					var switched = false
+					while !Task.isCancelled, choiceIndex + 1 < choices.count {
+						choiceIndex += 1
+						let next = choices[choiceIndex]
+						let nextCandidate = candidates[choiceIndex]
+						camera.stop()
+						camera = nextCandidate.camera
+						pinnedCamera = next.cameraID
+						enrolledFaces = next.faceIDs
+						await nextCandidate.started.value
+						guard requestIsCurrent() else { return }
+						guard camera.state == .running, camera.boundDeviceID == pinnedCamera else { continue }
+						Self.logger.notice("No face on this camera; using the next camera: \(next.cameraID, privacy: .public).")
+						evaluator = UnlockFrameEvaluator(embedder: store.embedder,
+							faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) },
+							antiSpoof: antiSpoof, allowsMaskUnlock: maskUnlock)
+						matchingHold.reset()
+						rejectionHold.reset()
+						trackedBox = nil
+						challenge?.reset()
+						lookConfirmedUntil = nil
+						movementFaceID = nil
+						challengeGate.reset()
+						freshFrames = RecognitionFrameGate()
+						evaluatedContinuity = nil
+						consecutiveWaits = 0
+						blurredSince = nil
+						cooldownUntil = nil
+						lastFaceAt = Date()
+						report(.scanning)
+						updateCapsule("scanning", .scanning)
+						StateBroadcast.post(.detecting)
+						switched = true
+						break
+					}
+					guard switched else {
+						cameraFailed = true
+						return
+					}
+					continue
+				}
 				// Face left the frame — both runs are broken and start again from zero.
 				matchingHold.reset()
 				rejectionHold.reset()

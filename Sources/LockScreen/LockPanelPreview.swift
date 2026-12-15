@@ -43,9 +43,10 @@ enum LockPanelPreview {
 		// The glass resolves positions in the root's coordinates, so the crop covers the canvas.
 		model.backdrop = GlassBackdrop.make(from: wallpaper, canvas: screen, rect: canvas)
 
-		let panelWidth = cutout * 1.56
-		let panelHeight = notchHeight
-			+ (model.shape == .island ? IslandMetrics.dropHeight(cutoutWidth: cutout) : 96)
+		let panelWidth = model.shape == .island ? cutout * 1.56 : cutout
+		let panelHeight = model.shape == .island
+			? notchHeight + IslandMetrics.dropHeight(cutoutWidth: cutout)
+			: max(panelWidth, notchHeight + 96)
 		let view = ZStack(alignment: .top) {
 			Image(decorative: wallpaper, scale: 1)
 				.resizable()

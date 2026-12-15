@@ -179,6 +179,9 @@ final class NotchCapsuleModel {
 	var style: Preferences.NotchStyle = .normal
 	/// Mirrors `Preferences.panelShape`, captured when the panel is shown.
 	var shape: Preferences.PanelShape = .attached
+	/// Mirrors `Preferences.minimalized`: the notched panel uses the compact
+	/// Dynamic Island layout in the notch shape.
+	var isMinimalized = false
 	/// Mirrors `Preferences.glyphPlacement`.
 	var glyphPlacement: Preferences.GlyphPlacement = .centred
 	/// Mirrors `Preferences.nativeUnlockAnimation`, captured when the panel is shown.
@@ -227,14 +230,15 @@ enum IslandMetrics {
 /// of every retract was cut off and the panel appeared to snap out of the notch.
 enum NotchAnimation {
 
-	/// Growing out. A spring, because the panel emerges from a physical object and should
-	/// carry a little momentum doing it — and because a spring survives interruption, which
-	/// matters when a face arrives while the panel is still on its way out.
-	static let expand = Animation.spring(response: 0.3, dampingFraction: 0.9)
+	/// Growing out. A soft spring with a little bounce, like Apple's own panel
+	/// openings, and one that survives interruption when a face arrives mid-open.
+	static let expand = Animation.spring(response: 0.5, dampingFraction: 0.72)
 	static let reducedDuration: TimeInterval = 0.14
 	static let reduced = Animation.easeOut(duration: reducedDuration)
 	static let feedback = Animation.easeOut(duration: 0.18)
-	static let islandExpand = Animation.spring(response: 0.36, dampingFraction: 0.94)
+	/// The mark arrives slightly behind the panel and settles rather than snapping.
+	static let contentOpen = Animation.spring(response: 0.38, dampingFraction: 0.7)
+	static let islandExpand = Animation.spring(response: 0.5, dampingFraction: 0.7)
 
 	/// Going home. Ease-out, and quicker than the grow.
 	///
@@ -337,7 +341,7 @@ struct NotchCapsule: View {
 	/// height. The floor and the divisor are unchanged, so the retracting animation still
 	/// keeps its rounded lip all the way down; only the ceiling moved.
 	private var cornerRadius: CGFloat {
-		usesCompactBar ? 9 : min(26, max(9, max(0, visibleHeight) / 1.9))
+		usesCompactBar ? 9 : min(width * 0.31, max(10, max(0, visibleHeight) * 0.48))
 	}
 
 	// MARK: - Island
@@ -350,10 +354,22 @@ struct NotchCapsule: View {
 
 	private static var islandGap: CGFloat { IslandMetrics.gap }
 
-	/// A rounded card hanging below the housing, the way Apple Pay's drops from the
-	/// Dynamic Island — a continuous squircle, never a wide slab.
+	/// The floating island's opening morphs its real size from a wide pill into a
+	/// tall rounded square. Layout animation is used instead of a scale transform so
+	/// the icon inside is never squashed.
+	private var islandCurrentWidth: CGFloat {
+		islandIsOut || reduceMotion ? islandWidth : islandWidth * 1.45
+	}
+	private var islandCurrentHeight: CGFloat {
+		islandIsOut || reduceMotion ? islandHeight : islandHeight * 0.38
+	}
+	private var islandCurrentRadius: CGFloat {
+		islandIsOut || reduceMotion
+			? min(islandWidth, islandHeight) * 0.31
+			: islandCurrentHeight / 2
+	}
 	private var islandShape: RoundedRectangle {
-		RoundedRectangle(cornerRadius: min(28, islandHeight * 0.32), style: .continuous)
+		RoundedRectangle(cornerRadius: islandCurrentRadius, style: .continuous)
 	}
 
 	/// One dimension, used for both.
@@ -372,9 +388,6 @@ struct NotchCapsule: View {
 	private var islandHeight: CGFloat { islandSide }
 	private var islandWidth: CGFloat { islandSide }
 
-	/// How far the island travels on its way out of the housing.
-	///
-	private var islandHiddenOffset: CGFloat { -12 }
 
 	/// Nebulark's gradient: black at the top running into green at the bottom.
 	///
@@ -452,7 +465,18 @@ struct NotchCapsule: View {
 	/// Only Connected offers the choice, and only on a screen with a physical notch to
 	/// flank — without one this falls back to the centred panel, as before.
 	private var isEarFlank: Bool {
-		model.shape == .attached && model.glyphPlacement == .ear && hasNotch
+		model.shape == .attached && !model.isMinimalized && model.glyphPlacement == .ear && hasNotch
+	}
+
+	/// The notched panel in its compact, Dynamic Island-like layout.
+	private var isMinimalNotch: Bool {
+		model.shape == .attached && model.isMinimalized
+	}
+
+	/// The attached bar belongs to a notched screen. A floating Dynamic Island
+	/// on a plain screen must not draw a notch above itself.
+	private var showsNotchBar: Bool {
+		!(model.shape == .island && !hasNotch)
 	}
 
 	private enum EarFlankMetrics {
@@ -783,7 +807,7 @@ struct NotchCapsule: View {
 	/// swapped out between states — only the words come and go — so the companion's
 	/// renderer is never torn down and rebuilt mid-animation, which is what made the
 	/// morph stutter.
-	private var dynamicBody: some View {
+	private var dynamicContentRow: some View {
 		HStack(spacing: 10) {
 			dynamicGlyph
 			if (isDynamicExpanded || isDynamicSuccess), let title = dynamicTitle {
@@ -818,30 +842,75 @@ struct NotchCapsule: View {
 				.scaleEffect(isDynamicExpanded ? 1
 					: DynamicIslandMetrics.restingFaceSize / DynamicIslandMetrics.activeFaceSize)
 		}
-		.padding(.horizontal, DynamicIslandMetrics.edgeInset)
-		.frame(width: dynamicWidth, height: dynamicHeight)
-		.background { dynamicSilhouette.glassEffectID("dynamic", in: panelGlass).glassEffectTransition(.identity) }
-		// Words arriving mid-morph stay inside the capsule instead of spilling past it.
-		.clipShape(Capsule(style: .continuous))
-		// Animate the whole island as one layer, so size, radius and contents stay in step.
-		.geometryGroup()
-		.scaleEffect(reduceMotion || !isDynamicSuccess ? 1 : 1.04)
-		.animation(reduceMotion ? nil : DynamicIslandMetrics.successPulse, value: isDynamicSuccess)
-		.animation(reduceMotion ? NotchAnimation.reduced : DynamicIslandMetrics.morph, value: dynamicLayoutKey)
-		// The top edge stays put while the island grows downward and sideways.
-		.padding(.top, notchInset + DynamicIslandMetrics.topGap)
-		.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
-		.opacity(expanded ? 1 : 0)
-		// No animation on `expanded` here: the outer body already animates it, and a
-		// second spring on the same value fought it over scale and opacity mid-morph.
 	}
 
-	private var flareRadius: CGFloat {
-		min(17, max(0, usesCompactBar ? restingBarHeight - notchInset : visibleHeight) / 2.4)
+	private var dynamicBody: some View {
+		dynamicContentRow
+			.padding(.horizontal, DynamicIslandMetrics.edgeInset)
+			.frame(width: dynamicWidth, height: dynamicHeight)
+			.background { dynamicSilhouette.glassEffectID("dynamic", in: panelGlass).glassEffectTransition(.identity) }
+			// Words arriving mid-morph stay inside the capsule instead of spilling past it.
+			.clipShape(Capsule(style: .continuous))
+			// Animate the whole island as one layer, so size, radius and contents stay in step.
+			.geometryGroup()
+			.scaleEffect(reduceMotion || !isDynamicSuccess ? 1 : 1.04)
+			.animation(reduceMotion ? nil : DynamicIslandMetrics.successPulse, value: isDynamicSuccess)
+			.animation(reduceMotion ? NotchAnimation.reduced : DynamicIslandMetrics.morph, value: dynamicLayoutKey)
+			// The top edge stays put while the island grows downward and sideways.
+			.padding(.top, notchInset + DynamicIslandMetrics.topGap)
+			.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
+			.opacity(expanded ? 1 : 0)
+			// No animation on `expanded` here: the outer body already animates it, and a
+			// second spring on the same value fought it over scale and opacity mid-morph.
+	}
+
+	// MARK: - Minimalized notch
+
+	private var minimalNotchShape: NotchPanelShape {
+		NotchPanelShape(topRadius: 0, bottomRadius: min(22, dynamicHeight / 2))
+	}
+
+	private var minimalNotchWidth: CGFloat { dynamicWidth }
+
+	/// The Dynamic Island's compact row, but attached to the notch and drawn with
+	/// the notch outline instead of a floating capsule.
+	private var minimalNotchBody: some View {
+		dynamicContentRow
+			.padding(.horizontal, DynamicIslandMetrics.edgeInset)
+			.frame(width: dynamicWidth, height: dynamicHeight)
+			.padding(.top, notchInset)
+			.frame(width: minimalNotchWidth, height: notchInset + dynamicHeight)
+			.background {
+				minimalNotchSilhouette
+					.glassEffectID("minimalNotch", in: panelGlass)
+					.glassEffectTransition(.identity)
+			}
+			.clipShape(minimalNotchShape)
+			.geometryGroup()
+			.scaleEffect(reduceMotion || !isDynamicSuccess ? 1 : 1.04)
+			.animation(reduceMotion ? nil : DynamicIslandMetrics.successPulse, value: isDynamicSuccess)
+			.animation(reduceMotion ? NotchAnimation.reduced : DynamicIslandMetrics.morph, value: dynamicLayoutKey)
+			.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
+			.opacity(expanded ? 1 : 0)
+	}
+
+	@ViewBuilder
+	private var minimalNotchSilhouette: some View {
+		let shape = minimalNotchShape
+		switch model.style {
+		case .normal:
+			shape.fill(.black)
+		case .semiLiquidGlass:
+			shape
+				.fill(.black.opacity(glassTint))
+				.background { shape.fill(.ultraThinMaterial) }
+		case .liquidGlass:
+			liquidSurface(shape, outline: .panel(shape))
+		}
 	}
 
 	private var shape: NotchPanelShape {
-		NotchPanelShape(topRadius: flareRadius, bottomRadius: cornerRadius)
+		NotchPanelShape(topRadius: 0, bottomRadius: cornerRadius)
 	}
 
 	/// The visible screen either side of the cutout, in whichever shape is currently drawn.
@@ -873,21 +942,15 @@ struct NotchCapsule: View {
 				earBody
 			} else if isDynamicIsland {
 				dynamicBody
-			} else {
+			} else if isMinimalNotch {
+				minimalNotchBody
+			} else if showsNotchBar {
 				background
 					.glassEffectID("panel", in: panelGlass)
 					.glassEffectUnion(id: "panel", namespace: panelGlass)
 					.glassEffectTransition(.identity)
-				// Widened by the flare on each side, not narrowed by it.
-				//
-				// `NotchPanelShape` insets its body to leave room for the flares, so
-				// passing `backgroundWidth` straight through made the panel's body 2×12pt
-				// narrower than it had been — the walls moved inward and the panel stopped
-				// lining up with the cutout. Adding the flare back on means the body stays
-				// exactly `backgroundWidth` and the wings extend beyond it, which is what
-				// "flared" is supposed to mean.
 				.frame(
-					width: (expanded && usesCompactBar ? compactBarWidth : backgroundWidth) + flareRadius * 2,
+					width: expanded && usesCompactBar ? compactBarWidth : backgroundWidth,
 					height: expanded
 						? (isIsland ? restingBarHeight : currentHeight)
 						: notchInset)
@@ -902,19 +965,19 @@ struct NotchCapsule: View {
 			if model.shape == .island {
 				islandBody.glassEffectID("island", in: panelGlass)
 					.glassEffectTransition(.materialize)
-					.frame(width: islandWidth, height: islandHeight)
+					.frame(width: islandCurrentWidth, height: islandCurrentHeight)
 					// The mark rides *inside* the island rather than being positioned against
-					// the window. Drawn separately it stayed at its final place while the
-					// island travelled, so the two came apart mid-animation and the glyph
-					// hung below a panel that had not arrived yet.
-					.overlay { content.frame(width: glyphSide, height: glyphSide) }
+					// the window. It scales evenly, never with the shape's axis stretch.
+					.overlay {
+						content.frame(width: glyphSide, height: glyphSide)
+							.scaleEffect(islandIsOut || reduceMotion ? 1 : 0.72)
+							.opacity(islandIsOut ? 1 : 0)
+					}
 					.overlay(alignment: .bottom) {
 						challengeCaption
 							.padding(.horizontal, 10)
 							.padding(.bottom, 14)
 					}
-					.scaleEffect(islandIsOut || reduceMotion ? 1 : 0.96, anchor: .top)
-					.offset(y: islandIsOut || reduceMotion ? 0 : islandHiddenOffset)
 					.opacity(islandIsOut ? 1 : 0)
 					.padding(.top, notchInset + Self.islandGap)
 					.animation(
@@ -933,7 +996,7 @@ struct NotchCapsule: View {
 		// The padlock stays closed for the wait: pending shows the waiting words in the
 		// drop and the same padlock shut where it has sat all along. Only the confirmed
 		// unlock opens it.
-			if !isEarFlank && !isDynamicIsland {
+			if !isEarFlank && !isDynamicIsland && !isMinimalNotch && showsNotchBar {
 				lockChip
 					// Always positioned against the *resting* bar, never the panel.
 					//
@@ -946,7 +1009,7 @@ struct NotchCapsule: View {
 					.transition(.opacity)
 			}
 
-			if showsDrop && !isIsland && !isEarFlank && !isDynamicIsland {
+			if showsDrop && !isIsland && !isEarFlank && !isDynamicIsland && !isMinimalNotch {
 				VStack(spacing: 7) {
 					content
 						.frame(width: glyphSide, height: glyphSide)
@@ -958,11 +1021,12 @@ struct NotchCapsule: View {
 					// fades to clear, which would dissolve the glyph along with it).
 					.padding(.top, glyphTop)
 					.opacity(expanded ? 1 : 0)
-					.scaleEffect(expanded || reduceMotion ? 1 : 0.94, anchor: .top)
-					// Out before the panel is, so the panel never closes over a glyph that
-					// is still solid — that overlap is what made the retract look like two
-					// separate events instead of one.
-					.animation(reduceMotion ? nil : NotchAnimation.feedback, value: expanded)
+					.scaleEffect(expanded || reduceMotion ? 1 : 0.84, anchor: .top)
+					// A soft spring on open, a quicker fade on close so the mark is gone
+					// before the panel closes over it.
+					.animation(
+						reduceMotion ? nil : (expanded ? NotchAnimation.contentOpen : NotchAnimation.feedback),
+						value: expanded)
 			}
 		}
 		.frame(width: width, height: height, alignment: .top)

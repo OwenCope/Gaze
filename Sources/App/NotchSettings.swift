@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct NotchSettingsSection: View {
@@ -5,8 +6,16 @@ struct NotchSettingsSection: View {
 	@Environment(\.openWindow) private var openWindow
 	@State private var sizeExpanded = false
 
+	private var screenHasNotch: Bool {
+		NSScreen.main.map { NotchMetrics.hasNotch(on: $0) } ?? true
+	}
+
+	private var panelShape: Preferences.PanelShape {
+		screenHasNotch ? .attached : .dynamicIsland
+	}
+
 	private var isOnEar: Bool {
-		settings.panelShape == .attached && settings.glyphPlacement == .ear
+		panelShape == .attached && !settings.minimalized && settings.glyphPlacement == .ear
 	}
 
 	var body: some View {
@@ -14,20 +23,21 @@ struct NotchSettingsSection: View {
 		NotchAppearancePreview(settings: settings)
 
 		SettingsSection(title: "Appearance", info: styleFooter) {
-			SettingRow(title: "Panel") {
-				Picker("Panel", selection: $settings.panelShape) {
-					ForEach(Preferences.PanelShape.allCases, id: \.self) { shape in
-						Text(shape.title).tag(shape)
-					}
-				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-				.controlSize(.large)
-				.frame(width: 330)
-				.accessibilityLabel("Panel")
+			SettingRow(title: "Panel",
+				detail: screenHasNotch ? "Uses the notch on this screen." : "Shows a floating Dynamic Island on this screen.") {
+				Text(screenHasNotch ? "Notch" : "Dynamic Island")
+					.font(Typography.row)
+					.foregroundStyle(Theme.secondaryLabel)
 			}
 
-				if settings.panelShape == .attached {
+				RowDivider(inset: Theme.rowInset)
+				SettingToggle(title: "Minimalized",
+					detail: screenHasNotch
+						? "Uses the Dynamic Island capsule layout in the notch shape."
+						: "Shows the compact Dynamic Island capsule.",
+					isOn: $settings.minimalized)
+
+				if panelShape == .attached && !settings.minimalized {
 					RowDivider(inset: Theme.rowInset)
 					SettingRow(title: "Face position") {
 						SettingsChoiceMenu(title: "Face position",
@@ -79,13 +89,9 @@ struct NotchSettingsSection: View {
 				openWindow(id: "movement-guide")
 			}
 		}
-	}
-		.onChange(of: settings.panelShape, initial: true) { _, shape in
-			if shape != .attached && settings.glyphPlacement != .centred {
-				settings.glyphPlacement = .centred
 			}
-		}
 	}
+
 
 	/// The mark the panel draws, rather than the panel itself.
 	///
@@ -189,14 +195,16 @@ private struct NotchAppearancePreview: View {
 	init(settings: Preferences) {
 		self.settings = settings
 		let model = NotchCapsuleModel()
-		model.shape = settings.panelShape
+		let shape = Self.currentPanelShape(minimalized: settings.minimalized)
+		model.shape = shape
 		model.style = settings.notchStyle
-		model.glyphPlacement = settings.panelShape != .attached ? .centred : settings.glyphPlacement
+		model.isMinimalized = shape == .attached && settings.minimalized
+		model.glyphPlacement = shape == .attached && !settings.minimalized ? settings.glyphPlacement : .centred
 		model.usesNativeAnimation = settings.nativeUnlockAnimation
 		model.animationColour = settings.unlockAnimationColour
 		model.transparency = settings.notchTransparency
 		model.showsCaptions = settings.showNotchCaptions
-		model.phase = Self.previewPhase(for: settings.panelShape)
+		model.phase = Self.previewPhase(for: shape)
 		model.isExpanded = true
 		_model = State(initialValue: model)
 	}
@@ -225,7 +233,10 @@ private struct NotchAppearancePreview: View {
 			.padding(.horizontal, Theme.rowInset)
 			.padding(.vertical, 12)
 		}
-		.onChange(of: settings.panelShape) { _, _ in syncAppearance() }
+		.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+			syncAppearance()
+		}
+		.onChange(of: settings.minimalized) { _, _ in syncAppearance() }
 		.onChange(of: settings.notchStyle) { _, _ in syncAppearance() }
 		.onChange(of: settings.glyphPlacement) { _, _ in syncAppearance() }
 		.onChange(of: settings.notchTransparency) { _, _ in syncAppearance() }
@@ -250,11 +261,17 @@ private struct NotchAppearancePreview: View {
 		.scanning
 	}
 
+	private static func currentPanelShape(minimalized: Bool) -> Preferences.PanelShape {
+		NotchMetrics.panelShape(on: NSScreen.main, minimalized: minimalized)
+	}
+
 	private func syncAppearance() {
-		model.shape = settings.panelShape
-		model.phase = Self.previewPhase(for: settings.panelShape)
+		let shape = Self.currentPanelShape(minimalized: settings.minimalized)
+		model.shape = shape
+		model.phase = Self.previewPhase(for: shape)
 		model.style = settings.notchStyle
-		model.glyphPlacement = settings.panelShape != .attached ? .centred : settings.glyphPlacement
+		model.isMinimalized = shape == .attached && settings.minimalized
+		model.glyphPlacement = shape == .attached && !settings.minimalized ? settings.glyphPlacement : .centred
 		model.usesNativeAnimation = settings.nativeUnlockAnimation
 		model.animationColour = settings.unlockAnimationColour
 		model.transparency = settings.notchTransparency

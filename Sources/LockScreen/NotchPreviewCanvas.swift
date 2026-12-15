@@ -11,7 +11,17 @@ struct NotchPreviewCanvas: View {
 	@State private var panelFrame: CGRect = .zero
 
 	private var panelSize: CGSize {
-		CGSize(width: 278 + widthAdjust, height: (model.shape == .island ? 244 : 128) + heightAdjust)
+		switch model.shape {
+		case .island:
+			return CGSize(width: 278 + widthAdjust, height: 244 + heightAdjust)
+		case .dynamicIsland:
+			return CGSize(width: 340 + widthAdjust, height: 106 + heightAdjust)
+		case .attached:
+			if model.isMinimalized {
+				return CGSize(width: 360 + widthAdjust, height: 76 + heightAdjust)
+			}
+			return CGSize(width: 180 + widthAdjust, height: 180 + heightAdjust)
+		}
 	}
 
 	var body: some View {
