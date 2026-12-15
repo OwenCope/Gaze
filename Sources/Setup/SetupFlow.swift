@@ -65,6 +65,8 @@ struct SetupFlow: View {
 	@State private var purpose = SetupPurpose.onboarding
 	@State private var captureSession = 0
 	@State private var work = SetupSessionWork()
+	@State private var cameraOptions: [SetupCameraOption] = []
+	@State private var selectedCameraID: String?
 	/// The steps this run will actually show, fixed when the flow starts.
 	///
 	/// Snapshotted rather than recomputed, because the password step satisfies itself the
@@ -108,7 +110,11 @@ struct SetupFlow: View {
 					onBack: purpose == .addFace ? nil : back,
 					// Always closable: a scan that isn't going well needs a way out.
 					onClose: onFinish,
-					onRetry: retry
+					onRetry: retry,
+					showsCameraPicker: Preferences.shared.allowExternalCamera,
+					cameras: cameraOptions,
+					selectedCameraID: selectedCameraID,
+					onSelectCamera: selectCamera
 				)
 				.id(captureSession)
 			case .password:
@@ -213,6 +219,13 @@ struct SetupFlow: View {
 			default: break
 			}
 		}
+		.onChange(of: Preferences.shared.allowExternalCamera) { _, _ in
+			refreshCameraOptions()
+		}
+		.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+			guard isPresented, step == .capture else { return }
+			refreshCameraOptions()
+		}
 	}
 
 	// MARK: - Flow
@@ -232,6 +245,7 @@ struct SetupFlow: View {
 		isSinglePage = purpose == .onboarding && store.isEnrolled
 			&& (requested == .password || requested == .permission)
 		step = requested ?? (purpose == .addFace ? .capture : .welcome)
+		refreshCameraOptions()
 	}
 
 	/// Whether the launch flag has already been honoured.
@@ -390,11 +404,39 @@ struct SetupFlow: View {
 	/// prompt on screen at a moment nobody asked for it.
 	private func startCamera() {
 		guard isPresented, step == .capture, model == nil else { return }
+		refreshCameraOptions()
+		let cameraID = Preferences.shared.allowExternalCamera ? selectedCameraID : nil
 		model = EnrollmentModel(embedder: store.embedder)
 		work.run { revision in
 			guard work.isCurrent(revision), isPresented, step == .capture, model != nil else { return }
-			await camera.start()
+			await camera.start(pinnedDeviceID: cameraID)
 		}
+	}
+
+	/// Cameras the capture step may use. USB cameras are added only when Settings
+	/// allows them; the built-in camera always comes first.
+	private func refreshCameraOptions() {
+		guard Preferences.shared.allowExternalCamera else {
+			cameraOptions = []
+			selectedCameraID = nil
+			return
+		}
+		let options = CameraDevice.candidates(allowExternal: true).map {
+			SetupCameraOption(id: $0.uniqueID, name: $0.localizedName)
+		}
+		cameraOptions = options
+		if let selectedCameraID, options.contains(where: { $0.id == selectedCameraID }) { return }
+		selectedCameraID = options.first?.id
+	}
+
+	/// Switches the camera for setup and starts the scan again from zero: prints
+	/// already captured came from the old camera.
+	private func selectCamera(_ id: String) {
+		guard id != selectedCameraID else { return }
+		selectedCameraID = id
+		cancelCaptureWork()
+		model = nil
+		startCamera()
 	}
 
 	private func save() {
