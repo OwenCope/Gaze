@@ -42,6 +42,15 @@ enum NotchMetrics {
 		width(on: screen) != nil
 	}
 
+	/// The panel shape for a screen: the notch on notched screens, the floating
+	/// Dynamic Island on screens without a notch. Minimalized switches the
+	/// Dynamic Island to its compact capsule.
+	static func panelShape(on screen: NSScreen?, minimalized: Bool = false) -> Preferences.PanelShape {
+		guard let screen else { return .attached }
+		if hasNotch(on: screen) { return .attached }
+		return minimalized ? .dynamicIsland : .island
+	}
+
 	/// The rectangle the notch itself occupies, in screen coordinates.
 	static func frame(on screen: NSScreen) -> NSRect? {
 		guard let width = width(on: screen) else { return nil }

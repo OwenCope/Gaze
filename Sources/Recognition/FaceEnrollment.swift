@@ -109,6 +109,12 @@ struct StoredFaceEnrollments: Decodable, Sendable {
 	}
 }
 
+/// One camera that has enabled faces enrolled on it.
+struct UnlockCamera: Equatable, Sendable {
+	let cameraID: String
+	let faceIDs: [UUID]
+}
+
 /// Loads, saves and matches against the enrolled faces.
 ///
 /// More than one face may be enrolled, and any of them opens the Mac. That is not
@@ -213,24 +219,36 @@ final class FaceEnrollmentStore {
 		return faces.allSatisfy { $0.cameraID == first.cameraID } ? first.cameraID : nil
 	}
 
-	/// Picks the camera to unlock against and the faces allowed on it.
+	/// Picks the cameras to unlock against and the faces allowed on each.
 	///
 	/// With the USB option off this is the legacy pin: every enabled face belongs
 	/// to `pinnedCameraID`, otherwise there is no choice. With it on, enabled
-	/// faces stay grouped by their enrolment camera and the first available camera
-	/// that owns any wins, so a face is only ever compared against its own camera.
-	func unlockCamera(allowExternal: Bool, available: [String]) -> (cameraID: String, faceIDs: [UUID])? {
+	/// faces stay grouped by their enrolment camera, so a face is only ever
+	/// compared against its own camera. The camera with the most recently
+	/// enrolled face comes first, so a face just added with a USB camera is tried
+	/// before an older built-in face when both cameras are present.
+	func unlockCameras(allowExternal: Bool, available: [String]) -> [UnlockCamera] {
 		let enabled = faces.filter(\.isEnabled)
-		guard !enabled.isEmpty else { return nil }
+		guard !enabled.isEmpty else { return [] }
 		guard allowExternal else {
-			guard let pinned = pinnedCameraID, !pinned.isEmpty else { return nil }
-			return (cameraID: pinned, faceIDs: enabled.map(\.id))
+			guard let pinned = pinnedCameraID, !pinned.isEmpty else { return [] }
+			return [UnlockCamera(cameraID: pinned, faceIDs: enabled.map(\.id))]
 		}
-		for cameraID in available where !cameraID.isEmpty {
-			let ids = enabled.filter { $0.cameraID == cameraID }.map(\.id)
-			if !ids.isEmpty { return (cameraID: cameraID, faceIDs: ids) }
+		let grouped = Dictionary(grouping: enabled, by: \.cameraID)
+		let choices = available.enumerated().compactMap { index, cameraID -> (choice: UnlockCamera, index: Int, latest: Date)? in
+			guard !cameraID.isEmpty, let group = grouped[cameraID], !group.isEmpty else { return nil }
+			let latest = group.map(\.enrolledAt).max() ?? .distantPast
+			return (UnlockCamera(cameraID: cameraID, faceIDs: group.map(\.id)), index, latest)
 		}
-		return nil
+		return choices.sorted {
+			if $0.latest != $1.latest { return $0.latest > $1.latest }
+			return $0.index < $1.index
+		}.map(\.choice)
+	}
+
+	/// The first camera to try, kept for callers that only need one.
+	func unlockCamera(allowExternal: Bool, available: [String]) -> UnlockCamera? {
+		unlockCameras(allowExternal: allowExternal, available: available).first
 	}
 
 	init() {
