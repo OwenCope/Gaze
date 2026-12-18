@@ -27,6 +27,7 @@ struct GazeTourUnlockDemo: View {
 	var body: some View {
 		ZStack(alignment: .top) {
 			NotchCapsule(model: model, width: 300, height: 150, notchInset: 32, cutoutWidth: 190, hasNotch: true)
+				.frame(width: 320)
 			UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9)
 				.fill(.black)
 				.frame(width: 190, height: 32)

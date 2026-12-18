@@ -141,6 +141,32 @@ final class Preferences {
 		}
 	}
 
+	/// Events that can start a face scan automatically.
+	enum AutoScanTrigger: String, CaseIterable, Sendable {
+		case wake
+		case lock
+		case space
+		case hover
+
+		var title: String {
+			switch self {
+			case .wake: return "On wake"
+			case .lock: return "On lock"
+			case .space: return "On Space"
+			case .hover: return "On hover"
+			}
+		}
+
+		var detail: String {
+			switch self {
+			case .wake: return "Start a scan when the Mac or display wakes on a locked screen, or when the screen saver is dismissed."
+			case .lock: return "Start a scan when the screen locks while you are using the Mac."
+			case .space: return "Start a scan when you press Space on the locked screen. Needs Input Monitoring."
+			case .hover: return "Start a scan when the pointer moves over the locked screen island."
+			}
+		}
+	}
+
 	/// How many completed movement responses Mac unlock asks for.
 	///
 	/// Two is the default for new and existing users. One is quicker and two asks
@@ -229,10 +255,12 @@ final class Preferences {
 		static let tamperProtection = "tamperProtection"
 		static let requireBuiltInCamera = "requireBuiltInCamera"
 		static let allowExternalCamera = "allowExternalCamera"
+		static let approveAutoFillPrompts = "approveAutoFillPrompts"
 		static let approveAdminPrompts = "approveAdminPrompts"
 		static let unlockMovementCount = "unlockMovementCount"
 		static let nativeUnlockAnimation = "nativeUnlockAnimation"
 		static let unlockAnimationColour = "unlockAnimationColour"
+		static let autoScanTriggers = "autoScanTriggers"
 		static let lookMovement = "lookMovement"
 		static let disabledMovements = "disabledMovements"
 		static let recognitionSensitivity = "recognitionSensitivity"
@@ -241,6 +269,7 @@ final class Preferences {
 		static let unlockBackend = "unlockBackend"
 		static let pausedUntil = "pausedUntil"
 		static let walkAwayLock = "walkAwayLock"
+		static let walkAwayDelay = "walkAwayDelay"
 		static let screenGlowInDark = "screenGlowInDark"
 		static let unlockWithMask = "unlockWithMask"
 	}
@@ -287,6 +316,18 @@ final class Preferences {
 		didSet { defaults.set(walkAwayLock, forKey: Key.walkAwayLock) }
 	}
 
+	/// How long without input before walk-away lock looks through the camera.
+	///
+	/// Defaults to the original 20 seconds. Changing it resets the schedule's
+	/// pending retry, so a shorter delay can act on the next tick.
+	static let walkAwayDelayRange: ClosedRange<Double> = 5...120
+	static let walkAwayDelayStep: Double = 5
+	static let walkAwayDelayDefault: Double = 20
+
+	var walkAwayDelay: Double {
+		didSet { defaults.set(walkAwayDelay, forKey: Key.walkAwayDelay) }
+	}
+
 	/// When a temporary pause runs out, or nil when Gaze is armed.
 	///
 	/// Persisted rather than held in memory, so quitting and relaunching does not silently
@@ -314,6 +355,11 @@ final class Preferences {
 	/// which is what "pause for 15 minutes" says on the tin.
 	func pause(for duration: TimeInterval) {
 		pausedUntil = Date().addingTimeInterval(duration)
+	}
+
+	/// Which events start a scan automatically. All four are on by default.
+	var autoScanTriggers: Set<AutoScanTrigger> {
+		didSet { defaults.set(autoScanTriggers.map(\.rawValue).sorted(), forKey: Key.autoScanTriggers) }
 	}
 
 	/// Anti-spoof checking on captured frames: always on.
@@ -348,6 +394,22 @@ final class Preferences {
 
 	var allowExternalCamera: Bool {
 		didSet { defaults.set(allowExternalCamera, forKey: Key.allowExternalCamera) }
+	}
+
+	/// Fill Apple's own AutoFill password prompt after a face check. Off by default.
+	///
+	/// Kept in the keychain, not UserDefaults: anything running as the user can
+	/// `defaults write` a bool, and this one lets a face enter the Mac password into
+	/// a system prompt. Set it to true only after the Touch ID or password check;
+	/// missing or unreadable is off.
+	var approveAutoFillPrompts: Bool {
+		didSet {
+			if approveAutoFillPrompts {
+				Self.storeAutoFillPromptApproval()
+			} else {
+				Self.deleteAutoFillPromptApproval()
+			}
+		}
 	}
 
 	/// Fill macOS administrator password prompts after a face check. Off by default.
@@ -403,6 +465,41 @@ final class Preferences {
 
 	private static func deleteAdminPromptApproval() {
 		SecItemDelete(adminPromptQuery as CFDictionary)
+	}
+
+	private static let autoFillPromptAccount = "approveAutoFillPrompts.enabled"
+
+	private static var autoFillPromptQuery: [String: Any] {
+		[kSecClass as String: kSecClassGenericPassword,
+		 kSecAttrService as String: "com.gazeunlock.Gaze",
+		 kSecAttrAccount as String: autoFillPromptAccount]
+	}
+
+	/// Whether the keychain holds Gaze's enabled marker. Any error reads as off.
+	static func autoFillPromptApprovalIsStored() -> Bool {
+		var query = autoFillPromptQuery
+		query[kSecReturnData as String] = true
+		query[kSecMatchLimit as String] = kSecMatchLimitOne
+		var item: CFTypeRef?
+		guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+			let data = item as? Data else { return false }
+		return data == adminPromptMarker
+	}
+
+	@discardableResult
+	private static func storeAutoFillPromptApproval() -> Bool {
+		SecItemDelete(autoFillPromptQuery as CFDictionary)
+		let attributes: [String: Any] = [
+			kSecValueData as String: adminPromptMarker,
+			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+			kSecAttrSynchronizable as String: false,
+		]
+		let status = SecItemAdd(autoFillPromptQuery.merging(attributes) { $1 } as CFDictionary, nil)
+		return status == errSecSuccess && autoFillPromptApprovalIsStored()
+	}
+
+	private static func deleteAutoFillPromptApproval() {
+		SecItemDelete(autoFillPromptQuery as CFDictionary)
 	}
 
 	/// Completed responses required for Mac unlock; existing installations default to two.
@@ -496,12 +593,18 @@ final class Preferences {
 	/// On by default: the native clips are what a person expects an unlock to look like,
 	/// and the drawn head is still there the moment this is switched off.
 	var nativeUnlockAnimation: Bool {
-		didSet { defaults.set(nativeUnlockAnimation, forKey: Key.nativeUnlockAnimation) }
+		didSet {
+			defaults.set(nativeUnlockAnimation, forKey: Key.nativeUnlockAnimation)
+			GazeBrand.applyAppIcon(nativeAnimation: nativeUnlockAnimation, colour: unlockAnimationColour)
+		}
 	}
 
 	/// Which set of native unlock clips to play.
 	var unlockAnimationColour: UnlockAnimationColour {
-		didSet { defaults.set(unlockAnimationColour.rawValue, forKey: Key.unlockAnimationColour) }
+		didSet {
+			defaults.set(unlockAnimationColour.rawValue, forKey: Key.unlockAnimationColour)
+			GazeBrand.applyAppIcon(nativeAnimation: nativeUnlockAnimation, colour: unlockAnimationColour)
+		}
 	}
 
 	var appTheme: AppTheme {
@@ -554,13 +657,18 @@ final class Preferences {
 		self.defaults = defaults
 		pausedUntil = defaults.object(forKey: Key.pausedUntil) as? Date
 		walkAwayLock = defaults.bool(forKey: Key.walkAwayLock)
+		let storedWalkAwayDelay = defaults.object(forKey: Key.walkAwayDelay) as? Double
+		walkAwayDelay = min(max(storedWalkAwayDelay ?? Self.walkAwayDelayDefault,
+			Self.walkAwayDelayRange.lowerBound), Self.walkAwayDelayRange.upperBound)
 		touchIDFallback = defaults.object(forKey: Key.touchIDFallback) as? Bool ?? true
 		tamperProtection = defaults.bool(forKey: Key.tamperProtection)
 		requireBuiltInCamera = defaults.object(forKey: Key.requireBuiltInCamera) as? Bool ?? true
 		allowExternalCamera = defaults.object(forKey: Key.allowExternalCamera) as? Bool ?? false
-		// The old UserDefaults copy is ignored: only the keychain item turns this on.
+		// The old UserDefaults copies are ignored: only the keychain items turn these on.
 		defaults.removeObject(forKey: Key.approveAdminPrompts)
+		defaults.removeObject(forKey: Key.approveAutoFillPrompts)
 		approveAdminPrompts = Self.adminPromptApprovalIsStored()
+		approveAutoFillPrompts = Self.autoFillPromptApprovalIsStored()
 		unlockMovementCount = UnlockMovementCount.resolve(
 			stored: defaults.object(forKey: Key.unlockMovementCount))
 		lookMovement = defaults.object(forKey: Key.lookMovement) as? Bool ?? true
@@ -578,6 +686,11 @@ final class Preferences {
 			.flatMap(UnlockBackendKind.init(rawValue:)) ?? .none
 		screenGlowInDark = defaults.object(forKey: Key.screenGlowInDark) as? Bool ?? true
 		unlockWithMask = defaults.object(forKey: Key.unlockWithMask) as? Bool ?? false
+		if let storedTriggers = defaults.stringArray(forKey: Key.autoScanTriggers) {
+			autoScanTriggers = Set(storedTriggers.compactMap(AutoScanTrigger.init(rawValue:)))
+		} else {
+			autoScanTriggers = Set(AutoScanTrigger.allCases)
+		}
 
 
 		notchStyle =

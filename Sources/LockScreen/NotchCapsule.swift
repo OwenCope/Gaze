@@ -56,6 +56,9 @@ final class NotchCapsuleModel {
 		/// while the login window was still deciding — announcing an outcome we had not been
 		/// told yet.
 		case unlocked
+		/// Password or Touch ID opened the Mac: the resting lock island plays the
+		/// iPhone-style padlock and ring animation before it goes home.
+		case opening
 
 		/// Compact whenever the padlock is the thing being shown.
 		///
@@ -63,15 +66,10 @@ final class NotchCapsuleModel {
 		/// under the notch; one that sits flush and grows when it has something to say is
 		/// a status indicator.
 		///
-		/// Success and pending keep the panel open to carry the tick and the waiting words.
+		/// Success keeps the panel open to carry the tick.
 		/// Unlocked is back to resting: the panel is already on its way home and the
 		/// padlock is the only thing left to say.
-		var isCompact: Bool { self == .locked || self == .unlocked }
-
-		/// The words shown beneath the mark while waiting for macOS to confirm the unlock.
-		static let pendingCaption = "Waiting for macOS"
-		/// Neutral waiting symbol: an hourglass, never a tick or an opening padlock.
-		static let pendingSymbol = "hourglass"
+		var isCompact: Bool { self == .locked || self == .unlocked || self == .opening }
 		/// The words shown when the face does not match, with a retry cue.
 		static let notRecognisedCaption = "Not recognised. Try again."
 		/// The mark's own symbol for a miss, matching the Settings face glyph.
@@ -96,12 +94,10 @@ final class NotchCapsuleModel {
 			return nil
 		}
 
-		/// Every caption the panel can show: challenge words, the neutral pending
-		/// message, or the two rejection captions. Other padlock-closed states
-		/// carry no caption.
+		/// Every caption the panel can show: challenge words or the two rejection
+		/// captions. Other padlock-closed states carry no caption.
 		var captionText: String? {
 			if let prompt = challengePrompt { return prompt }
-			if case .pending = self { return Self.pendingCaption }
 			if case .notRecognised = self { return Self.notRecognisedCaption }
 			if case .spoofRejected = self { return Self.spoofRejectedCaption }
 			if case .unavailable(let message) = self { return message }
@@ -111,7 +107,6 @@ final class NotchCapsuleModel {
 		/// The symbol beside the caption, if the phase carries one.
 		var captionSymbol: String? {
 			if case .challenge(_, let symbol, _, _, _, _) = self { return symbol }
-			if case .pending = self { return Self.pendingSymbol }
 			if case .notRecognised = self { return Self.notRecognisedSymbol }
 			if case .spoofRejected = self { return Self.spoofRejectedSymbol }
 			if case .unavailable = self { return "exclamationmark.triangle.fill" }
@@ -160,13 +155,13 @@ final class NotchCapsuleModel {
 			switch self {
 			case .challenge(let prompt, _, _, _, _, _): prompt
 			case .scanning: "Looking for your face"
-			case .pending: "Waiting for macOS"
+			case .pending: "Unlocking"
 			case .success: "Face verified"
 			case .notRecognised: "Face not recognised. Try again."
 			case .spoofRejected: "Face rejected. Use your password."
 			case .unavailable(let message): message
 			case .locked: "Locked"
-			case .unlocked: "Unlocked"
+			case .unlocked, .opening: "Unlocked"
 			}
 		}
 	}
@@ -201,6 +196,11 @@ final class NotchCapsuleModel {
 	/// Drives the grow-out and retract-back. False collapses the panel to the notch's own
 	/// height, where it is hidden behind the cutout.
 	var isExpanded = false
+	/// True while the controller is hiding the panel, so the floating island can
+	/// collapse into its pill before the window is removed.
+	var isClosing = false
+	/// True once the pill has formed and should fade away quickly.
+	var isFadingOut = false
 }
 
 /// The island's measurements, in one place.
@@ -216,9 +216,31 @@ enum IslandMetrics {
 	/// Empty space below the island for its shadow to fall into.
 	static let shadowRoom: CGFloat = 40
 
+	/// Height and top offset of the compact island capsule. At 150pt wide, 29.27pt
+	/// tall gives the 123:24 capsule shape of the reference pill, 6.5pt below the top.
+	static let dynamicIslandHeight: CGFloat = 29.27
+	static let dynamicIslandTopInset: CGFloat = 6.5
+	/// The idle lock-screen pill: wider than the compact capsule, with a small
+	/// padlock near the leading edge, like the iPhone lock screen island.
+	static let lockedIslandWidth: CGFloat = 150
+	static let lockedIslandGlyphInset: CGFloat = 11
+
 	/// The window's drop for an island of a given cutout width.
 	static func dropHeight(cutoutWidth: CGFloat) -> CGFloat {
 		gap + cutoutWidth + shadowRoom
+	}
+}
+
+/// Shape of the attached notch outline on notched screens: a short wing each side of
+/// the camera housing, with flared top corners shared by the resting bar and the active
+/// drop, rounded along the bottom.
+enum NotchBarMetrics {
+	static let wing: CGFloat = 36
+	static let topFlare: CGFloat = 10
+	static let bottomRadius: CGFloat = 12
+
+	static func outerWidth(cutoutWidth: CGFloat) -> CGFloat {
+		cutoutWidth + 2 * (wing + topFlare)
 	}
 }
 
@@ -239,6 +261,14 @@ enum NotchAnimation {
 	/// The mark arrives slightly behind the panel and settles rather than snapping.
 	static let contentOpen = Animation.spring(response: 0.38, dampingFraction: 0.7)
 	static let islandExpand = Animation.spring(response: 0.5, dampingFraction: 0.7)
+	/// Floating panel collapsing into the idle lock pill, and opening again. A soft
+	/// spring with almost no overshoot, so the two shapes read as one object.
+	static let islandMorph = Animation.spring(response: 0.42, dampingFraction: 0.86)
+	/// Closing into the resting pill: quicker than opening, with almost no bounce.
+	static let islandCollapseDuration: TimeInterval = 0.16
+	static let islandCollapse = Animation.timingCurve(0.32, 0, 0.2, 1, duration: islandCollapseDuration)
+	static let islandFadeDuration: TimeInterval = 0.10
+	static let islandFade = Animation.easeOut(duration: islandFadeDuration)
 
 	/// Going home. Ease-out, and quicker than the grow.
 	///
@@ -294,9 +324,9 @@ enum NotchGlass {
 
 /// The panel that drops out of the notch while Gaze runs.
 ///
-/// Shaped to read as the notch itself growing downwards: same width as the camera
-/// housing, square across the top where it meets the cutout, rounded only along the
-/// bottom — the way the Dynamic Island expands.
+/// Shaped to read as the notch itself growing: the resting bar flares outward at the top
+/// corners with a short wing either side of the housing, and the active drop keeps the
+/// cutout's width with the same flared shoulders and a rounded bottom.
 struct NotchCapsule: View {
 
 	@Bindable var model: NotchCapsuleModel
@@ -352,24 +382,31 @@ struct NotchCapsule: View {
 	/// menu bar band, and an island cannot be at rest — it is the thing that pops out.
 	private var isIsland: Bool { model.shape == .island && showsDrop }
 
-	private static var islandGap: CGFloat { IslandMetrics.gap }
+	/// The idle lock pill drawn in the same view as the floating panel.
+	private var floatingIsLocked: Bool { model.phase == .locked || model.phase == .opening }
 
 	/// The floating island's opening morphs its real size from a wide pill into a
-	/// tall rounded square. Layout animation is used instead of a scale transform so
-	/// the icon inside is never squashed.
-	private var islandCurrentWidth: CGFloat {
-		islandIsOut || reduceMotion ? islandWidth : islandWidth * 1.45
+	/// tall rounded square, and the idle phase shrinks that same shape into the lock
+	/// pill. Layout animation is used instead of a scale transform so the icon inside
+	/// is never squashed.
+	private var floatingWidth: CGFloat {
+		if model.isClosing { return IslandMetrics.lockedIslandWidth }
+		if floatingIsLocked { return IslandMetrics.lockedIslandWidth }
+		return islandIsOut || reduceMotion ? islandWidth : islandWidth * 1.45
 	}
-	private var islandCurrentHeight: CGFloat {
-		islandIsOut || reduceMotion ? islandHeight : islandHeight * 0.38
+	private var floatingHeight: CGFloat {
+		if model.isClosing { return IslandMetrics.dynamicIslandHeight }
+		if floatingIsLocked { return IslandMetrics.dynamicIslandHeight }
+		return islandIsOut || reduceMotion ? islandHeight : islandHeight * 0.38
 	}
-	private var islandCurrentRadius: CGFloat {
-		islandIsOut || reduceMotion
+	private var floatingCornerRadius: CGFloat {
+		if model.isClosing || floatingIsLocked { return IslandMetrics.dynamicIslandHeight / 2 }
+		return islandIsOut || reduceMotion
 			? min(islandWidth, islandHeight) * 0.31
-			: islandCurrentHeight / 2
+			: floatingHeight / 2
 	}
-	private var islandShape: RoundedRectangle {
-		RoundedRectangle(cornerRadius: islandCurrentRadius, style: .continuous)
+	private var floatingShape: RoundedRectangle {
+		RoundedRectangle(cornerRadius: floatingCornerRadius, style: .continuous)
 	}
 
 	/// One dimension, used for both.
@@ -379,7 +416,7 @@ struct NotchCapsule: View {
 	/// — so the island came out narrower than the notch and read as unrelated to it. Matching
 	/// the cutout is what makes it look like the thing the notch handed down.
 	private var islandSide: CGFloat {
-		let available = height - notchInset - Self.islandGap - Self.islandShadowRoom
+		let available = height - IslandMetrics.dynamicIslandTopInset - Self.islandShadowRoom
 		return max(0, min(cutoutWidth > 0 ? cutoutWidth : width * 0.52, available))
 	}
 
@@ -387,7 +424,6 @@ struct NotchCapsule: View {
 
 	private var islandHeight: CGFloat { islandSide }
 	private var islandWidth: CGFloat { islandSide }
-
 
 	/// Nebulark's gradient: black at the top running into green at the bottom.
 	///
@@ -489,18 +525,15 @@ struct NotchCapsule: View {
 
 	private enum DynamicIslandMetrics {
 		static let restingWidth: CGFloat = 126
-		static let restingHeight: CGFloat = 37
-		/// With something to say the island grows only a little taller and exactly as
-		/// wide as its words: a Mac has no hardware island to hide in, so a large dark
-		/// panel reads as empty space rather than as the island opening.
-		static let activeHeight: CGFloat = 44
+		/// Matches Apple's MacBook Pro Dynamic Island height; with something to say the
+		/// island grows only in width.
+		static let restingHeight: CGFloat = IslandMetrics.dynamicIslandHeight
+		static let activeHeight: CGFloat = IslandMetrics.dynamicIslandHeight
 		static let successWidth: CGFloat = 170
-		/// Below the notch's bottom edge — or below the safe area top with no notch.
-		static let topGap: CGFloat = 6
 		static let edgeInset: CGFloat = 12
-		static let glyphSize: CGFloat = 15
-		static let restingFaceSize: CGFloat = 24
-		static let activeFaceSize: CGFloat = 30
+		static let glyphSize: CGFloat = 14
+		static let restingFaceSize: CGFloat = 20
+		static let activeFaceSize: CGFloat = 24
 		/// Past this total width the words truncate.
 		static let maxWidth: CGFloat = 340
 		/// One spring for every change of size, so width, height and radius move as one.
@@ -535,7 +568,7 @@ struct NotchCapsule: View {
 		case .scanning:
 			return "Looking for you"
 		case .pending:
-			return NotchCapsuleModel.Phase.pendingCaption
+			return nil
 		case .notRecognised:
 			return NotchCapsuleModel.Phase.notRecognisedCaption
 		case .spoofRejected:
@@ -578,11 +611,13 @@ struct NotchCapsule: View {
 	private var earNotchHeight: CGFloat { notchInset + EarFlankMetrics.heightBump }
 
 	private var earLock: some View {
-		Image(systemName: isEarUnlocked ? "lock.open.fill" : "lock.fill")
+		Image(systemName: (model.phase == .opening || isEarUnlocked) ? "lock.open.fill" : "lock.fill")
 			.accessibilityLabel(model.phase.markAccessibilityLabel)
+			.contentTransition(.symbolEffect(.replace.downUp))
+			.animation(reduceMotion ? nil : .snappy(duration: 0.3),
+				value: model.phase == .opening || isEarUnlocked)
 			.font(.system(size: EarFlankMetrics.lockSize, weight: .semibold))
 			.foregroundStyle(.white)
-			.contentTransition(.symbolEffect(.replace))
 	}
 
 	private var earFace: some View {
@@ -663,51 +698,45 @@ struct NotchCapsule: View {
 
 	// MARK: - Dynamic island body
 
-	/// Whether the island has something to say. Locked and pending rest as the
-	/// small capsule; scanning cannot tell whether a face is in frame yet, so it
-	/// opens — "Looking for you" is something to say.
-	private var isDynamicExpanded: Bool {
-		switch model.phase {
-		case .scanning, .challenge, .notRecognised, .spoofRejected, .unavailable: true
-		case .locked, .pending, .success, .unlocked: false
-		}
-	}
-
-	/// The island's celebratory state.
-	///
-	/// `.unlocked` joins it only when the native animation is on: the island's resting
-	/// capsule is too small for the tick to read, so it grows for the unlock exactly as it
-	/// already grows for `.success`. Without the clips, `.unlocked` stays the resting
-	/// capsule it has always been.
+	/// The island's celebratory state: only `.success`. A face unlock (`.unlocked`) shows
+	/// the same opening padlock pill as a password or Touch ID unlock.
 	private var isDynamicSuccess: Bool {
 		model.phase == .success
-			|| (model.phase == .unlocked && model.usesNativeAnimation
-				&& NativeUnlockAssets.isAvailable(colour: model.animationColour))
 	}
 
 	private var isDynamicUnlocked: Bool {
 		model.phase == .success || model.phase == .unlocked
 	}
 
-	/// The open panel's headline. Challenge prompts arrive with their step count
-	/// as a " · N of M" suffix (see `outwardPrompt`), which splits into a title
-	/// and a step line; scanning and the rejections carry no step.
+	/// Locked, opening and unlocked all use the wide padlock pill, so its size stays the
+	/// same from rest through the opening animation.
+	private var isDynamicLockPill: Bool {
+		model.phase == .locked || model.phase == .opening || model.phase == .unlocked
+	}
+
+	/// Padding for the row that lines the glyph up with the idle lock pill.
+	private var dynamicRowInset: CGFloat {
+		IslandMetrics.lockedIslandGlyphInset - (20 - DynamicIslandMetrics.glyphSize) / 2
+	}
+
+	/// Short caption that fits the 150 pt pill. Long prompts use compact words; the
+	/// full sentence is still announced by VoiceOver.
 	///
-	/// Ignores the caption setting on purpose: the island's whole job is to grow and carry
-	/// these words, and with captions off it stayed a small capsule while scanning.
+	/// Ignores the caption setting on purpose: the island's whole job is to carry the state,
+	/// and with captions off it stayed empty while scanning.
 	private var dynamicTitle: String? {
 		switch model.phase {
 		case .challenge(let prompt, _, _, _, _, _) where !prompt.isEmpty:
-			let parts = prompt.components(separatedBy: " · ")
-			return parts.count > 1 ? parts.dropLast().joined(separator: " · ") : prompt
+			let base = prompt.components(separatedBy: " · ").first ?? prompt
+			return Self.compactPrompt(base)
 		case .scanning:
 			return "Looking for you"
 		case .notRecognised:
-			return NotchCapsuleModel.Phase.notRecognisedCaption
+			return "Try again"
 		case .spoofRejected:
-			return NotchCapsuleModel.Phase.spoofRejectedCaption
+			return "Use password"
 		case .unavailable(let message):
-			return message
+			return Self.compactUnavailable(message)
 		case .success:
 			return "Unlocked"
 		default:
@@ -715,44 +744,48 @@ struct NotchCapsule: View {
 		}
 	}
 
-	private var dynamicSubtitle: String? {
-		if case .challenge(let prompt, _, _, _, _, _) = model.phase {
-			let parts = prompt.components(separatedBy: " · ")
-			if parts.count > 1, let step = parts.last, !step.isEmpty { return step }
+	private static func compactPrompt(_ prompt: String) -> String {
+		switch prompt {
+		case "Turn slightly left", "Turn your head left":
+			return "Turn left"
+		case "Turn slightly right", "Turn your head right":
+			return "Turn right"
+		case "Nod your head":
+			return "Nod"
+		case "Open your mouth":
+			return "Open mouth"
+		case "Follow the light with your eyes", "Follow the light":
+			return "Follow light"
+		case "Return to your starting position", "Return to centre", "Look back at the middle":
+			return "Look ahead"
+		case "Open your eyes":
+			return "Open eyes"
+		case "Relax your mouth":
+			return "Relax mouth"
+		case "Face the camera to retry", "Face the camera":
+			return "Face camera"
+		default:
+			return prompt
 		}
-		return nil
 	}
 
-	private var dynamicHeight: CGFloat {
-		isDynamicExpanded ? DynamicIslandMetrics.activeHeight : DynamicIslandMetrics.restingHeight
+	private static func compactUnavailable(_ message: String) -> String {
+		if message.contains("paused") { return "Paused" }
+		if message.contains("Too many") { return "Locked out" }
+		if message.contains("password changed") { return "Check password" }
+		if message.contains("camera") { return "Camera issue" }
+		if message.contains("check faces") { return "Check Gaze" }
+		if message.contains("type your password") { return "Password failed" }
+		return "Unavailable"
 	}
 
-	/// Always a number, measured from the words when there are any.
-	///
-	/// It used to be nil with words showing so the capsule could hug them. SwiftUI cannot
-	/// interpolate between "hug" and a fixed width, so every open and close re-measured the
-	/// text each frame and the morph stuttered. A measured width animates as one value.
-	private var dynamicWidth: CGFloat {
-		guard (isDynamicExpanded || isDynamicSuccess), let title = dynamicTitle else {
-			return isDynamicSuccess ? DynamicIslandMetrics.successWidth : DynamicIslandMetrics.restingWidth
-		}
-		var words = Self.textWidth(title, size: 13, weight: .semibold)
-		if let step = dynamicSubtitle { words += 6 + Self.textWidth(step, size: 12, weight: .medium) }
-		words = min(words, DynamicIslandMetrics.maxWidth - 100)
-		let chrome = DynamicIslandMetrics.edgeInset * 2 + 20 + DynamicIslandMetrics.activeFaceSize + 20
-		// Success measures its word like any other title, with successWidth as the floor
-		// rather than the fixed size — a fixed size would clip a wider future caption.
-		let minimum = isDynamicSuccess ? DynamicIslandMetrics.successWidth : DynamicIslandMetrics.restingWidth
-		return min(DynamicIslandMetrics.maxWidth, max(minimum, (words + chrome).rounded(.up)))
-	}
+	/// The compact minimalized pill keeps one size in every state: the same 150 x 29.27
+	/// pill as the lock pill.
+	private var dynamicHeight: CGFloat { DynamicIslandMetrics.restingHeight }
+	private var dynamicWidth: CGFloat { IslandMetrics.lockedIslandWidth }
 
 	private static func textWidth(_ text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
 		(text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width.rounded(.up)
-	}
-
-	/// One key for the morph, so a single spring drives size and radius together.
-	private var dynamicLayoutKey: String {
-		"\(isDynamicExpanded)-\(isDynamicSuccess)-\(dynamicTitle ?? "")"
 	}
 
 	/// A capsule honouring Style, the way the ear pill did.
@@ -773,6 +806,7 @@ struct NotchCapsule: View {
 
 	/// The glyph on the leading end: the movement's own symbol while a prompt is up,
 	/// otherwise the lock, opening on success.
+	@ViewBuilder
 	private var dynamicGlyph: some View {
 		Image(systemName: model.phase.challengeSymbol ?? dynamicLockSymbol)
 			.accessibilityHidden(true)
@@ -781,14 +815,17 @@ struct NotchCapsule: View {
 			// the glyph is a status mark, and colour there would spend the
 			// confirmation colour before anything is confirmed.
 			.foregroundStyle(isDynamicSuccess ? Theme.faceID : .white)
-			.contentTransition(.symbolEffect(.replace))
+			.contentTransition(.symbolEffect(.replace.downUp))
+			.animation(reduceMotion ? nil : .snappy(duration: 0.3), value: dynamicLockSymbol)
+			.symbolEffect(.bounce.up, options: .speed(0.9), value: model.phase == .unlocked)
 			.frame(width: 20)
 	}
 
 	/// Success ends on a green checkmark in circle; every other state keeps the lock vocabulary.
 	private var dynamicLockSymbol: String {
 		if isDynamicSuccess { return "checkmark.circle.fill" }
-		return isDynamicUnlocked ? "lock.open.fill" : "lock.fill"
+		if model.phase == .opening || isDynamicUnlocked { return "lock.open.fill" }
+		return "lock.fill"
 	}
 
 	/// One row for every state: glyph, words when there are any, companion. Nothing is
@@ -796,60 +833,174 @@ struct NotchCapsule: View {
 	/// renderer is never torn down and rebuilt mid-animation, which is what made the
 	/// morph stutter.
 	private var dynamicContentRow: some View {
-		HStack(spacing: 10) {
+		HStack(spacing: 6) {
 			dynamicGlyph
-			if (isDynamicExpanded || isDynamicSuccess), let title = dynamicTitle {
-				HStack(spacing: 6) {
-					Text(title)
-						.font(.system(size: 13, weight: .semibold))
-						.foregroundStyle(.white)
-					if let step = dynamicSubtitle {
-						Text(step)
-							.font(.system(size: 12, weight: .medium))
-							.foregroundStyle(.white.opacity(0.55))
-					}
-				}
-				.lineLimit(1)
-				.truncationMode(.tail)
-				// The width cap belongs on the words. Around the capsule it made the black as
-				// wide as the cap even at rest.
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.accessibilityHidden(true)
-				// Slide plus opacity on the existing feedback timing: a scale here was a
-				// second, differently timed motion inside the morph.
-				.transition(
-					.asymmetric(
-						insertion: .move(edge: .bottom).combined(with: .opacity),
-						removal: .move(edge: .top).combined(with: .opacity)))
+			if let title = dynamicTitle, !isDynamicLockPill {
+				Text(title)
+					.font(.system(size: 12, weight: .semibold))
+					.foregroundStyle(.white)
+					.lineLimit(1)
+					.minimumScaleFactor(0.75)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.accessibilityHidden(true)
+					.transition(
+						.asymmetric(
+							insertion: .move(edge: .bottom).combined(with: .opacity),
+							removal: .move(edge: .top).combined(with: .opacity)))
 			} else {
 				Spacer(minLength: 0)
 			}
-			NotchFaceMark(phase: model.phase, usesNativeAnimation: model.usesNativeAnimation,
-				colour: model.animationColour, active: model.isExpanded && !isCompactPhase)
-				.frame(width: DynamicIslandMetrics.activeFaceSize, height: DynamicIslandMetrics.activeFaceSize)
-				.scaleEffect(isDynamicExpanded ? 1
-					: DynamicIslandMetrics.restingFaceSize / DynamicIslandMetrics.activeFaceSize)
+			if !isDynamicLockPill {
+				NotchFaceMark(phase: model.phase, usesNativeAnimation: model.usesNativeAnimation,
+					colour: model.animationColour, active: model.isExpanded && !isCompactPhase)
+					.frame(width: 20, height: 20)
+			}
 		}
+	}
+
+	/// Whether the floating view should be visible. Locked shows whenever the panel is
+	/// open; active phases show when the island is out. A compact non-locked phase
+	/// (unlocked with the native clips off) stays hidden, as it did before.
+	private var floatingVisible: Bool {
+		if floatingIsLocked { return expanded || model.isClosing }
+		return islandIsOut || model.isClosing
+	}
+
+	/// The idle lock glyph, near the leading edge of the pill.
+	private var floatingLockGlyph: some View {
+		HStack(spacing: 0) {
+			Image(systemName: model.phase == .opening ? "lock.open.fill" : "lock.fill")
+				.accessibilityLabel(model.phase.markAccessibilityLabel)
+				.accessibilityHidden(!floatingIsLocked)
+				.contentTransition(.symbolEffect(.replace.downUp))
+				.animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.phase == .opening)
+				.font(.system(size: DynamicIslandMetrics.glyphSize, weight: .semibold))
+				.foregroundStyle(.white)
+				.opacity(floatingIsLocked ? 1 : 0)
+			Spacer(minLength: 0)
+		}
+		.padding(.leading, IslandMetrics.lockedIslandGlyphInset)
+	}
+
+	/// The floating panel and the idle lock pill as one shape, so scanning and the
+	/// idle lock screen morph into each other instead of swapping views. The face and
+	/// lock cross-fade inside the shape.
+	private var floatingIslandBody: some View {
+		islandBody
+			.frame(width: floatingWidth, height: floatingHeight)
+			.overlay {
+				content
+					.frame(width: glyphSide, height: glyphSide)
+					.scaleEffect(floatingIsLocked && !reduceMotion ? 0.72 : 1)
+					.opacity(floatingIsLocked || model.isClosing ? 0 : 1)
+					.animation(reduceMotion ? nil : NotchAnimation.feedback, value: model.isClosing)
+			}
+			.overlay(alignment: .bottom) {
+				challengeCaption
+					.padding(.horizontal, 10)
+					.padding(.bottom, 14)
+					.opacity(floatingIsLocked || model.isClosing ? 0 : 1)
+					.animation(reduceMotion ? nil : NotchAnimation.feedback, value: model.isClosing)
+			}
+			// Pinned to the final pill's top-leading position, so growing or
+			// shrinking the shape never carries the lock sideways or down.
+			.overlay(alignment: .top) {
+				floatingLockGlyph
+					.frame(
+						width: IslandMetrics.lockedIslandWidth,
+						height: IslandMetrics.dynamicIslandHeight)
+			}
+			.clipShape(floatingShape)
+			.glassEffectID("island", in: panelGlass)
+			.glassEffectTransition(.materialize)
+			.shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+			.shadow(color: .black.opacity(0.24), radius: 20, y: 10)
+			.padding(.top, IslandMetrics.dynamicIslandTopInset)
+			.opacity(floatingVisible && !model.isFadingOut ? 1 : 0)
+			.scaleEffect(
+				x: model.isFadingOut && !reduceMotion ? 0.68 : 1,
+				y: model.isFadingOut && !reduceMotion ? 0.92 : 1,
+				anchor: .center)
+			.animation(reduceMotion ? nil : NotchAnimation.islandMorph, value: floatingIsLocked)
+			.animation(reduceMotion ? nil : NotchAnimation.islandCollapse, value: model.isClosing)
+			.animation(reduceMotion ? nil : NotchAnimation.islandFade, value: model.isFadingOut)
+			.animation(
+				reduceMotion ? nil
+					: (islandIsOut ? NotchAnimation.islandExpand : NotchAnimation.retract),
+				value: islandIsOut)
+	}
+
+	/// Idle on the lock screen: a wide padlock pill, with the lock near the leading
+	/// edge and empty space to its right, like the iPhone lock screen island.
+	private var lockedIdleBody: some View {
+		HStack(spacing: 0) {
+			Image(systemName: (model.phase == .opening || model.phase == .unlocked) ? "lock.open.fill" : "lock.fill")
+				.accessibilityLabel(model.phase.markAccessibilityLabel)
+				.contentTransition(.symbolEffect(.replace.downUp))
+				.animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.phase == .opening || model.phase == .unlocked)
+				.symbolEffect(.bounce.up, options: .speed(0.9), value: model.phase == .unlocked)
+				.font(.system(size: DynamicIslandMetrics.glyphSize, weight: .semibold))
+				.foregroundStyle(.white)
+			Spacer(minLength: 0)
+		}
+		.padding(.leading, IslandMetrics.lockedIslandGlyphInset)
+		.frame(width: IslandMetrics.lockedIslandWidth, height: DynamicIslandMetrics.restingHeight)
+		.background {
+			dynamicSilhouette
+				.glassEffectID("lockedIdle", in: panelGlass)
+				.glassEffectTransition(.identity)
+		}
+		.clipShape(Capsule(style: .continuous))
+		.geometryGroup()
+		.padding(.top, IslandMetrics.dynamicIslandTopInset)
+		.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
+		.opacity(expanded ? 1 : 0)
 	}
 
 	private var dynamicBody: some View {
 		dynamicContentRow
-			.padding(.horizontal, DynamicIslandMetrics.edgeInset)
+			.padding(.horizontal, dynamicRowInset)
 			.frame(width: dynamicWidth, height: dynamicHeight)
 			.background { dynamicSilhouette.glassEffectID("dynamic", in: panelGlass).glassEffectTransition(.identity) }
 			// Words arriving mid-morph stay inside the capsule instead of spilling past it.
 			.clipShape(Capsule(style: .continuous))
-			// Animate the whole island as one layer, so size, radius and contents stay in step.
 			.geometryGroup()
-			.scaleEffect(reduceMotion || !isDynamicSuccess ? 1 : 1.04)
-			.animation(reduceMotion ? nil : DynamicIslandMetrics.successPulse, value: isDynamicSuccess)
-			.animation(reduceMotion ? NotchAnimation.reduced : DynamicIslandMetrics.morph, value: dynamicLayoutKey)
-			// The top edge stays put while the island grows downward and sideways.
-			.padding(.top, notchInset + DynamicIslandMetrics.topGap)
+			// Same place as Apple's Dynamic Island on the MacBook Pro touchscreen.
+			.padding(.top, IslandMetrics.dynamicIslandTopInset)
 			.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
 			.opacity(expanded ? 1 : 0)
 			// No animation on `expanded` here: the outer body already animates it, and a
 			// second spring on the same value fought it over scale and opacity mid-morph.
+	}
+
+	// MARK: - Attached notch
+
+	/// Top flare shared by the resting notch bar and the active drop.
+	private var notchFlare: CGFloat {
+		hasNotch && cutoutWidth > 0 ? NotchBarMetrics.topFlare : 0
+	}
+
+	/// The visible top flare. Collapsed, it shrinks to nothing so the body spans the full
+	/// cutout width; opening, it grows while the body stays at least as wide as the
+	/// cutout, so the real notch never peeks out beside the panel.
+	private var visibleFlare: CGFloat {
+		expanded ? notchFlare : 0
+	}
+
+	/// Bottom rounding while collapsed: the physical cutout's own corner radius, so the
+	/// hidden panel fits inside the housing instead of poking through its corners.
+	private var collapsedCornerRadius: CGFloat {
+		min(9, max(0, notchInset / 2))
+	}
+
+	/// The resting notch bar on notched screens: flush with the screen edge, flared at
+	/// the top corners and rounded underneath, with a wing either side of the housing.
+	private var notchBarShape: NotchPanelShape {
+		NotchPanelShape(
+			topRadius: visibleFlare,
+			bottomRadius: expanded
+				? (hasNotch && cutoutWidth > 0 ? NotchBarMetrics.bottomRadius : cornerRadius)
+				: collapsedCornerRadius)
 	}
 
 	// MARK: - Minimalized notch
@@ -858,16 +1009,49 @@ struct NotchCapsule: View {
 		NotchPanelShape(topRadius: 0, bottomRadius: min(22, dynamicHeight / 2))
 	}
 
-	private var minimalNotchWidth: CGFloat { dynamicWidth }
+	/// The minimalized notch at rest is the same wide padlock pill the Dynamic Island
+	/// shows: locked, or opening after the password or Touch ID.
+	private var isMinimalLockedPill: Bool {
+		model.phase == .locked || model.phase == .opening
+	}
+
+	private var minimalNotchWidth: CGFloat { IslandMetrics.lockedIslandWidth }
+
+	/// Rest and the password/Touch ID opening show the padlock pill; every other phase
+	/// uses the Dynamic Island's compact row, with its lock, words and face.
+	@ViewBuilder
+	private var minimalNotchContent: some View {
+		if isMinimalLockedPill {
+			HStack(spacing: 0) {
+				Image(systemName: model.phase == .opening ? "lock.open.fill" : "lock.fill")
+					.accessibilityLabel(model.phase.markAccessibilityLabel)
+					.contentTransition(.symbolEffect(.replace.downUp))
+					.animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.phase == .opening)
+					.symbolEffect(.bounce.up, options: .speed(0.9), value: model.phase == .unlocked)
+					.font(.system(size: DynamicIslandMetrics.glyphSize, weight: .semibold))
+					.foregroundStyle(.white)
+				Spacer(minLength: 0)
+			}
+			.padding(.leading, IslandMetrics.lockedIslandGlyphInset)
+			.opacity(model.isClosing ? 0 : 1)
+			.animation(reduceMotion ? nil : NotchAnimation.feedback, value: model.isClosing)
+		} else {
+			dynamicContentRow
+				.padding(.horizontal, dynamicRowInset)
+				.opacity(model.isClosing ? 0 : 1)
+				.animation(reduceMotion ? nil : NotchAnimation.feedback, value: model.isClosing)
+		}
+	}
 
 	/// The Dynamic Island's compact row, but attached to the notch and drawn with
-	/// the notch outline instead of a floating capsule.
+	/// the notch outline instead of a floating capsule. The lock pill and the closing
+	/// collapse match the Dynamic Island, in the notch shape.
 	private var minimalNotchBody: some View {
-		dynamicContentRow
-			.padding(.horizontal, DynamicIslandMetrics.edgeInset)
-			.frame(width: dynamicWidth, height: dynamicHeight)
-			.padding(.top, notchInset)
-			.frame(width: minimalNotchWidth, height: notchInset + dynamicHeight)
+		// Only the drop below the cutout is drawn. A panel wider than the cutout must not
+		// grow up beside the housing: that made the pill look far taller than it is. The
+		// full frame stays tall so the top edge remains at the top of the screen.
+		minimalNotchContent
+			.frame(width: minimalNotchWidth, height: dynamicHeight)
 			.background {
 				minimalNotchSilhouette
 					.glassEffectID("minimalNotch", in: panelGlass)
@@ -875,11 +1059,11 @@ struct NotchCapsule: View {
 			}
 			.clipShape(minimalNotchShape)
 			.geometryGroup()
-			.scaleEffect(reduceMotion || !isDynamicSuccess ? 1 : 1.04)
-			.animation(reduceMotion ? nil : DynamicIslandMetrics.successPulse, value: isDynamicSuccess)
-			.animation(reduceMotion ? NotchAnimation.reduced : DynamicIslandMetrics.morph, value: dynamicLayoutKey)
-			.scaleEffect(reduceMotion ? 1 : (expanded ? 1 : 0.6), anchor: .top)
-			.opacity(expanded ? 1 : 0)
+			.scaleEffect(reduceMotion ? 1 : ((expanded || model.isClosing) ? 1 : 0.6), anchor: .top)
+			.opacity((expanded || model.isClosing) && !model.isFadingOut ? 1 : 0)
+			.animation(reduceMotion ? nil : NotchAnimation.islandFade, value: model.isFadingOut)
+			.padding(.top, notchInset)
+			.frame(width: minimalNotchWidth, height: notchInset + dynamicHeight, alignment: .top)
 	}
 
 	@ViewBuilder
@@ -898,11 +1082,16 @@ struct NotchCapsule: View {
 	}
 
 	private var shape: NotchPanelShape {
-		NotchPanelShape(topRadius: 0, bottomRadius: cornerRadius)
+		if usesCompactBar { return notchBarShape }
+		return NotchPanelShape(
+			topRadius: visibleFlare,
+			bottomRadius: expanded ? cornerRadius : collapsedCornerRadius)
 	}
 
 	/// The visible screen either side of the cutout, in whichever shape is currently drawn.
-	private var earWidth: CGFloat { max(0, (compactBarWidth - cutoutWidth) / 2) }
+	private var earWidth: CGFloat {
+		max(0, (compactBarWidth - 2 * notchFlare - cutoutWidth) / 2)
+	}
 
 	var body: some View {
 		// The glass crop is measured from the panel view, not the screen, so the Settings
@@ -926,55 +1115,39 @@ struct NotchCapsule: View {
 			// standing on bare menu bar with nothing behind it — the chip's ground is the
 			// bar, and taking the bar away took the ground with it. The bar is the notch;
 			// the island is a thing the notch hands down. Both, always.
-			if isEarFlank {
+			if model.shape == .island {
+				if showsNotchBar {
+					background
+						.glassEffectID("panel", in: panelGlass)
+						.glassEffectUnion(id: "panel", namespace: panelGlass)
+						.glassEffectTransition(.identity)
+						.frame(
+							width: expanded && usesCompactBar ? compactBarWidth : backgroundWidth,
+							height: expanded ? restingBarHeight : notchInset)
+				}
+				floatingIslandBody
+			} else if isEarFlank {
 				earBody
 			} else if isDynamicIsland {
 				dynamicBody
 			} else if isMinimalNotch {
 				minimalNotchBody
+			} else if !hasNotch && (model.phase == .locked || model.phase == .opening || model.phase == .unlocked) {
+				lockedIdleBody
 			} else if showsNotchBar {
 				background
 					.glassEffectID("panel", in: panelGlass)
 					.glassEffectUnion(id: "panel", namespace: panelGlass)
 					.glassEffectTransition(.identity)
-				.frame(
-					width: expanded && usesCompactBar ? compactBarWidth : backgroundWidth,
-					height: expanded
-						? (isIsland ? restingBarHeight : currentHeight)
-						: notchInset)
+					.frame(
+						width: expanded && usesCompactBar ? compactBarWidth : backgroundWidth,
+						height: expanded
+							? (isIsland ? restingBarHeight : currentHeight)
+							: notchInset)
 			}
 
-			// Always in the hierarchy while this is island mode, shown or not.
-			//
-			// It used to be inserted the moment scanning began, so its offset and scale were
-			// already at their final values when it appeared — it popped into place with no
-			// travel at all, while the attached panel got the full spring. Keeping the view
-			// mounted and animating a *value* is what gives both shapes the same timing.
-			if model.shape == .island {
-				islandBody.glassEffectID("island", in: panelGlass)
-					.glassEffectTransition(.materialize)
-					.shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-					.shadow(color: .black.opacity(0.24), radius: 20, y: 10)
-					.frame(width: islandCurrentWidth, height: islandCurrentHeight)
-					// The mark rides *inside* the island rather than being positioned against
-					// the window. It scales evenly, never with the shape's axis stretch.
-					.overlay {
-						content.frame(width: glyphSide, height: glyphSide)
-							.scaleEffect(islandIsOut || reduceMotion ? 1 : 0.72)
-							.opacity(islandIsOut ? 1 : 0)
-					}
-					.overlay(alignment: .bottom) {
-						challengeCaption
-							.padding(.horizontal, 10)
-							.padding(.bottom, 14)
-					}
-					.opacity(islandIsOut ? 1 : 0)
-					.padding(.top, notchInset + Self.islandGap)
-					.animation(
-						reduceMotion ? nil
-							: (islandIsOut ? NotchAnimation.islandExpand : NotchAnimation.retract),
-						value: islandIsOut)
-			}
+			// The floating panel and the idle lock pill share one persistent view
+			// (floatingIslandBody above), so no second island is inserted here.
 
 			// Locked: a padlock beside the cutout, at menu bar height.
 			//
@@ -983,10 +1156,12 @@ struct NotchCapsule: View {
 			// it said the panel was doing something when it was doing nothing. Notch apps
 			// put a resting indicator in the screen either side of the housing instead, and
 			// that is space this window already covers.
-		// The padlock stays closed for the wait: pending shows the waiting words in the
-		// drop and the same padlock shut where it has sat all along. Only the confirmed
-		// unlock opens it.
-			if !isEarFlank && !isDynamicIsland && !isMinimalNotch && showsNotchBar {
+		// The padlock shows only while the resting bar is compact. Once the face drop
+		// opens for a scan, prompt, wait or result, the drop stands alone so the lock
+		// bar is not visible behind it.
+			if isCompactPhase && (model.phase != .locked || (hasNotch && cutoutWidth > 0))
+				&& model.shape != .island
+				&& !isEarFlank && !isDynamicIsland && !isMinimalNotch && showsNotchBar {
 				lockChip
 					// Always positioned against the *resting* bar, never the panel.
 					//
@@ -994,6 +1169,9 @@ struct NotchCapsule: View {
 					// the full window once a panel drops — so the padlock slid outward the
 					// moment scanning began, ending up further left than the ear it had been
 					// sitting in. The bar it belongs to does not move, so neither should it.
+					// The leading inset clears the top flare so the glyph sits centred in
+					// the wing.
+					.padding(.leading, notchFlare)
 					.frame(width: compactBarWidth, alignment: .leading)
 					.opacity(expanded ? 1 : 0)
 					.transition(.opacity)
@@ -1005,6 +1183,7 @@ struct NotchCapsule: View {
 						.frame(width: glyphSide, height: glyphSide)
 					challengeCaption
 				}
+					.transition(.opacity)
 					.animation(reduceMotion ? nil : NotchAnimation.feedback, value: model.phase.captionText)
 					// Centred in the solid band — not the whole window (whose top third is
 					// behind the cutout) and not the whole visible drop (whose lower part
@@ -1025,11 +1204,23 @@ struct NotchCapsule: View {
 		.animation(
 			reduceMotion ? nil : (expanded ? NotchAnimation.expand : NotchAnimation.retract),
 			value: expanded)
+		// Opening from the resting lock bar uses the same soft spring as any other
+		// opening, not the quick feedback timing meant for captions.
+		.animation(
+			reduceMotion ? nil : (isCompactPhase ? NotchAnimation.retract : NotchAnimation.expand),
+			value: isCompactPhase)
 		.animation(
 			reduceMotion ? nil : NotchAnimation.feedback,
-			value: [String(describing: isCompactPhase), model.phase.captionText ?? ""].joined(separator: "|"))
+			value: panelFeedbackKey)
 		.symbolEffectsRemoved(reduceMotion)
 		}
+	}
+
+	/// Outer fast-feedback animation key. The floating shape handles its own
+	/// locked/scanning morph, so its compact flag is left out to avoid a second,
+	/// faster animation fighting the morph spring.
+	private var panelFeedbackKey: String {
+		model.phase.captionText ?? ""
 	}
 
 	private var showsChallengeCaption: Bool {
@@ -1065,10 +1256,7 @@ struct NotchCapsule: View {
 				// exposing the caption would read every state twice.
 				.accessibilityHidden(true)
 				.id(prompt)
-				.transition(
-					.asymmetric(
-						insertion: .move(edge: .bottom).combined(with: .opacity),
-						removal: .move(edge: .top).combined(with: .opacity)))
+				.transition(.opacity)
 			}
 		}
 	}
@@ -1083,9 +1271,9 @@ struct NotchCapsule: View {
 	@ViewBuilder
 	private var islandBody: some View {
 		if model.style == .liquidGlass {
-			liquidSurface(islandShape, outline: .rounded(islandShape.cornerSize.width))
+			liquidSurface(floatingShape, outline: .rounded(floatingShape.cornerSize.width))
 		} else {
-			islandShape
+			floatingShape
 				.fill(islandFill)
 				.background { islandBacking }
 				.overlay { islandEdge }
@@ -1096,9 +1284,9 @@ struct NotchCapsule: View {
 	@ViewBuilder
 	private var islandEdge: some View {
 		if model.style == .liquidGlass {
-			liquidEdge(over: islandShape)
+			liquidEdge(over: floatingShape)
 		} else {
-			islandShape.strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+			floatingShape.strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
 		}
 	}
 
@@ -1119,9 +1307,9 @@ struct NotchCapsule: View {
 	@ViewBuilder
 	private var islandBacking: some View {
 		if model.style == .normal {
-			islandShape.fill(.black)
+			floatingShape.fill(.black)
 		} else {
-			islandShape.fill(.ultraThinMaterial)
+			floatingShape.fill(.ultraThinMaterial)
 		}
 	}
 
@@ -1133,35 +1321,45 @@ struct NotchCapsule: View {
 	/// nothing behind it in the compositor for a material to blur, and unbacked glass falls
 	/// back to a pale grey slab on a dark lock screen.
 	private var background: some View {
-		Group {
-			switch model.style {
-			case .normal:
-				// Genuinely opaque, and genuinely *un-faded*.
-				//
-				// This used to be masked to clear at the bottom like the other two, which
-				// meant the one style whose whole promise is "solid black, indistinguishable
-				// from the cutout" was neither solid nor black below its first third. It
-				// looked washed next to the glass styles it was supposed to contrast with.
-				shape.fill(.black)
+		notchBackground(shape, faded: barIsTheDrop)
+	}
 
-			case .semiLiquidGlass:
-				// Dark, with the wallpaper's light coming through a blur. The slider moves
-				// how much — across a range you can actually see.
-				//
-				// The tint ran 0.55…0.90, a 35% band at the dark end, so dragging the
-				// slider from one stop to the other changed almost nothing and the control
-				// read as broken. It runs nearly the whole way now.
-				shape
-					.fill(.black.opacity(glassTint))
-					.background { shape.fill(.ultraThinMaterial) }
-					.mask { fade }
+	@ViewBuilder
+	private func notchBackground(_ panelShape: NotchPanelShape, faded: Bool) -> some View {
+		switch model.style {
+		case .normal:
+			// Genuinely opaque, and genuinely *un-faded*.
+			//
+			// This used to be masked to clear at the bottom like the other two, which
+			// meant the one style whose whole promise is "solid black, indistinguishable
+			// from the cutout" was neither solid nor black below its first third. It
+			// looked washed next to the glass styles it was supposed to contrast with.
+			panelShape.fill(.black)
 
-			case .liquidGlass:
-				// The real macOS 26 material — it refracts and picks up what is behind
-				// it rather than just being a dark tint over a blur.
-				liquidSurface(shape, outline: .panel(shape))
-					.mask { fade }
-			}
+		case .semiLiquidGlass:
+			// Dark, with the wallpaper's light coming through a blur. The slider moves
+			// how much — across a range you can actually see.
+			//
+			// The tint ran 0.55…0.90, a 35% band at the dark end, so dragging the
+			// slider from one stop to the other changed almost nothing and the control
+			// read as broken. It runs nearly the whole way now.
+			fadedMask(panelShape
+				.fill(.black.opacity(glassTint))
+				.background { panelShape.fill(.ultraThinMaterial) }, faded: faded)
+
+		case .liquidGlass:
+			// The real macOS 26 material — it refracts and picks up what is behind
+			// it rather than just being a dark tint over a blur.
+			fadedMask(liquidSurface(panelShape, outline: .panel(panelShape)), faded: faded)
+		}
+	}
+
+	@ViewBuilder
+	private func fadedMask<Content: View>(_ content: Content, faded: Bool) -> some View {
+		if faded {
+			content.mask { fade }
+		} else {
+			content
 		}
 	}
 
@@ -1278,19 +1476,20 @@ struct NotchCapsule: View {
 	/// glyph from — it can simply be drawn into the bar. That is the whole difference
 	/// between a status indicator and a sticker.
 	private var lockChip: some View {
-		Image(systemName: model.phase == .unlocked ? "lock.open.fill" : "lock.fill")
+		Image(systemName: (model.phase == .unlocked || model.phase == .opening) ? "lock.open.fill" : "lock.fill")
 			.accessibilityLabel(model.phase.markAccessibilityLabel)
+			// The shackle morphs rather than the glyph swapping, so it reads as one padlock
+			// opening rather than two icons exchanged.
+			.contentTransition(.symbolEffect(.replace.magic(fallback: .replace.downUp)))
+			.animation(reduceMotion ? nil : .snappy(duration: 0.3), value: model.phase == .opening)
+			// The one mechanical beat in an otherwise smooth sequence: a lock lets go all at
+			// once.
+			.symbolEffect(.bounce.up, options: .speed(0.9), value: model.phase == .unlocked)
 			.font(.system(size: 11, weight: .semibold))
 			// White, not green. This is the menu bar's own vocabulary — the padlock beside
 			// the cutout is a status glyph like the ones to its right, and those are never
 			// coloured. Green was borrowed from a confirmation panel that no longer exists.
 			.foregroundStyle(.white)
-			// The shackle morphs rather than the glyph swapping, so it reads as one padlock
-			// opening rather than two icons exchanged.
-			.contentTransition(.symbolEffect(.replace.magic(fallback: .replace.downUp)))
-			// The one mechanical beat in an otherwise smooth sequence: a lock lets go all at
-			// once.
-			.symbolEffect(.bounce.up, options: .speed(0.9), value: model.phase == .unlocked)
 			// No chip behind it.
 			//
 			// It briefly had one, added when the resting panel was hidden behind the housing
@@ -1327,15 +1526,8 @@ struct NotchCapsule: View {
 	/// wallpaper between them; a point of overlap guarantees they meet.
 	private var restingBarHeight: CGFloat { notchInset + 1 }
 
-	/// Narrower while resting, full width once it drops.
-	///
-	/// Deliberately smaller than the bar a notch app draws over the same area. Dynamic Lake
-	/// Pro's is about 276pt across and flush with the menu bar; ours resting inside that
-	/// disappears under it entirely, instead of peeking out a few points wider and lower and
-	/// reading as a second notch behind the first.
-	///
-	/// It still has to look right on its own, so this is a smaller version of the same shape
-	/// rather than nothing at all — rounded, ears either side of the housing, just tighter.
+	/// The resting bar spans the short wings and top flares around the cutout. The active
+	/// drop narrows back to the cutout's width, with extra width only for the top flares.
 	private var backgroundWidth: CGFloat {
 		// Going home: narrow to the cutout, so the whole shape ends up behind the housing.
 		//
@@ -1347,22 +1539,26 @@ struct NotchCapsule: View {
 		// Collapsing the width as well means the bar slides in behind the cutout and there is
 		// nothing left on screen to pop when the window goes.
 		guard expanded else { return cutoutWidth }
-		return isCompactPhase ? compactBarWidth : width
+		if isCompactPhase { return compactBarWidth }
+		return width + 2 * notchFlare
 	}
 
 	/// The bar at rest: the housing plus a short ear either side.
 	private var compactBarWidth: CGFloat {
-		min(width, cutoutWidth + 2 * Self.restingEar)
+		guard hasNotch, cutoutWidth > 0 else {
+			return min(width, cutoutWidth + 2 * NotchBarMetrics.wing)
+		}
+		return NotchBarMetrics.outerWidth(cutoutWidth: cutoutWidth)
 	}
-
-	/// Screen either side of the housing that the resting bar covers.
-	private static let restingEar: CGFloat = 36
 
 	/// The part of the panel that actually shows below the cutout.
 	private var visibleHeight: CGFloat { currentHeight - notchInset }
 
-	/// Whether the island is currently down out of the notch.
-	private var islandIsOut: Bool { isIsland && expanded }
+	/// Whether the floating shape is out of its resting state. The locked pill counts
+	/// as out, so locking does not fire the open/close animation alongside the morph.
+	private var islandIsOut: Bool {
+		model.shape == .island && (floatingIsLocked || showsDrop) && (expanded || model.isClosing)
+	}
 
 	/// True when the background shape is the panel that hangs below the housing, rather than
 	/// just the bar the padlock sits on.
@@ -1394,7 +1590,7 @@ struct NotchCapsule: View {
 		guard !isIsland else {
 			// Centred, because an island has no fade to stay clear of and no housing to sit
 			// under — it is a panel in its own right.
-			return notchInset + Self.islandGap + (islandHeight - glyphSide) / 2
+			return IslandMetrics.dynamicIslandTopInset + (islandHeight - glyphSide) / 2
 		}
 		return notchInset + max(6, (visibleHeight - glyphSide - Self.captionBand) / 2)
 	}
@@ -1405,3 +1601,5 @@ struct NotchCapsule: View {
 			.frame(width: glyphSide, height: glyphSide)
 	}
 }
+
+

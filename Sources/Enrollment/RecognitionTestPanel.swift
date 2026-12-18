@@ -22,6 +22,7 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 	let next: () -> Void
 	let reset: () -> Void
 	var onSetup: (() -> Void)? = nil
+	var cameraControls: AnyView? = nil
 	@ViewBuilder var camera: () -> CameraContent
 	@ViewBuilder var companion: () -> CompanionContent
 	@Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -38,6 +39,9 @@ struct RecognitionTestPanel<CameraContent: View, CompanionContent: View>: View {
 						.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 						.overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.separator))
 						.overlay(alignment: .bottomLeading) { statusPill.padding(14) }
+						.overlay(alignment: .topLeading) {
+							if let cameraControls { cameraControls.padding(12) }
+						}
 						.overlay(alignment: .topTrailing) {
 							InfoButton(title: "Just a recognition test") {
 								Text("This window checks your face and a movement. It never enters a password or unlocks your Mac. Movement complete is not an authentication result.")

@@ -88,8 +88,11 @@ final class AppLockRecognizer {
 			onScanState?(.unavailable(reason: "Face not set up. Use your password."))
 			return
 		}
-		guard let pinnedCamera = store.pinnedCameraID, !pinnedCamera.isEmpty else {
-			Self.logger.error("App Lock scan unavailable: no pinned camera")
+		let allowExternal = Preferences.shared.allowExternalCamera
+		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
+		let choices = store.unlockCameras(allowExternal: allowExternal, available: available)
+		guard !choices.isEmpty else {
+			Self.logger.error("App Lock scan unavailable: no enrolled camera available")
 			onScanState?(.unavailable(reason: "No camera selected. Use your password."))
 			return
 		}
@@ -111,19 +114,23 @@ final class AppLockRecognizer {
 		}
 		let started = ContinuousClock.now
 		var failures = 0
+		var choiceIndex = 0
 		while !Task.isCancelled, started.duration(to: .now) < Self.lookingLimit {
-			switch await scanOnce(bundleID: bundleID, shield: shield, pinnedCamera: pinnedCamera,
+			let choice = choices[choiceIndex]
+			switch await scanOnce(bundleID: bundleID, shield: shield, choice: choice,
 				detector: detector, warmUp: warmUp) {
 			case .unlocked, .cancelled:
 				return
 			case .noMatch:
 				failures = 0
+				choiceIndex = (choiceIndex + 1) % choices.count
 			case .cameraProblem:
 				failures += 1
 				if failures >= Self.cameraRetries {
 					onScanState?(.unavailable(reason: "Camera unavailable. Use your password."))
 					return
 				}
+				choiceIndex = (choiceIndex + 1) % choices.count
 				// A camera that hiccups usually comes back after a beat; keep the
 				// caption on "Looking for you" rather than flashing an error.
 				try? await Task.sleep(for: .milliseconds(400))
@@ -141,8 +148,11 @@ final class AppLockRecognizer {
 	private enum ScanOutcome { case unlocked, cancelled, noMatch, cameraProblem }
 
 	/// One camera session: looks until a match, a camera problem, or the search window.
-	private func scanOnce(bundleID: String, shield: AppLockShield, pinnedCamera: String,
+	private func scanOnce(bundleID: String, shield: AppLockShield, choice: UnlockCamera,
 		detector: AntiSpoofGate, warmUp: Task<Void, Never>) async -> ScanOutcome {
+		let pinnedCamera = choice.cameraID
+		let enrolledFaces = store.faces.filter { $0.isEnabled && choice.faceIDs.contains($0.id) }
+		guard !pinnedCamera.isEmpty, !enrolledFaces.isEmpty else { return .noMatch }
 		SceneBrightness.reset()
 		let camera = CameraController(accessScope: .lockScreen, allowsBystanders: false)
 		let alreadyHeld = ForegroundCameraClaim.shared.appLockIsScanning
@@ -167,7 +177,7 @@ final class AppLockRecognizer {
 		onScanState?(.scanning)
 		let evaluator = UnlockFrameEvaluator(
 			embedder: store.embedder,
-			faces: store.faces.filter(\.isEnabled),
+			faces: enrolledFaces,
 			antiSpoof: detector)
 		var frames = RecognitionFrameGate()
 		var hold = RecognitionMatchHold()

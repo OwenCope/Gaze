@@ -14,8 +14,7 @@ final class PresenceWatcher {
 
 	private static let logger = Logger(subsystem: "com.gazeunlock.Gaze", category: "Presence")
 
-	private static let armIdle = PresenceCheckSchedule.idleRequired
-	private static let tick: Duration = .seconds(15)
+	private static let tick: Duration = .seconds(1)
 	private static let absenceRequired: Duration = .seconds(4)
 	private static let startupAllowance: Duration = .seconds(6)
 	private static let sampleInterval: Duration = .milliseconds(800)
@@ -58,7 +57,8 @@ final class PresenceWatcher {
 	// MARK: - The check
 
 	private func tickOnce() async {
-		guard schedule.permits(idleSeconds: Self.idleSeconds(), at: .now),
+		guard schedule.permits(idleSeconds: Self.idleSeconds(),
+			requiredIdle: Preferences.shared.walkAwayDelay, at: .now),
 			confirmationGeneration == nil else { return }
 		let session = AutofillSessionLease()
 		defer { session.invalidate() }
@@ -92,17 +92,55 @@ final class PresenceWatcher {
 			cancelled: Task.isCancelled,
 			generationCurrent: expected == generation,
 			sessionUnlockedAndActive: session.isValid,
-			inputIdle: Self.idleSeconds() >= Self.armIdle,
+			inputIdle: Self.idleSeconds() >= Preferences.shared.walkAwayDelay,
 			displayAssertionHeld: Self.displaySleepIsPrevented(),
 			absenceProven: absenceProven)
 	}
 
+	private enum AbsenceAttempt {
+		case proven(ContinuousClock.Instant)
+		case present
+		case cameraUnavailable
+		case stopped
+	}
+
+	/// Cameras to try for presence, newest enrolled camera first so a USB webcam
+	/// used for enrolment is checked before an unrelated built-in camera. Any
+	/// remaining trusted camera is a fallback when that camera is unplugged.
+	private func cameraCandidates() -> [String] {
+		let allowExternal = Preferences.shared.allowExternalCamera
+		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
+		let enrolled = store.unlockCameras(allowExternal: allowExternal, available: available)
+			.map(\.cameraID)
+		return enrolled + available.filter { !enrolled.contains($0) }
+	}
+
 	private func confirmedAbsence(generation expected: UInt64, session: AutofillSessionLease) async -> ContinuousClock.Instant? {
+		let candidates = cameraCandidates()
+		guard !candidates.isEmpty else { return nil }
+		let startedAt = ContinuousClock.now
+		let deadline = startedAt.advanced(by: Self.startupAllowance + Self.absenceRequired)
+		for cameraID in candidates {
+			guard ContinuousClock.now < deadline else { return nil }
+			switch await absence(on: cameraID, generation: expected, session: session,
+				startedAt: startedAt, deadline: deadline) {
+			case .proven(let capturedAt):
+				return capturedAt
+			case .present, .stopped:
+				return nil
+			case .cameraUnavailable:
+				continue
+			}
+		}
+		return nil
+	}
+
+	private func absence(on cameraID: String, generation expected: UInt64,
+		session: AutofillSessionLease, startedAt: ContinuousClock.Instant,
+		deadline: ContinuousClock.Instant) async -> AbsenceAttempt {
 		let camera = CameraController()
 		activeCamera = camera
-		let startedAt = ContinuousClock.now
-		let evidenceDeadline = startedAt.advanced(by: Self.startupAllowance)
-		let deadline = evidenceDeadline.advanced(by: Self.absenceRequired)
+		let evidenceDeadline = min(ContinuousClock.now.advanced(by: Self.startupAllowance), deadline)
 		var gate = PresenceAbsenceGate(requiredAbsence: Self.seconds(Self.absenceRequired))
 		var verdict = PresenceAbsenceGate.Verdict.needMore
 		var receivedFrame = false
@@ -121,9 +159,8 @@ final class PresenceWatcher {
 		}
 		session.onInvalidation = { [weak camera] in camera?.stop() }
 		var startupFinished = false
-		let pinnedCamera = Preferences.shared.requireBuiltInCamera ? store.pinnedCameraID : nil
 		let startup = Task {
-			await camera.start(pinnedDeviceID: pinnedCamera)
+			await camera.start(pinnedDeviceID: cameraID)
 			startupFinished = true
 		}
 		defer {
@@ -135,20 +172,23 @@ final class PresenceWatcher {
 		}
 
 		while ContinuousClock.now < deadline {
-			guard decision(generation: expected, session: session, absenceProven: true).allowsLock else { return nil }
-			if startupFinished && camera.state != .running { return nil }
-			if verdict == .present { return nil }
+			guard decision(generation: expected, session: session, absenceProven: true).allowsLock else { return .stopped }
+			if startupFinished && (camera.state != .running || camera.boundDeviceID != cameraID) {
+				return .cameraUnavailable
+			}
+			if verdict == .present { return .present }
 			if verdict == .absent {
 				guard camera.state == .running, camera.absence == .noFace,
-					let capturedAt = camera.lastFrameCapturedAt else { return nil }
+					let capturedAt = camera.lastFrameCapturedAt else { return .cameraUnavailable }
 				let now = ContinuousClock.now
-				return capturedAt <= now && capturedAt.duration(to: now) <= CameraFrameLease.maximumAge ? capturedAt : nil
+				return capturedAt <= now && capturedAt.duration(to: now) <= CameraFrameLease.maximumAge
+					? .proven(capturedAt) : .cameraUnavailable
 			}
-			if !receivedFrame && ContinuousClock.now >= evidenceDeadline { return nil }
+			if !receivedFrame && ContinuousClock.now >= evidenceDeadline { return .cameraUnavailable }
 			do { try await Task.sleep(for: Self.sampleInterval) }
-			catch { return nil }
+			catch { return .stopped }
 		}
-		return nil
+		return .stopped
 	}
 
 	private static func sampleKind(_ absence: FaceAbsence?) -> PresenceAbsenceGate.Sample {

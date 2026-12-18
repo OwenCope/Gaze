@@ -171,7 +171,9 @@ final class AdminPromptApproval {
 				case kAXButtonRole:
 					if usePasswordButton == nil {
 						let title = string(element, kAXTitleAttribute) ?? string(element, kAXDescriptionAttribute)
-						if title == "Use Password…" || title == "Use Password..." { usePasswordButton = element }
+						if title == "Use Password…" || title == "Use Password..." || title == "Use Password" || title == "Use Password Once" {
+							usePasswordButton = element
+						}
 					}
 				default: break
 				}
@@ -466,7 +468,9 @@ final class AdminPromptApproval {
 			let def, CFGetTypeID(def) == AXUIElementGetTypeID() {
 			return def as! AXUIElement
 		}
-		let titles: Set<String> = ["Allow Access", "OK", "Unlock", "Install Software", "Modify Configuration"]
+		let titles: Set<String> = ["Allow Access", "Allow", "Allow Once", "OK", "Unlock", "Unlock Settings",
+			"Install Software", "Modify Configuration", "Modify Settings", "Authenticate", "Add Helper",
+			"Enter Password", "Use Password", "Turn On", "Change"]
 		var titled: AXUIElement?
 		var marked: AXUIElement?
 		walk(window, depth: 0) { element in

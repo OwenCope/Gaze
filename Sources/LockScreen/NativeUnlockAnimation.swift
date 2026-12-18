@@ -14,6 +14,88 @@ import SwiftUI
 /// is black too — but on the glass styles a plain video layer would put a hard black
 /// square on a translucent panel, which is the one thing that would give the setting away
 /// as an add-on rather than part of the notch.
+/// Keeps the native clips open and ready for the whole lock attempt.
+///
+/// Creating and buffering an `AVPlayerItem` when the unlock lands made the success
+/// animation arrive late and left the mark blank while the file opened. The clips are
+/// tiny and muted, so they are opened once and shared by every panel's player layer;
+/// switching phases only swaps which ready player the layer shows.
+@MainActor
+final class NativeClipCache {
+
+	static let shared = NativeClipCache()
+
+	private final class Entry {
+		let player: AVQueuePlayer
+		var looper: AVPlayerLooper?
+		var users = 0
+
+		init(player: AVQueuePlayer, looper: AVPlayerLooper?) {
+			self.player = player
+			self.looper = looper
+		}
+	}
+
+	private var entries: [URL: Entry] = [:]
+
+	private init() {}
+
+	/// Opens and buffers every clip for a colour before its phase can need it.
+	func prepare(colour: Preferences.UnlockAnimationColour) {
+		for clip in [NativeUnlockAssets.Clip.idle, .success, .failure] {
+			guard let url = clip.url(colour: colour) else { continue }
+			_ = entry(for: url, looping: clip.isLooping)
+		}
+	}
+
+	/// A ready player for `url`, opened on first use if it was not prepared.
+	func acquire(url: URL, looping: Bool) -> AVQueuePlayer {
+		let entry = entry(for: url, looping: looping)
+		entry.users += 1
+		return entry.player
+	}
+
+	func release(url: URL) {
+		guard let entry = entries[url] else { return }
+		entry.users = max(0, entry.users - 1)
+		guard entry.users == 0 else { return }
+		entry.player.pause()
+		// Put a finished clip back on its first frame now, so the next unlock
+		// does not have to wait for a seek before playing it.
+		if entry.looper == nil { entry.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
+	}
+
+	private func entry(for url: URL, looping: Bool) -> Entry {
+		if let existing = entries[url] { return existing }
+		let player = AVQueuePlayer()
+		player.isMuted = true
+		// Nothing on the lock screen makes a sound, and a player that ducks the user's
+		// music in order to play silence is a thing real apps do.
+		player.audiovisualBackgroundPlaybackPolicy = .pauses
+		// Start on the first frame rather than waiting for a stall estimate: these are
+		// local clips that are already buffered.
+		player.automaticallyWaitsToMinimizeStalling = false
+
+		var looper: AVPlayerLooper?
+		if looping {
+			// A looper rather than seeking on `didPlayToEndTime`: the notification
+			// approach leaves a frame or two of nothing at the seam, which on a
+			// three-second idle loop is a stutter every three seconds.
+			looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+		} else {
+			// Pause on the last frame rather than cutting to black. The success clip
+			// ends on the tick and the failure clip on the mark dismissing itself,
+			// and both endings are the part worth reading.
+			player.actionAtItemEnd = .pause
+			player.insert(AVPlayerItem(url: url), after: nil)
+		}
+
+		let entry = Entry(player: player, looper: looper)
+		entries[url] = entry
+		return entry
+	}
+}
+
 enum NativeUnlockAssets {
 
 	/// Which clip a phase plays.
@@ -63,7 +145,7 @@ enum NativeUnlockAssets {
 			return .success
 		case .notRecognised, .spoofRejected, .unavailable:
 			return .failure
-		case .locked, .scanning, .challenge, .pending:
+		case .locked, .scanning, .challenge, .pending, .opening:
 			return .idle
 		}
 	}
@@ -101,7 +183,10 @@ struct NotchFaceMark: View {
 		// position: measurably up and to the right, and nothing to do with either
 		// animation. One mark for the whole prompt, so the pose it stops on is the pose it
 		// keeps animating from.
-		if usesNativeAnimation && isChallenge {
+		// Keep one mark from the idle scan through every prompt beat and the wait for
+		// macOS. Swapping to the video clip for the wait cut the face out for a moment
+		// while the file opened, and it was most visible right after a movement.
+		if usesNativeAnimation && (isChallenge || isScanning || phase == .pending) {
 			NativeMovementMark(phase: phase, colour: colour, active: active)
 		} else if let clip {
 			NativeUnlockAnimation(clip: clip, colour: colour, phase: phase, active: active)
@@ -115,6 +200,8 @@ struct NotchFaceMark: View {
 		if case .challenge = phase { return true }
 		return false
 	}
+
+	private var isScanning: Bool { phase == .scanning }
 
 	/// The clip this phase plays, or nil to draw the head instead.
 	///
@@ -190,6 +277,8 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 	func makeNSView(context: Context) -> NSView {
 		let view = PlayerHostingView()
 		view.wantsLayer = true
+		// A reused hosting view must not keep an older player's layer in front of the new one.
+		view.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
 
 		let layer = AVPlayerLayer()
 		layer.videoGravity = .resizeAspect
@@ -205,65 +294,61 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 		view.layer?.addSublayer(layer)
 
 		context.coordinator.layer = layer
-		context.coordinator.load(url: url, looping: looping)
+		context.coordinator.show(url: url, looping: looping, active: active)
 		return view
+	}
+
+	/// Detaches the layer when the view leaves the hierarchy. The shared player stays
+	/// prepared, so the next phase does not have to open and buffer the clip again.
+	static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+		coordinator.teardown()
+		nsView.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
 	}
 
 	func updateNSView(_ nsView: NSView, context: Context) {
 		let coordinator = context.coordinator
 		if coordinator.url != url || coordinator.looping != looping {
-			coordinator.load(url: url, looping: looping)
+			coordinator.show(url: url, looping: looping, active: active)
+		} else {
+			coordinator.setActive(active)
 		}
-		// Paused, never torn down. The panel goes compact between phases, and a rebuild
-		// on every one of those would restart the clip from frame zero each time.
-		if active { coordinator.player?.play() } else { coordinator.player?.pause() }
 	}
 
-	/// Holds the player, its looper, and the layer they draw into.
-	///
-	/// Without a strong reference to the looper it is collected as soon as `makeNSView`
-	/// returns and the clip plays exactly once.
+	/// Holds the layer and which shared player it is showing.
+	@MainActor
 	final class Coordinator {
-		var player: AVQueuePlayer?
-		var looper: AVPlayerLooper?
 		var layer: AVPlayerLayer?
 		var url: URL?
 		var looping: Bool?
+		private var attachedURL: URL?
+		private var player: AVQueuePlayer?
 
-		func load(url: URL, looping: Bool) {
-			teardown()
+		func show(url: URL, looping: Bool, active: Bool) {
 			self.url = url
 			self.looping = looping
-
-			let player = AVQueuePlayer()
-			player.isMuted = true
-			// Nothing on the lock screen makes a sound, and a player that ducks the user's
-			// music in order to play silence is a thing real apps do.
-			player.audiovisualBackgroundPlaybackPolicy = .pauses
-
-			if looping {
-				// A looper rather than seeking on `didPlayToEndTime`: the notification
-				// approach leaves a frame or two of nothing at the seam, which on a
-				// three-second idle loop is a stutter every three seconds.
-				looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-			} else {
-				// Pause on the last frame rather than cutting to black. The success clip
-				// ends on the tick and the failure clip on the mark dismissing itself,
-				// and both endings are the part worth reading.
-				player.actionAtItemEnd = .pause
-				player.insert(AVPlayerItem(url: url), after: nil)
+			if attachedURL != url {
+				if let attachedURL { NativeClipCache.shared.release(url: attachedURL) }
+				let next = NativeClipCache.shared.acquire(url: url, looping: looping)
+				attachedURL = url
+				player = next
+				// A reused clip must start from its first frame. A prepared clip is
+				// already at zero, so the common case avoids an extra seek.
+				if !looping, CMTimeCompare(next.currentTime(), .zero) != 0 {
+					next.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+				}
+				layer?.player = next
 			}
-
-			self.player = player
-			layer?.player = player
-			player.play()
+			setActive(active)
 		}
 
-		private func teardown() {
-			looper?.disableLooping()
-			looper = nil
-			player?.pause()
-			player?.removeAllItems()
+		func setActive(_ active: Bool) {
+			guard let player else { return }
+			if active { player.play() } else { player.pause() }
+		}
+
+		func teardown() {
+			if let attachedURL { NativeClipCache.shared.release(url: attachedURL) }
+			attachedURL = nil
 			player = nil
 			layer?.player = nil
 		}

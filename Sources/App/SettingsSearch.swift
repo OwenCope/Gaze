@@ -72,6 +72,14 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			section: "unlockSection"
 		),
 		SettingsSearchItem(
+			id: "scan-triggers",
+			title: "Start a scan automatically",
+			subtitle: "Choose when Gaze starts scanning automatically",
+			keywords: ["scan", "scanning", "start", "automatic", "wake", "lock", "space", "hover", "screen saver", "trigger"],
+			pane: "face",
+			section: "unlockSection"
+		),
+		SettingsSearchItem(
 			id: "app-lock",
 			title: "App Lock",
 			subtitle: "Apps you choose ask for your face before they open",
@@ -102,6 +110,14 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			keywords: ["finder", "right-click", "right click", "contextual", "menu", "extension", "lock", "apps"],
 			pane: "apps",
 			section: "appLockOptionsSection"
+		),
+		SettingsSearchItem(
+			id: "password-autofill",
+			title: "Apple Password Prompts",
+			subtitle: "Answer Apple password prompts with your Mac password after a face check",
+			keywords: ["autofill", "auto-fill", "fill", "password", "passwords", "apple passwords", "icloud keychain", "touch id", "use password", "login", "lid", "closed", "prompt", "permissions", "system settings", "administrator", "admin", "sign in", "unlock"],
+			pane: "passwords",
+			section: "passwordsSection"
 		),
 		SettingsSearchItem(
 			id: "camera-permission",

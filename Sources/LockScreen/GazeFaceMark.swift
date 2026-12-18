@@ -16,7 +16,7 @@ enum GazeFaceMotion: Equatable {
 
 	init(phase: NotchCapsuleModel.Phase) {
 		switch phase {
-		case .locked, .unlocked, .pending: self = .resting
+		case .locked, .unlocked, .pending, .opening: self = .resting
 		case .scanning: self = .scanning
 		case .success: self = .accepted
 		case .notRecognised, .spoofRejected, .unavailable: self = .rejected

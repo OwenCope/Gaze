@@ -50,12 +50,26 @@ final class FaceApprovalCheck {
 
 	var isBusy: Bool { busy }
 
+	/// The cameras to try, with the faces allowed on each. Same rules as the
+	/// lock screen: grouped by enrolment camera when external cameras are on.
+	private func cameraChoices() -> [UnlockCamera] {
+		let allowExternal = Preferences.shared.allowExternalCamera
+		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
+		return store.unlockCameras(allowExternal: allowExternal, available: available)
+	}
+
 	/// Whether a check could run now, without starting one.
 	var isReady: Bool {
 		!busy && store.isEnrolled && !store.isCorrupted && UnlockGuard.embedderBlocker() == nil
-			&& store.pinnedCameraID?.isEmpty == false && lockout.mayAttempt()
+			&& !cameraChoices().isEmpty && lockout.mayAttempt()
 			&& !Preferences.shared.isPaused && SpoofDetector.isAvailable
 			&& AutofillConsoleSession.current() != nil
+	}
+
+	private struct CameraCandidate {
+		let choice: UnlockCamera
+		let camera: CameraController
+		let started: Task<Void, Never>
 	}
 
 	/// Runs the check.
@@ -72,7 +86,11 @@ final class FaceApprovalCheck {
 	///     closes without a tick.
 	func run(subject: String, details: Details? = nil, isStillWanted: @escaping @MainActor () -> Bool,
 		onApproved: @MainActor () async -> Bool) async -> Outcome {
-		guard isReady, let pinnedCamera = store.pinnedCameraID else { return .unavailable }
+		guard isReady else { return .unavailable }
+		let allowExternal = Preferences.shared.allowExternalCamera
+		let available = CameraDevice.candidates(allowExternal: allowExternal).map(\.uniqueID)
+		let choices = store.unlockCameras(allowExternal: allowExternal, available: available)
+		guard let firstChoice = choices.first else { return .unavailable }
 		let detector = AntiSpoofGate(spoof: SpoofDetector.shared)
 		guard detector.isActive else { return .unavailable }
 		let session = AutofillSessionLease()
@@ -81,7 +99,6 @@ final class FaceApprovalCheck {
 		defer { busy = false; session.invalidate() }
 
 		let faceIDs = store.faces.filter(\.isEnabled).map(\.id)
-		let camera = CameraController()
 		let panel = self.panel ?? NotchCapsuleController(usesLockScreenSpace: false)
 		self.panel = panel
 		var finished = false
@@ -92,14 +109,28 @@ final class FaceApprovalCheck {
 			sheet.show(details, onDismiss: { dismissed = true })
 		}
 		let sheet = detailsPanel
-		session.onInvalidation = { camera.stop(); panel.hide(); sheet?.hide() }
-		defer { session.onInvalidation = nil; camera.stop(); sheet?.hide(); if !finished { panel.hide() } }
+		let candidates: [CameraCandidate] = choices.map { choice in
+			let camera = CameraController()
+			let started = Task { await camera.start(pinnedDeviceID: choice.cameraID) }
+			return CameraCandidate(choice: choice, camera: camera, started: started)
+		}
+		func stopCameras() {
+			for candidate in candidates { candidate.camera.stop() }
+		}
+		session.onInvalidation = { stopCameras(); panel.hide(); sheet?.hide() }
+		defer { session.onInvalidation = nil; stopCameras(); sheet?.hide(); if !finished { panel.hide() } }
 
+		var pinnedCamera = firstChoice.cameraID
+		var enrolledFaces = firstChoice.faceIDs
 		var lastWantedCheck = ContinuousClock.now
 		var wanted = true
 		func current() -> Bool {
 			guard !dismissed, !Task.isCancelled, session.isValid, !store.isCorrupted, !Preferences.shared.isPaused,
-				store.faces.filter(\.isEnabled).map(\.id) == faceIDs, store.pinnedCameraID == pinnedCamera,
+				store.faces.filter(\.isEnabled).map(\.id) == faceIDs,
+				Preferences.shared.allowExternalCamera == allowExternal,
+				let activeChoice = store.unlockCameras(allowExternal: allowExternal, available: available)
+					.first(where: { $0.cameraID == pinnedCamera }),
+				activeChoice.faceIDs == enrolledFaces,
 				!lockout.isLockedOut else { return false }
 			// Checked twice a second, not per frame: a slow check here starves the camera.
 			if lastWantedCheck.duration(to: .now) > .milliseconds(500) {
@@ -111,24 +142,71 @@ final class FaceApprovalCheck {
 		guard current() else { return .cancelled }
 		panel.show(phase: .scanning)
 		Self.logger.notice("Face approval started.")
-		await camera.start(pinnedDeviceID: pinnedCamera)
+		var selectedIndex: Int?
+		let selectionDeadline = ContinuousClock.now.advanced(by: .seconds(5))
+		var allSettledAt: ContinuousClock.Instant?
+		while current(), ContinuousClock.now < selectionDeadline {
+			if let index = candidates.firstIndex(where: { candidate in
+				candidate.camera.state == .running
+					&& candidate.camera.boundDeviceID == candidate.choice.cameraID
+					&& candidate.camera.sample != nil
+			}) {
+				selectedIndex = index
+				break
+			}
+			let allSettled = candidates.allSatisfy { candidate in
+				if case .idle = candidate.camera.state { return false }
+				return true
+			}
+			if allSettled {
+				let now = ContinuousClock.now
+				let since = allSettledAt ?? now
+				allSettledAt = since
+				// With several cameras, give their first frames a brief moment so a
+				// face on a camera that is not first in line wins without a fallback.
+				let grace: Duration = candidates.count > 1 ? .milliseconds(350) : .zero
+				if since.duration(to: now) >= grace {
+					selectedIndex = candidates.firstIndex(where: {
+						$0.camera.state == .running && $0.camera.boundDeviceID == $0.choice.cameraID
+					})
+					break
+				}
+			} else {
+				allSettledAt = nil
+			}
+			try? await Task.sleep(for: .milliseconds(30))
+		}
+		guard let initialIndex = selectedIndex, current() else {
+			Self.logger.notice("Face approval stopped before scanning: camera unavailable")
+			return .cancelled
+		}
+		var choiceIndex = initialIndex
+		let active = candidates[choiceIndex]
+		pinnedCamera = active.choice.cameraID
+		enrolledFaces = active.choice.faceIDs
+		var camera = active.camera
+		await active.started.value
 		guard current(), camera.state == .running, camera.boundDeviceID == pinnedCamera else {
 			Self.logger.notice("Face approval stopped before scanning: camera=\(String(describing: camera.state), privacy: .public)")
 			return .cancelled
 		}
 
-		let evaluator = UnlockFrameEvaluator(embedder: store.embedder, faces: store.faces.filter(\.isEnabled), antiSpoof: detector)
-		// Always a nod: it reads as "yes", and it is the one movement nobody makes by
-		// accident while reading something else on screen.
-		let challenge = LivenessChallenge(action: .nod, allowsLook: false)
-		// Exactly one movement, whatever the lock-screen setting: the nod is consent.
-		var gate = UnlockChallengeGate(requiredActions: 1)
+		var evaluator = UnlockFrameEvaluator(embedder: store.embedder,
+			faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) }, antiSpoof: detector)
+		// One random movement when movements are enabled. With no movement setting,
+		// the face hold and photo check are the whole approval.
+		let movementEnabled = Preferences.shared.unlockMovementCount != .none
+		let challenge = LivenessChallenge(allowsLook: false)
+		var gate = UnlockChallengeGate(requiredActions: movementEnabled ? 1 : 0)
 		var frames = RecognitionFrameGate()
 		var hold = RecognitionMatchHold()
 		var lastContinuity: UInt64?
+		var lastFaceAt = ContinuousClock.now
+		/// Stop looking when nobody is in front of the camera for this long.
+		let absenceTimeout: Duration = .seconds(10)
 		let deadline = ContinuousClock.now.advanced(by: .seconds(30))
 		var returning = false
-		let consentPrompt = "Nod to approve: \(subject)"
+		let consentPrompt = challenge.action.prompt
 		func restart() {
 			hold.reset(); challenge.reset(); gate.reset()
 			if returning || gate.isPresented { panel.update(phase: .scanning) }
@@ -148,10 +226,50 @@ final class FaceApprovalCheck {
 			case .fresh(let continuous): if !continuous { restart() }
 			}
 			guard !gate.expired(at: .now) else {
-				Self.logger.notice("Face approval failed: no nod in time.")
+				Self.logger.notice("Face approval failed: no movement in time.")
 				lockout.recordFailure()
 				return .failed
 			}
+			// A wrong camera sees nobody when the user sits in front of another
+			// enrolled camera. Try the next one instead of waiting out the check.
+			if camera.faceMissing || camera.sample == nil {
+				if lastFaceAt.duration(to: .now) >= absenceTimeout {
+					Self.logger.notice("Face approval stopped: nobody in front of the camera.")
+					return .cancelled
+				}
+				if lastFaceAt.duration(to: .now) >= .seconds(2), choiceIndex + 1 < candidates.count {
+					var switched = false
+					while choiceIndex + 1 < candidates.count {
+						let nextIndex = choiceIndex + 1
+						let nextCandidate = candidates[nextIndex]
+						let next = nextCandidate.choice
+						await nextCandidate.started.value
+						guard current() else { return .cancelled }
+						choiceIndex = nextIndex
+						guard nextCandidate.camera.state == .running,
+							nextCandidate.camera.boundDeviceID == next.cameraID else { continue }
+						camera.stop()
+						camera = nextCandidate.camera
+						pinnedCamera = next.cameraID
+						enrolledFaces = next.faceIDs
+						evaluator = UnlockFrameEvaluator(embedder: store.embedder,
+							faces: store.faces.filter { $0.isEnabled && enrolledFaces.contains($0.id) },
+							antiSpoof: detector)
+						frames = RecognitionFrameGate()
+						hold = RecognitionMatchHold()
+						challenge.reset()
+						gate.reset()
+						returning = false
+						lastContinuity = nil
+						panel.update(phase: .scanning)
+						Self.logger.notice("No face on this camera; using the next camera: \(next.cameraID, privacy: .public).")
+						switched = true
+						break
+					}
+					if switched { continue }
+				}
+			}
+			if camera.sample != nil { lastFaceAt = .now }
 			guard let sample = camera.sample, FrameQuality.rejection(sample) == nil,
 				let capturedAt = camera.lastFrameCapturedAt else { restart(); continue }
 			let frameID = camera.frameID
@@ -203,8 +321,8 @@ final class FaceApprovalCheck {
 			guard await onApproved() else { return .cancelled }
 			lockout.recordSuccess()
 			finished = true
-			panel.update(phase: .success)
-			panel.hide(after: 0.9)
+			panel.update(phase: .unlocked)
+			panel.hide(after: LockWatcher.unlockAnimationDuration)
 			Self.logger.notice("Face approval approved.")
 			return .approved
 		}
@@ -282,7 +400,7 @@ private struct ApprovalDetailsView: View {
 				}
 			}
 			HStack {
-				Text("Nod to approve")
+				Text("Approve with your face")
 					.font(.system(size: 11, weight: .medium))
 					.foregroundStyle(.secondary)
 				Spacer(minLength: 12)

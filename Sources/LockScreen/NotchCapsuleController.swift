@@ -150,6 +150,13 @@ final class NotchCapsuleController {
 	}
 
 	private func configure(_ model: NotchCapsuleModel, on screen: NSScreen, phase: NotchCapsuleModel.Phase) {
+		if Preferences.shared.nativeUnlockAnimation {
+			// Open and buffer the clips while the camera and face scan run, so the
+			// success animation is ready the moment macOS confirms the unlock.
+			NativeClipCache.shared.prepare(colour: Preferences.shared.unlockAnimationColour)
+		}
+		model.isClosing = false
+		model.isFadingOut = false
 		model.phase = phase
 		model.lightBehind = WallpaperBrightness.isLight(on: screen)
 		model.style = Preferences.shared.notchStyle
@@ -181,11 +188,47 @@ final class NotchCapsuleController {
 		syncLookTarget(for: phase)
 	}
 
+	/// Whether the pointer is inside the idle lock-screen pill. The capsule window is
+	/// click-through, so hover is read from the pointer's screen position rather than
+	/// from mouse events on the window.
+	func isPointerOverLockedIsland() -> Bool {
+		guard !panels.isEmpty else { return false }
+		let pointer = NSEvent.mouseLocation
+		let width = IslandMetrics.lockedIslandWidth
+		let height = IslandMetrics.dynamicIslandHeight
+		let top = IslandMetrics.dynamicIslandTopInset
+		for panel in panels where panel.model.phase == .locked && panel.window?.isVisible == true {
+			guard let screen = NSScreen.screens.first(where: { Self.displayID(of: $0) == panel.screenID })
+			else { continue }
+			if NotchMetrics.hasNotch(on: screen) {
+				let cutout = NotchMetrics.width(on: screen) ?? 180
+				let barWidth = min(screen.frame.width, NotchBarMetrics.outerWidth(cutoutWidth: cutout))
+				let barHeight = NotchMetrics.height(on: screen) + 1
+				let bar = CGRect(
+					x: screen.frame.midX - barWidth / 2,
+					y: screen.frame.maxY - barHeight,
+					width: barWidth, height: barHeight)
+				if bar.contains(pointer) { return true }
+				continue
+			}
+			let pill = CGRect(
+				x: screen.frame.midX - width / 2,
+				y: screen.frame.maxY - top - height,
+				width: width, height: height)
+			if pill.contains(pointer) { return true }
+		}
+		return false
+	}
+
 	/// Mirrors the panel on the public status feed. The movement is read back from the
 	/// prompt's symbol and hint because the phase carries no other record of it.
 	private static func broadcast(_ phase: NotchCapsuleModel.Phase) {
 		switch phase {
-		case .locked, .unlocked:
+		case .locked:
+			// Back to the resting padlock: the scan has stopped even when nobody
+			// was found, so other islands (DynamicLake, Atoll) close too.
+			GazeStatusBroadcast.scanStopped()
+		case .unlocked, .opening:
 			break
 		case .scanning:
 			GazeStatusBroadcast.scanStarted()
@@ -251,8 +294,8 @@ final class NotchCapsuleController {
 		case .challenge(let prompt, _, _, _, _, _):
 			text = prompt.isEmpty ? nil : prompt
 		case .pending:
-			text = "Waiting for macOS"
-		case .success, .unlocked:
+			text = nil
+		case .success, .unlocked, .opening:
 			text = "Unlocked"
 		}
 		guard let text else { return }
@@ -281,21 +324,56 @@ final class NotchCapsuleController {
 
 			self.expansionTask?.cancel()
 			self.expansionTask = nil
-			for panel in self.panels { panel.model.isExpanded = false }
+			let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+			let isPill = { (model: NotchCapsuleModel) in
+				if model.phase == .locked || model.phase == .opening { return true }
+				let minimal = model.shape == .dynamicIsland
+					|| (model.shape == .attached && model.isMinimalized)
+				return minimal && model.phase == .unlocked
+			}
+			let collapses = { (model: NotchCapsuleModel) in
+				model.shape == .island || (model.shape == .attached && model.isMinimalized)
+			}
+			let needsCollapse = !reduceMotion && self.panels.contains {
+				collapses($0.model) && !isPill($0.model)
+			}
+			for panel in self.panels {
+				panel.model.isClosing = true
+				panel.model.isExpanded = false
+				// A pill that is already formed fades straight away.
+				if reduceMotion || !collapses(panel.model) || isPill(panel.model) {
+					panel.model.isFadingOut = true
+				}
+			}
 
-			let teardownDelay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-				? 0 : NotchAnimation.teardownDelay
-			do {
-				try await Task.sleep(for: .seconds(teardownDelay))
-			} catch { return }
+			let collapseDelay = needsCollapse && !reduceMotion ? NotchAnimation.islandCollapseDuration : 0
+			if collapseDelay > 0 {
+				do { try await Task.sleep(for: .seconds(collapseDelay)) } catch { return }
+				for panel in self.panels where collapses(panel.model) && !isPill(panel.model) {
+					panel.model.isFadingOut = true
+				}
+			}
+			let totalDelay = reduceMotion ? 0 : max(
+				NotchAnimation.teardownDelay,
+				needsCollapse ? NotchAnimation.islandCollapseDuration
+					+ NotchAnimation.islandFadeDuration + 0.04 : 0)
+			let remaining = max(0, totalDelay - collapseDelay)
+			if remaining > 0 {
+				do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+			}
 			self.tearDownPanelsImmediately()
 			self.dismissalTask = nil
 		}
 	}
 
 	private func tearDownPanelsImmediately() {
+		let count = panels.count
 		for panel in panels {
 			if let window = panel.window {
+				// Clear the window as well as ordering it out: a window adopted into the
+				// lock-screen space can linger on another display if ordering it out is the
+				// only thing asked for.
+				window.alphaValue = 0
 				LockScreenSpace.shared.release(window)
 				window.orderOut(nil)
 			}
@@ -305,6 +383,7 @@ final class NotchCapsuleController {
 			panel.model.backdrop = nil
 		}
 		panels.removeAll()
+		Self.logger.notice("Tore down \(count) panel(s)")
 	}
 
 	/// Cuts the wallpaper behind the window for hand-drawn Liquid Glass, once per wallpaper,
@@ -397,13 +476,16 @@ final class NotchCapsuleController {
 		// The island, the dynamic island and the ear flank carry their captions inline,
 		// so none reserves room below.
 		let challengeRoom: CGFloat = (isIsland || isDynamicIsland || isMinimalized || isEarFlank) ? 0 : 30
-		// The dynamic island's expanded state is up to 340 x 44 below a 6pt gap, plus
-		// shadow room underneath — mirrors DynamicIslandMetrics in NotchCapsule,
-		// which this file cannot see (it is private to the view).
+		// The dynamic island is 29.27pt tall, 6.5pt below the top edge, plus shadow
+		// room underneath. The window already includes notchHeight, so only the
+		// part beyond it is added here.
+		let dynamicIslandHeight = IslandMetrics.dynamicIslandHeight
+		let dynamicIslandDrop = max(0, IslandMetrics.dynamicIslandTopInset + dynamicIslandHeight
+			+ IslandMetrics.shadowRoom - notchHeight)
 		let dropHeight: CGFloat =
 			(isIsland ? IslandMetrics.dropHeight(cutoutWidth: cutout)
-				: isDynamicIsland ? (6 + 44 + IslandMetrics.shadowRoom)
-				: isMinimalized ? 44
+				: isDynamicIsland ? dynamicIslandDrop
+				: isMinimalized ? dynamicIslandHeight
 				: isEarFlank ? 8
 				: max(66 + challengeRoom, attachedSide - notchHeight))
 			+ Preferences.shared.notchHeightAdjust
@@ -421,7 +503,11 @@ final class NotchCapsuleController {
 			screenFrame: screen.frame,
 			scale: screen.backingScaleFactor)
 		let size = panelFrame.size
-		let frame = panelFrame.insetBy(dx: -Self.horizontalInset, dy: 0)
+		// Leave enough transparent margin for the resting notch bar's wings and top
+		// flares, even when the attached drop itself is only as wide as the cutout.
+		let notchBarWidth = NotchBarMetrics.outerWidth(cutoutWidth: cutout)
+		let horizontalRoom = max(Self.horizontalInset, (notchBarWidth - size.width) / 2 + 2)
+		let frame = panelFrame.insetBy(dx: -horizontalRoom, dy: 0)
 		return (frame, size, notchHeight, challengeRoom)
 	}
 

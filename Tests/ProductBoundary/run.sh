@@ -3,21 +3,23 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/Tools/Scripts/MainAppSources.sh"
 collect_gaze_main_sources "$ROOT"
-for source in "${GAZE_MAIN_SOURCES[@]}"; do
-	case "$source" in
-		*/Sources/Autofill/*|*/AutofillSettings.swift|*/FaceCheck.swift)
-			echo "FAIL: retired autofill source included in Gaze" >&2; exit 1 ;;
-	esac
+for required in AutoFillPromptApproval.swift AutofillSettings.swift AutofillSecurity.swift; do
+	found=false
+	for source in "${GAZE_MAIN_SOURCES[@]}"; do
+		if [ "$(basename "$source")" = "$required" ]; then found=true; break; fi
+	done
+	if [ "$found" != true ]; then echo "FAIL: password autofill source $required is excluded from Gaze" >&2; exit 1; fi
 done
-echo "PASS Gaze build excludes retired autofill implementations"
-if grep -qE 'AutofillService|AutofillWatcher|SavedAppStore|GlobalHotKey|AutofillSection|startAutofill' "${GAZE_MAIN_SOURCES[@]}"; then
-	echo "FAIL: autofill runtime wiring remains in Gaze" >&2; exit 1
+echo "PASS password autofill sources are included in Gaze"
+if [ -e "$ROOT/Sources/Security/FaceCheck.swift" ]; then
+	echo "FAIL: retired weak FaceCheck source exists" >&2; exit 1
 fi
-echo "PASS Gaze has no autofill runtime wiring or saved-app store initialization"
-if grep -qE 'case .*autofill|\.autofill|autofillOnActivation' "$ROOT/Sources/App/SettingsView.swift" "$ROOT/Sources/App/Preferences.swift"; then
-	echo "FAIL: autofill pane or preference remains" >&2; exit 1
-fi
-echo "PASS Gaze exposes no autofill pane or activation preference"
+echo "PASS retired weak FaceCheck is not part of Gaze"
+grep -q 'syncAutoFillPromptApproval' "$ROOT/Sources/App/GazeApp.swift"
+grep -q 'PasswordAutofillSection' "$ROOT/Sources/App/SettingsView.swift"
+grep -q 'approveAutoFillPrompts' "$ROOT/Sources/App/AutofillSettings.swift"
+grep -q 'approveAutoFillPrompts' "$ROOT/Sources/App/Preferences.swift"
+echo "PASS Apple AutoFill prompt approval is wired to runtime, settings and preferences"
 for required in LockWatcher.swift PasswordVault.swift BiometricGate.swift LockScreenPasswordSubmission.swift; do
 	found=false
 	for source in "${GAZE_MAIN_SOURCES[@]}"; do
