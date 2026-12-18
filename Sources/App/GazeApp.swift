@@ -260,18 +260,8 @@ enum AppActivation {
 
 	/// Drops back to a menu bar-only app once no windows remain.
 	///
-	/// Deferred, and deliberately.
-	///
-	/// unxnown reported the Dock icon appearing and then, on clicking it, "shows something
-	/// then vanishes instantly". This was why. Windows close and open in the same runloop
-	/// turn — the enrolment window dismisses itself at launch, Settings opens from the menu
-	/// while another window is still tearing down — and `onDisappear` fires in the gap where
-	/// the closing window is gone and the opening one is not yet on screen. Seeing no
-	/// windows, this dropped the app to `.accessory`, and switching activation policy while
-	/// a window is coming up orders it straight back out.
-	///
-	/// Waiting a beat and asking again means the question is answered once the runloop has
-	/// settled, rather than in the middle of a handover.
+	/// Deferred, and deliberately: windows close and open in the same runloop turn, and
+	/// switching activation policy while a new window is coming up orders it back out.
 	static func returnToBackgroundIfIdle() {
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
 			MainActor.assumeIsolated {
@@ -322,9 +312,6 @@ final class AppServices {
 	/// store instances, which agree through UserDefaults.
 	let appLockStore = AppLockStore()
 
-	/// Stub until the global fill shortcut is wired up; always false for now.
-	var isAutofillShortcutRegistered = false
-
 	private var unlockService: UnlockService?
 	private var lockWatcher: LockWatcher?
 	private var presenceWatcher: PresenceWatcher?
@@ -332,6 +319,7 @@ final class AppServices {
 	private var appLockPreview: AppLockShield?
 	private var browserApprovals: GazeBrowserApproval?
 	private var adminPrompts: AdminPromptApproval?
+	private var autoFillPrompts: AutoFillPromptApproval?
 	private var sudoApprovals: SudoApproval?
 	/// One face check for admin prompts, sudo and Shortcuts, so two can never overlap.
 	private var faceApprovals: FaceApprovalCheck?
@@ -454,6 +442,7 @@ final class AppServices {
 		let check = faceApprovals ?? FaceApprovalCheck(store: store, lockout: lockout)
 		faceApprovals = check
 		FaceApprovalCenter.check = check
+		syncAutoFillPromptApproval(check: check)
 		if adminPrompts == nil {
 			let service = AdminPromptApproval(store: store, lockout: lockout, check: check)
 			service.start()
@@ -523,6 +512,23 @@ final class AppServices {
 			break
 		}
 	}
+
+	/// Starts or stops the Apple AutoFill prompt watcher.
+	///
+	/// Only the normal launch policy runs it. The watcher listens always but checks
+	/// `approveAutoFillPrompts` on each tick, so toggling the setting needs no restart.
+	private func syncAutoFillPromptApproval(check: FaceApprovalCheck) {
+		guard Self.executionPolicy == .normal else {
+			autoFillPrompts?.stop()
+			autoFillPrompts = nil
+			return
+		}
+		if autoFillPrompts == nil {
+			let service = AutoFillPromptApproval(store: store, lockout: lockout, check: check)
+			service.start()
+			autoFillPrompts = service
+		}
+	}
 }
 
 // MARK: - Lifecycle
@@ -569,6 +575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		MainActor.assumeIsolated {
 			let totalStart = StartupTiming.start()
+			GazeBrand.startAppIconObserver()
 			// Created now rather than at the first dark scan, so a brightness boost left
 			// behind by a quit mid-scan is put back as soon as Gaze opens again.
 			_ = LockScreenLight.shared
@@ -727,6 +734,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			TamperGuard.shared.authorizeQuit() ? .terminateNow : .terminateCancel
 		}
 	}
+
+	func applicationWillTerminate(_ notification: Notification) {
+		MainActor.assumeIsolated {
+			GazeBrand.persistAppIconForNextLaunch()
+		}
+	}
 }
 
 // MARK: - Menu bar
@@ -793,8 +806,10 @@ private struct SettingsOpenerSetup: View {
 }
 
 private struct GazeStatusItemLabel: View {
+	@State private var preferences = Preferences.shared
+
 	var body: some View {
-		Image(nsImage: GazeBrand.menuBarIcon)
+		Image(nsImage: GazeBrand.menuBarIcon(nativeAnimation: preferences.nativeUnlockAnimation))
 			.renderingMode(.template)
 			.accessibilityLabel("Gaze")
 			.background(SettingsOpenerSetup())

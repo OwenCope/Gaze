@@ -393,6 +393,53 @@ if [ -f "$ROOT/Plugin/Info.plist" ]; then
 fi
 echo "  ✓ GazeFinder.appex"
 
+# The Dock tile plug-in: lets the Dock keep drawing the chosen custom icon, and follow
+# light and dark mode, after Gaze itself has quit. It lives in the app's PlugIns folder.
+echo "→ Building Dock tile plug-in"
+DOCK_PLUGIN="$STAGE/Contents/PlugIns/GazeDockTilePlugin.docktileplugin"
+mkdir -p "$DOCK_PLUGIN/Contents/MacOS"
+DOCK_SOURCES=("$ROOT/Sources/DockTilePlugin/GazeDockTilePlugin.swift")
+case "$GAZE_ARCHS" in
+*" "*)
+	dock_slices=()
+	for arch in $GAZE_ARCHS; do
+		slice="$STAGE_ROOT/GazeDockTile-$arch"
+		xcrun swiftc \
+		-emit-library \
+		-module-name GazeDockTilePlugin \
+		-parse-as-library \
+		-O -wmo \
+		-target "$arch-apple-macos${MIN_SDK_MAJOR}.0" \
+		-sdk "$SDK" \
+		${SDK_FLAGS[@]+"${SDK_FLAGS[@]}"} \
+		-framework AppKit \
+		"${DOCK_SOURCES[@]}" \
+		-o "$slice"
+		dock_slices+=("$slice")
+	done
+	lipo -create -output "$DOCK_PLUGIN/Contents/MacOS/GazeDockTilePlugin" "${dock_slices[@]}"
+	;;
+*)
+	xcrun swiftc \
+		-emit-library \
+		-module-name GazeDockTilePlugin \
+		-parse-as-library \
+		-O -wmo \
+		-target "$GAZE_ARCHS-apple-macos${MIN_SDK_MAJOR}.0" \
+		-sdk "$SDK" \
+		${SDK_FLAGS[@]+"${SDK_FLAGS[@]}"} \
+		-framework AppKit \
+		"${DOCK_SOURCES[@]}" \
+		-o "$DOCK_PLUGIN/Contents/MacOS/GazeDockTilePlugin"
+	;;
+esac
+cp "$ROOT/Sources/DockTilePlugin/Info.plist" "$DOCK_PLUGIN/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APPEX_VERSION" "$DOCK_PLUGIN/Contents/Info.plist" 2>/dev/null || \
+	/usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $APPEX_VERSION" "$DOCK_PLUGIN/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APPEX_BUILD" "$DOCK_PLUGIN/Contents/Info.plist" 2>/dev/null || \
+	/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $APPEX_BUILD" "$DOCK_PLUGIN/Contents/Info.plist"
+echo "  ✓ GazeDockTilePlugin.docktileplugin"
+
 # The sudo PAM module. Loaded by /usr/bin/sudo once the user turns on "Approve sudo
 # with your face"; SudoApproval copies it to /usr/local/lib/pam. Signed with the app.
 PAM_ARCH_FLAGS=()
@@ -441,6 +488,11 @@ gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
 	--identifier com.gazeunlock.Gaze.Finder "$APPEX"
 
 codesign --verify --strict "$APPEX"
+
+gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
+	--identifier com.gazeunlock.Gaze.DockTile "$DOCK_PLUGIN"
+
+codesign --verify --strict "$DOCK_PLUGIN"
 
 gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
 	--entitlements "$ROOT/Resources/Gaze.entitlements" \

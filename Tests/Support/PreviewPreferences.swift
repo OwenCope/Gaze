@@ -4,6 +4,8 @@ import Foundation
 /// compiles this instead of Sources/App/Preferences.swift, so every
 /// Preferences read in the lock views needs a member here.
 final class PreviewPrefs {
+	var nativeUnlockAnimation: Bool { true }
+	var unlockAnimationColour: Preferences.UnlockAnimationColour { .blue }
 }
 
 enum Preferences {

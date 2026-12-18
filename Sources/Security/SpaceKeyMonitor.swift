@@ -55,12 +55,12 @@ final class SpaceKeyMonitor {
 		}
 
 		let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-		// Physical keyboards only (Generic Desktop page, Keyboard usage), not every HID device.
-		let match: [String: Int] = [
-			kIOHIDDeviceUsagePageKey: 0x01,
-			kIOHIDDeviceUsageKey: 0x06,
-		]
-		IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+		// Match every HID device, but only deliver keyboard-page values. Composite
+		// keyboards and receivers do not always advertise Keyboard as their primary
+		// usage, and filtering here keeps pointer traffic out of the callback.
+		IOHIDManagerSetDeviceMatching(manager, nil)
+		let valueMatch: [String: Int] = [kIOHIDElementUsagePageKey: 0x07]
+		IOHIDManagerSetInputValueMatching(manager, valueMatch as CFDictionary)
 
 		// Capture-less C callback; self rides the context pointer. passUnretained is safe:
 		// LockWatcher owns this and always stops (unregistering) before it can go away.
@@ -68,9 +68,10 @@ final class SpaceKeyMonitor {
 		IOHIDManagerRegisterInputValueCallback(manager, { context, _, _, value in
 			guard let context else { return }
 			let element = IOHIDValueGetElement(value)
-			guard IOHIDElementGetUsagePage(element) == SpaceKeyMonitor.spaceUsagePage,
-				IOHIDValueGetIntegerValue(value) == 1
-			else { return }
+			guard IOHIDElementGetUsagePage(element) == SpaceKeyMonitor.spaceUsagePage else { return }
+			// Key-down values are non-zero on every keyboard, but some report a
+			// usage-like value instead of 1. Only zero is the release state.
+			guard IOHIDValueGetIntegerValue(value) != 0 else { return }
 			let usage = IOHIDElementGetUsage(element)
 			let monitor = Unmanaged<SpaceKeyMonitor>.fromOpaque(context).takeUnretainedValue()
 			// Below 0x04 are rollover/error codes, not keys.

@@ -15,10 +15,13 @@ struct NotchPreviewCanvas: View {
 		case .island:
 			return CGSize(width: 278 + widthAdjust, height: 244 + heightAdjust)
 		case .dynamicIsland:
-			return CGSize(width: 340 + widthAdjust, height: 106 + heightAdjust)
+			return CGSize(width: 340 + widthAdjust,
+				height: IslandMetrics.dynamicIslandTopInset + IslandMetrics.dynamicIslandHeight
+					+ IslandMetrics.shadowRoom + heightAdjust)
 		case .attached:
 			if model.isMinimalized {
-				return CGSize(width: 360 + widthAdjust, height: 76 + heightAdjust)
+				return CGSize(width: 360 + widthAdjust,
+					height: 32 + IslandMetrics.dynamicIslandHeight + heightAdjust)
 			}
 			return CGSize(width: 180 + widthAdjust, height: 180 + heightAdjust)
 		}

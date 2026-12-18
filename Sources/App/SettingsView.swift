@@ -7,9 +7,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
-	case face, movements, security, attempts, apps, notch, general, about, credits
+	case face, movements, security, attempts, apps, passwords, notch, general, about, credits
 
-	static let toolbarPanes: [Self] = [.face, .security, .apps, .notch, .general, .about]
+	static let toolbarPanes: [Self] = [.face, .security, .apps, .passwords, .notch, .general, .about]
 
 	var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 		case .security: return "Security"
 		case .attempts: return "Unlock Attempts"
 		case .apps: return "App Lock"
+		case .passwords: return "Passwords"
 		case .credits: return "Credits"
 		case .about: return "About"
 		}
@@ -36,6 +37,7 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 		case .security: return "lock.shield"
 		case .attempts: return "clock.arrow.circlepath"
 		case .apps: return "lock.app.dashed"
+		case .passwords: return "key.fill"
 		case .credits: return "heart.fill"
 		case .about: return "info.circle"
 		}
@@ -76,6 +78,8 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 			return "Recent unlocks, and photos of people who couldn't unlock"
 		case .apps:
 			return "Apps that ask for your face before they open"
+		case .passwords:
+			return "Apple's password prompts Gaze can answer after a face check"
 		case .credits:
 			return "The people whose work this is built on"
 		case .about:
@@ -115,6 +119,8 @@ struct SettingsView: View {
 		return pane
 	}()
 	@State private var settings = Preferences.shared
+	/// Kept in state so the header updates when Gaze applies the app icon after launch.
+	@State private var appIcon = Self.appIcon
 	@State private var updates = RepoRevealHelper.shared
 	@State private var releases = ReleaseUpdateChecker.shared
 	@State private var navigator = SettingsNavigator.shared
@@ -313,9 +319,13 @@ struct SettingsView: View {
 		.environment(\.settingsGroupFill, settings.appTheme == .glass ? Theme.settingsGlassGroupFill : Theme.settingsGroupFill)
 		.onAppear {
 			AppActivation.bringToFront()
+			appIcon = Self.appIcon
 			refreshExternalState()
 			consumePendingPane()
 			consumeNavigatorRequest()
+		}
+		.onReceive(DistributedNotificationCenter.default().publisher(for: GazeBrand.appIconChangedNotification)) { _ in
+			appIcon = Self.appIcon
 		}
 		// Both of these can be changed outside this window — the password by the setup flow
 		// that "Change" opens, Accessibility in System Settings — and neither sends a
@@ -398,6 +408,13 @@ struct SettingsView: View {
 					appLockSection.id("appLockSection").modifier(searchDestination("appLockSection"))
 					appLockListSection.id("appLockListSection").modifier(searchDestination("appLockListSection"))
 					appLockOptionsSection.id("appLockOptionsSection").modifier(searchDestination("appLockOptionsSection"))
+				case .passwords:
+					PasswordAutofillSection(
+						store: store,
+						onStorePassword: { openSetup(at: .password) },
+						onRevokePassword: { revokePassword() },
+						onOpenUnlock: { pane = .face }
+					).id("passwordsSection").modifier(searchDestination("passwordsSection"))
 				case .general:
 					// Updates first, so a waiting update is the first thing General shows.
 					updatesSection.id("updatesSection").modifier(searchDestination("updatesSection"))
@@ -572,7 +589,7 @@ struct SettingsView: View {
 			// side and the pane opened on a mostly blank box. A status row reads as part of
 			// the settings rather than as a splash screen.
 			HStack(spacing: 14) {
-				Image(nsImage: Self.appIcon)
+				Image(nsImage: appIcon)
 					.resizable()
 					.interpolation(.high)
 					.frame(width: 42, height: 42)
@@ -922,6 +939,18 @@ struct SettingsView: View {
 				label: \.title)
 		}
 
+		RowDivider()
+		VStack(alignment: .leading, spacing: 0) {
+			SettingRow(
+				title: "Start a scan automatically",
+				detail: "Pick when Gaze looks for your face",
+				symbol: "eye"
+			) { EmptyView() }
+			ScanTriggerChoices(selection: $settings.autoScanTriggers)
+				.padding(.leading, Theme.rowInset + 26 + 12)
+				.padding(.bottom, 14)
+		}
+
 			if let problem = readinessProblem, PasswordReplaySafety.isEnabled || settings.unlockBackend == .authPlugin {
 				RowDivider(inset: 0)
 				StatusLine(kind: problem.kind, message: problem.message)
@@ -938,7 +967,7 @@ struct SettingsView: View {
 			// The same header card the Unlock pane opens with: Gaze's icon, where things
 			// stand in one line, and the one control that matters.
 			HStack(spacing: 14) {
-				Image(nsImage: Self.appIcon)
+				Image(nsImage: appIcon)
 					.resizable()
 					.interpolation(.high)
 					.frame(width: 42, height: 42)
@@ -1381,7 +1410,7 @@ struct SettingsView: View {
 						Text(
 							"\"Just recognise me\" does not use an account password to unlock your Mac. "
 								+ "Switching modes does not delete an existing password. Use Revoke and "
-								+ "check that removal succeeds; saved autofill passwords are separate."
+								+ "check that removal succeeds; Apple AutoFill prompts then can't be filled."
 						)
 					}
 				}
@@ -1390,6 +1419,17 @@ struct SettingsView: View {
 				StatusLine(kind: .error, message: passwordError)
 			}
 		}
+	}
+
+	private var inputMonitoringDetail: String {
+		guard settings.autoScanTriggers.contains(.space) else {
+			return inputMonitoringGranted
+				? "Allowed. Turn on “On Space” in Unlock to use it."
+				: "Optional. Turn on “On Space” in Unlock to use it."
+		}
+		return inputMonitoringGranted
+			? "Allowed. Press Space on the lock screen to try again."
+			: "Optional. Lets you press Space on the lock screen to try again."
 	}
 
 	// MARK: - Security
@@ -1415,7 +1455,7 @@ struct SettingsView: View {
 	private var permissionsSection: some View {
 		SettingsSection(
 			title: "Permissions",
-			info: "Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional and only lets Space try again."
+			info: "Gaze needs the camera to see you and Accessibility to type your password. Input Monitoring is optional and only lets Space start a scan."
 		) {
 			SettingRow(
 				title: "Camera",
@@ -1455,9 +1495,7 @@ struct SettingsView: View {
 			// Optional: without it everything works except Space to try again.
 			SettingRow(
 				title: "Input Monitoring",
-				detail: inputMonitoringGranted
-					? "Allowed. Press Space on the lock screen to try again."
-					: "Optional. Lets you press Space on the lock screen to try again.",
+				detail: inputMonitoringDetail,
 				symbol: "keyboard"
 			) {
 				Button(inputMonitoringGranted ? "Open Settings" : "Allow…") {
@@ -1589,20 +1627,20 @@ struct SettingsView: View {
 
 
 			RowDivider()
-			SettingRow(
+							SettingRow(
 				title: "Lock when I walk away",
-				detail: "Checks for absence after 20 seconds without input",
+				detail: "Checks for absence after \(walkAwayDelayText) without input",
 				symbol: "figure.walk.departure"
 			) {
 				HStack(spacing: 8) {
 					InfoButton(title: "How walk-away lock checks") {
 						Text(
-							"Opens the camera briefly after 20 seconds without keyboard or pointer input. "
+							"Opens the camera briefly after \(walkAwayDelayText) without keyboard or pointer input. "
 								+ "Any face found counts as someone there, and the check ends."
 						)
 						Text(
-							"While input stays idle, it checks again no more often than every 30 seconds. "
-								+ "Any input restarts the 20-second wait."
+							"While input stays idle, it checks again after another \(walkAwayDelayText). "
+								+ "Any input restarts the \(walkAwayDelayText) wait."
 						)
 						Text(
 							"Locks after four seconds of fresh no-face evidence. "
@@ -1616,10 +1654,34 @@ struct SettingsView: View {
 					Toggle("Lock when I walk away", isOn: walkAwayBinding)
 						.labelsHidden()
 						.accessibilityLabel("Lock when I walk away")
-						.accessibilityHint("Checks for absence after 20 seconds without input")
+						.accessibilityHint("Checks for absence after \(walkAwayDelayText) without input")
 						.toggleStyle(.switch)
 						.controlSize(.small)
 						.tint(Theme.accent)
+				}
+			}
+			if settings.walkAwayLock {
+				RowDivider(inset: 0)
+				SettingRow(
+					title: "Wait before checking",
+					detail: "How long without input before Gaze looks for you",
+					symbol: "timer"
+				) {
+					HStack(spacing: 10) {
+						Slider(value: $settings.walkAwayDelay,
+							in: Preferences.walkAwayDelayRange,
+							step: Preferences.walkAwayDelayStep)
+							.frame(width: 180)
+							.controlSize(.small)
+							.tint(Theme.accent)
+							.accessibilityLabel("Wait before checking")
+							.accessibilityValue("\(Int(settings.walkAwayDelay)) seconds")
+						Text("\(Int(settings.walkAwayDelay))s")
+							.font(Typography.caption)
+							.foregroundStyle(Theme.secondaryLabel)
+							.monospacedDigit()
+							.frame(width: 36, alignment: .trailing)
+					}
 				}
 			}
 			if settings.walkAwayLock && walkAwayNeedsAttention {
@@ -1631,7 +1693,7 @@ struct SettingsView: View {
 			RowDivider()
 			// Titled by what the switch actually gates: `BiometricGate.authorize()`
 			// (remove-enrolment, store/revoke password) honours it; `require()`
-			// (adding a face, trusting an autofill app) always prompts regardless.
+			// (adding a face, approving AutoFill prompts) always prompts regardless.
 			// No-sensor Macs hide the row outright — a switch that can never fire
 			// is not a setting — with the footer below saying why.
 			SettingToggle(
@@ -1646,9 +1708,9 @@ struct SettingsView: View {
 		}
 
 			RowDivider()
-			SettingToggle(
-				title: "Approve admin prompts with your face",
-				detail: "When macOS asks for your password to make a change, Gaze fills it in after a face check.\nNodding gives that app full control of your Mac. Gaze never fills prompts for scripts or Terminal.",
+							SettingToggle(
+					title: "Approve admin prompts with your face",
+					detail: "When macOS asks for your administrator password or System Settings permission, Gaze fills it in after a face check.\nNodding gives that app full control of your Mac. Gaze never fills prompts for scripts or Terminal.",
 				symbol: "lock.shield",
 				isOn: Binding(
 					get: { settings.approveAdminPrompts },
@@ -1788,6 +1850,10 @@ struct SettingsView: View {
 			})
 	}
 
+	private var walkAwayDelayText: String {
+		"\(Int(settings.walkAwayDelay)) seconds"
+	}
+
 	private var walkAwayNeedsAttention: Bool {
 		!AppServices.executionPolicy.permitsAutomaticLocking || !cameraGranted || !accessibilityGranted
 	}
@@ -1923,7 +1989,7 @@ struct SettingsView: View {
 		VStack(spacing: 14) {
 			VStack(spacing: 4) {
 				// The app icon heads the card, as it heads the release on GitHub.
-				Image(nsImage: NSApplication.shared.applicationIconImage ?? NSImage())
+				Image(nsImage: appIcon)
 					.resizable()
 					.interpolation(.high)
 					.frame(width: 72, height: 72)
@@ -2997,6 +3063,43 @@ private struct TrackpadSwipeToRemove<Content: View>: View {
 	private func uninstall() {
 		if let monitor { NSEvent.removeMonitor(monitor) }
 		monitor = nil
+	}
+}
+
+/// Dot choices for which events start a scan automatically.
+private struct ScanTriggerChoices: View {
+	@Binding var selection: Set<Preferences.AutoScanTrigger>
+
+	var body: some View {
+		HStack(spacing: 16) {
+			ForEach(Preferences.AutoScanTrigger.allCases, id: \.self) { trigger in
+				let isOn = selection.contains(trigger)
+				Button {
+					if isOn {
+						selection.remove(trigger)
+					} else {
+						selection.insert(trigger)
+					}
+				} label: {
+					HStack(spacing: 5) {
+						Image(systemName: isOn ? "circle.inset.filled" : "circle")
+							.font(.system(size: 12, weight: .semibold))
+							.foregroundStyle(isOn ? Color.accentColor : Theme.secondaryLabel)
+						Text(trigger.title)
+							.font(Typography.control)
+							.foregroundStyle(isOn ? Theme.label : Theme.secondaryLabel)
+					}
+					.padding(.vertical, 4)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.help(trigger.detail)
+				.accessibilityLabel(trigger.title)
+				.accessibilityValue(isOn ? "On" : "Off")
+				.accessibilityAddTraits(isOn ? .isSelected : [])
+			}
+		}
+		.fixedSize()
 	}
 }
 

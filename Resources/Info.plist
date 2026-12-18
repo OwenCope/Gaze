@@ -37,6 +37,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Gaze uses the camera to enroll your face and to recognize you when your Mac is locked. Images are matched on-device and never leave this Mac.</string>
+	<key>NSDockTilePlugIn</key>
+	<string>GazeDockTilePlugin.docktileplugin</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSRequiresAquaSystemAppearance</key>
