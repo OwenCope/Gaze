@@ -559,7 +559,7 @@ struct SettingsView: View {
 			let login = AutofillVault.shared.logins.first { $0.id == id }
 			return PlaceLabel(pane: .autofill, title: login?.displayTitle ?? "", icon: login.map { AutofillIcons.shared.tile(for: $0) }, inside: true)
 		case .face(let id):
-			return PlaceLabel(pane: .face, title: store.faces.first { $0.id == id }?.name ?? "", icon: store.portrait(for: id), inside: true)
+			return PlaceLabel(pane: .face, title: store.faces.first { $0.id == id }?.name ?? "", icon: store.portrait(for: id), inside: true, isPhoto: true)
 		case .app(let bundleID):
 			return PlaceLabel(pane: .apps, title: Self.appName(for: bundleID), icon: Self.appIcon(for: bundleID), inside: true)
 		}
@@ -1301,4 +1301,6 @@ struct PlaceLabel: Equatable {
 	var title: String
 	var icon: NSImage?
 	var inside = false
+	/// A photo (a face's picture): shown as it is, never restyled like an app icon.
+	var isPhoto = false
 }

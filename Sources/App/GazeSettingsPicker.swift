@@ -19,8 +19,11 @@ import SwiftUI
 			// Tinted starts from the solid art, whose tile and mark are clearly apart.
 			case .light: "default"
 			case .dark: "dark"
-			// Icon Composer's own tinted rendering: a neutral tile, the glass mark tinted.
-			case .tintedDark, .tintedLight: "tinted"
+			// Icon Composer's own tinted renderings: in Dark Mode a neutral tile with the glass mark
+			// tinted; in Light Mode the tile in the colour with a white mark, as macOS draws it.
+			// (The dark one on a light sidebar looked washed out.)
+			// Both modes take the light one: the dark render's tile came out a dim, muddy colour.
+			case .tintedDark, .tintedLight: "tinted-light"
 			case .clearLight: "clear-light"
 			case .clearDark: "clear-dark"
 			}
@@ -170,7 +173,7 @@ struct PaneArtwork: View {
 	private static let images: [String: NSImage] = {
 		var images: [String: NSImage] = [:]
 		for pane in SettingsPane.sidebarGroups.joined() {
-			for look in ["default", "dark", "clear-light", "clear-dark", "tinted"] {
+			for look in ["default", "dark", "clear-light", "clear-dark", "tinted", "tinted-light"] {
 				let name = "settings-\(pane.rawValue)-\(look)"
 				if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Art") {
 					images[name] = NSImage(contentsOf: url)
@@ -188,7 +191,7 @@ struct PaneArtwork: View {
 	private var isTinted: Bool {
 		switch look { case .tintedDark, .tintedLight: true; default: false }
 	}
-	private var hasTintedRender: Bool { Self.images["settings-\(pane.rawValue)-tinted"] != nil }
+	private var hasTintedRender: Bool { Self.images["settings-\(pane.rawValue)-\(look.file)"] != nil }
 
 	var body: some View {
 		Group {

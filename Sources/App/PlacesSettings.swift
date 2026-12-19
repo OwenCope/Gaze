@@ -159,7 +159,8 @@ private struct PlacesHero: View {
 		}
 		.padding(.horizontal, 12)
 		.padding(.vertical, 8)
-		.glassEffect(.regular, in: .capsule)
+		// Dark glass: white words on the light map's pale glass didn't read.
+		.glassEffect(.regular.tint(.black.opacity(0.42)), in: .capsule)
 		.environment(\.colorScheme, .dark)
 	}
 
@@ -261,7 +262,7 @@ private struct AddPlaceSheet: View {
 			Group {
 				if let location = places.location {
 					PlaceMap(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
-						radius: radius, span: 3.2, showsDot: true)
+						radius: radius, span: 6, showsDot: true)
 						.animation(.smooth, value: radius)
 				} else {
 					Color.primary.opacity(0.08)
@@ -284,14 +285,15 @@ private struct AddPlaceSheet: View {
 				}
 				.padding(.horizontal, 16).padding(.vertical, 13)
 				RowDivider()
-				VStack(alignment: .leading, spacing: 10) {
+				HStack {
 					Text(tr("Within", "范围")).font(Typography.row)
-					SettingsSegments(title: tr("Within", "范围"), values: PlaceRadius.choices, selection: $radius, width: 316) {
+					Spacer()
+					SettingsChoiceMenu(title: tr("Within", "范围"), values: PlaceRadius.choices, selection: $radius) {
 						PlaceRadius.label($0)
 					}
+					.fixedSize()
 				}
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 16).padding(.vertical, 13)
+				.padding(.horizontal, 16).padding(.vertical, 9)
 			}
 			.background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
@@ -305,9 +307,7 @@ private struct AddPlaceSheet: View {
 					Text(tr("Trust this place", "信任这个地点")).frame(maxWidth: .infinity)
 				}
 				.keyboardShortcut(.defaultAction)
-				.buttonStyle(.borderedProminent)
-				.buttonBorderShape(.capsule)
-				.controlSize(.extraLarge)
+				.gazeButton(.primary, size: .large)
 				.disabled(places.location == nil)
 
 				Button(tr("Cancel", "取消")) { isPresented = false }

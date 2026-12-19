@@ -444,7 +444,12 @@ struct PageTitleStrip: View {
 				Image(systemName: "chevron.forward")
 					.font(.system(size: 11, weight: .semibold))
 					.foregroundStyle(.tertiary)
-				if let icon = shown.icon {
+				if let icon = shown.icon, shown.isPhoto {
+					// A face's picture is a photo of someone: as it is, in a circle.
+					Image(nsImage: icon).resizable().scaledToFill()
+						.frame(width: 22, height: 22)
+						.clipShape(Circle())
+				} else if let icon = shown.icon {
 					LookIcon(icon: icon)
 						.aspectRatio(contentMode: .fill)
 						.frame(width: 22, height: 22)
