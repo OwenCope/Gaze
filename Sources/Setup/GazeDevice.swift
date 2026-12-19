@@ -21,15 +21,27 @@ struct MacTop<Screen: View>: View {
 	/// A Mac whose camera sits in an island gets the PROLED MacBook Pro's lid; one without a
 	/// notch (the M1 Air, the 13-inch Pro) its own flat-topped lid; a second monitor the Studio
 	/// Display; every other the notched MacBook Air's.
-	enum Model {
+	enum Model: Equatable {
 		case notched, proled, pro, neo, flat, studio
 
-		@MainActor static var current: Model {
-			if DevicePreview.shared.showsExternalScreen { return .studio }
+		/// The screen a picture shows. `external` says which: a second monitor (true) or the
+		/// Mac's own (false); nil follows Device Preview, else wherever Gaze's window is.
+		/// The kind of Mac a lid is: a lid's own picture is only drawn as its own kind.
+		@MainActor static func of(_ look: MacLid.Look) -> Model {
+			switch look.family {
+			case .pro: look.proled || MacLid.isProled ? .proled : .pro
+			case .neo: .neo
+			case .airFlat, .proFlat: .flat
+			case .air: .notched
+			}
+		}
+
+		@MainActor static func shown(external: Bool? = nil) -> Model {
+			if external ?? DevicePreview.shared.showsExternalScreen { return .studio }
 			let look = MacLid.current
 			if look?.proled == true { return .proled }
 			if DevicePreview.shared.model == nil,
-				NSScreen.main.flatMap({ NotchMetrics.cutout(on: $0) })?.isIsland == true { return .proled }
+				NSScreen.screens.contains(where: { NotchMetrics.cutout(on: $0)?.isIsland == true }) { return .proled }
 			switch look?.family {
 			case .pro: return .pro
 			case .neo: return .neo
@@ -39,49 +51,25 @@ struct MacTop<Screen: View>: View {
 		}
 	}
 
-	@MainActor static var model: Model { Model.current }
+	@MainActor static var model: Model { .shown() }
 
-	/// This Mac's own lid photo, for showing its real notch elsewhere (Settings' preview).
-	@MainActor static var lidPhoto: NSImage? {
-		if model == .studio { return MacLids.named("lid-studio-display-dark") }
-		return MacLid.current.flatMap { MacLids.named($0.file) } ?? MacLids.image(proled: model == .proled, silver: true)
+	/// A Mac's frame, and how far below its top the screen starts: its own lid in its own colour
+	/// when Gaze knows it (else the Air or the PROLED Pro, silver on a dark page and dark on a
+	/// light one), the drawn Studio Display XDR for a second monitor. The one picture of each.
+	@MainActor static func frame(_ model: Model, dark: Bool = true) -> (image: NSImage, screenTop: CGFloat)? {
+		// This Mac's own lid only when it is the kind asked for: a Mac without a notch shown as a
+		// screen with one gets the notched Air, not its own flat lid with a notch drawn on it.
+		let own = MacLid.current.flatMap { Model.of($0) == model ? MacLids.named($0.file) : nil }
+		let image: NSImage? = model == .studio
+			? DisplayTopArt.image
+			: own ?? MacLids.image(proled: model == .proled, silver: dark)
+		return image.map { ($0, screenTop(model)) }
 	}
-
-	/// This Mac's own lid with its notch and where its screen starts, whichever screen Gaze's
-	/// window is on; nil for a Mac without a notch (the M1 Air, the 13-inch Pro, the Neo).
-	@MainActor static var notchedLid: (image: NSImage, screenTop: CGFloat)? {
-		let look = MacLid.current
-		switch look?.family {
-		case .airFlat, .proFlat, .neo: return nil
-		default:
-			let proled = MacLid.isProled
-			let image = look.flatMap { MacLids.named($0.file) } ?? MacLids.image(proled: proled, silver: true)
-			return image.map { ($0, proled ? 23 : 35) }
-		}
-	}
-
-	/// The lid of a Mac without a notch (the M1 Air, the 13-inch Pro, the Neo), for its own screen.
-	@MainActor static var flatLid: (image: NSImage, screenTop: CGFloat)? {
-		guard let look = MacLid.current, [.airFlat, .proFlat, .neo].contains(look.family),
-			let image = MacLids.named(look.file) else { return nil }
-		let top: CGFloat = switch look.family {
-		case .proFlat: 64.5
-		case .airFlat: 61.5
-		default: 35
-		}
-		return (image, top)
-	}
-
-	/// The top of a second monitor (a Studio Display XDR), drawn: its glass front and the thin
-	/// aluminium edge round it, crisp at any size. The frame pictures that ship for it are flat.
-	@MainActor static var studioPhoto: NSImage? { DisplayTopArt.image }
-	/// How far below the display's top its screen starts, in its picture.
-	static var studioScreenTop: CGFloat { DisplayTopArt.screenTop }
 
 	/// The crop, in points: the picture is twice this in pixels.
 	static var size: CGSize { CGSize(width: 1000, height: 450) }
-	/// The screen, in points, and where its top edge is in the crop.
-	@MainActor static var screenSize: CGSize {
+	/// The screen, in points.
+	@MainActor static func screenSize(_ model: Model) -> CGSize {
 		let large = MacLid.current?.isLarge == true
 		switch model {
 		case .proled: return large ? CGSize(width: 1728, height: 1128) : CGSize(width: 1512, height: 993)
@@ -92,28 +80,34 @@ struct MacTop<Screen: View>: View {
 		case .studio: return CGSize(width: 2560, height: 1440)
 		}
 	}
-	/// Where each picture's screen starts below its top: the older Macs' and the Studio
-	/// Display's bezels are deeper than the notched lids'.
-	@MainActor static var screenTop: CGFloat {
+	/// Where each picture's screen starts below its top, measured off each picture: the older
+	/// Macs', the Neo's and the Studio Display's bezels are deeper than the notched lids'.
+	@MainActor static func screenTop(_ model: Model) -> CGFloat {
 		switch model {
 		case .proled: 23
-		case .studio: studioScreenTop
+		case .studio: DisplayTopArt.screenTop
 		case .flat: MacLid.current?.family == .proFlat ? 64.5 : 61.5
-		default: 35
+		case .neo: 40.5
+		case .notched, .pro: 35
 		}
 	}
-	/// The camera, measured off each photo. The Air's notch is within half a point of what
-	/// macOS reports on that Mac; the PROLED's island is 59 by 32, 8 below the screen's edge.
-	@MainActor static var camera: NotchMetrics.Cutout? {
+	/// The camera in the screen, measured off each photo; nil when the screen has none. The
+	/// Air's notch is within half a point of what macOS reports on that Mac; the PROLED's island
+	/// is 59 by 32, 8 below the screen's edge.
+	static func camera(_ model: Model) -> NotchMetrics.Cutout? {
 		switch model {
 		case .proled: NotchMetrics.Cutout(size: CGSize(width: 59, height: 32), top: 8, isIsland: true)
 		case .pro: NotchMetrics.Cutout(size: CGSize(width: 185, height: 32.45))
+		case .notched: NotchMetrics.Cutout(size: CGSize(width: 178.6, height: 32.45))
 		// The Neo's camera is in the bezel: nothing in the screen. Nor on the flat-topped Macs,
 		// or a second monitor.
 		case .neo, .flat, .studio: nil
-		case .notched: NotchMetrics.Cutout(size: CGSize(width: 178.6, height: 32.45))
 		}
 	}
+
+	@MainActor static var screenSize: CGSize { screenSize(model) }
+	@MainActor static var screenTop: CGFloat { screenTop(model) }
+	@MainActor static var camera: NotchMetrics.Cutout? { camera(model) }
 
 	var body: some View {
 		ZStack(alignment: .top) {
@@ -137,12 +131,42 @@ struct MacTop<Screen: View>: View {
 	/// against the page either way instead of sinking into it.
 	@Environment(\.colorScheme) private var colorScheme
 
-	/// This Mac's own lid, in its own colour, when Gaze knows it; else the Air (or the PROLED
-	/// Pro), silver on a dark page and dark on a light one.
-	@MainActor private var lid: NSImage? {
-		if Self.model == .studio { return Self.studioPhoto }
-		if let named = MacLid.current?.file, let image = MacLids.named(named) { return image }
-		return MacLids.image(proled: Self.model == .proled, silver: colorScheme == .dark)
+	@MainActor private var lid: NSImage? { Self.frame(Self.model, dark: colorScheme == .dark)?.image }
+}
+
+/// The screen every picture of Gaze is drawn on, decided here once for all of them: About, the
+/// walkthrough, the Appearance preview and its shape thumbnails. Each takes its frame, camera and
+/// shapes from this, so no two pages can show the same Mac differently.
+@MainActor struct PicturedScreen: Equatable {
+	let model: MacTop<EmptyView>.Model
+
+	/// `external`: a second monitor (true) or the Mac's own screen (false); nil follows the
+	/// Device Preview tool, else wherever Gaze's window is.
+	init(external: Bool? = nil) { model = .shown(external: external) }
+	init(model: MacTop<EmptyView>.Model) { self.model = model }
+
+	var frame: (image: NSImage, screenTop: CGFloat)? { MacTop<EmptyView>.frame(model) }
+	var camera: NotchMetrics.Cutout? { MacTop<EmptyView>.camera(model) }
+	/// Nothing in the screen to grow from or hide behind: the M1 Air, the 13-inch Pro, the Neo,
+	/// a second monitor.
+	var isNotchless: Bool { camera == nil }
+	/// A camera with screen all round it: a PROLED MacBook Pro.
+	var hasIsland: Bool { camera?.isIsland == true }
+
+	/// The shapes Gaze offers there: Camera only round an island, the plain-screen set without a notch.
+	var shapes: [Preferences.PanelShape] {
+		if hasIsland { return Preferences.PanelShape.allCases }
+		return isNotchless ? Preferences.PanelShape.notchless : [.notch, .attached, .island]
+	}
+	/// A chosen shape as it shows there: Camera floats where there is no island to grow out of.
+	func resolve(_ shape: Preferences.PanelShape) -> Preferences.PanelShape {
+		shapes.contains(shape) ? shape : .island
+	}
+	/// The shape About and the walkthrough show it in, the one made for that screen: the camera's
+	/// pill growing into its square on a PROLED, the tab out of a notch, Floating on a screen
+	/// with neither.
+	var showcaseShape: Preferences.PanelShape {
+		hasIsland ? .dynamicIsland : isNotchless ? .island : .notch
 	}
 }
 
@@ -165,10 +189,10 @@ struct MacTopUnlock: View {
 
 	@State private var model: NotchCapsuleModel = {
 		let model = NotchCapsuleModel()
-		// The newest panel for the Mac drawn: on a PROLED Mac, Floating's square round the camera
-		// in the screen; under a notch, the Notch tab as wide as the housing.
-		// (On the Neo, with its camera in the bezel, Floating as it is on any screen without one.)
-		model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
+		// The panel made for the Mac drawn (PicturedScreen.showcaseShape): on a PROLED, the
+		// camera's pill growing into its square; under a notch, the Notch tab; Floating where
+		// the screen has neither.
+		model.shape = PicturedScreen().showcaseShape
 		model.style = .liquidGlass
 		// The glass the owner has set, as the Appearance preview and the lock screen draw it.
 		// Left at the model's defaults it was a different, flatter glass from both.
@@ -190,12 +214,7 @@ struct MacTopUnlock: View {
 		macTop
 			// The Device Preview tool can switch Macs while this is on screen: the panel takes the
 			// shape that Mac uses (round its camera, under its notch, or floating).
-			.onChange(of: DevicePreview.shared.model, initial: false) { _, _ in
-				model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
-			}
-			.onChange(of: DevicePreview.shared.screen, initial: false) { _, _ in
-				model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
-			}
+			.onChange(of: PicturedScreen(), initial: false) { _, shown in model.shape = shown.showcaseShape }
 	}
 
 	private var macTop: some View {

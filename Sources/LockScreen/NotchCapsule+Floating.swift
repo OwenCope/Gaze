@@ -280,13 +280,6 @@ extension NotchCapsule {
 		let top = notchless ? DynamicIslandMetrics.notchlessTop : notchInset + DynamicIslandMetrics.topGap
 		if model.phase == .locked {
 			let pill = notchless ? DynamicIslandMetrics.notchlessIdlePill : DynamicIslandMetrics.idlePill
-			// Round a camera in the screen (PROLED), the pill is the island grown wider, the camera
-			// inside it and the padlock beside it; not a second pill hanging under the camera.
-			if let island = islandCutout {
-				let size = CGSize(width: max(pill.width, island.size.width + 52), height: island.size.height)
-				return FloatingLayout(size: size, top: island.top, radius: size.height / 2, solid: 1,
-					mark: CGPoint(x: size.width / 2, y: size.height / 2), markSide: 12, wordsShown: false, lockShown: true)
-			}
 			return FloatingLayout(size: pill, top: top, radius: pill.height / 2, solid: 1,
 				mark: CGPoint(x: pill.width / 2, y: pill.height / 2), markSide: 12, wordsShown: false, lockShown: true)
 		}
