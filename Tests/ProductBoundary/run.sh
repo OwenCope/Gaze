@@ -40,7 +40,7 @@ if grep -nE 'CGEvent|\.post\(tap|Keystrokes\.' "$PROMPTS"; then
 	echo "FAIL: Apple password prompts are filled with posted key events" >&2; exit 1
 fi
 grep -q 'plainFieldCount == 0' "$PROMPTS"
-grep -q 'syncAutoFillPromptApproval' "$ROOT/Sources/App/GazeApp.swift"
+grep -q 'syncAutoFillPromptApproval' "$ROOT/Sources/App/AppServices.swift"
 grep -q 'approveAutoFillPrompts' "$ROOT/Sources/App/AutofillPage.swift"
 grep -q 'autoFillPromptApprovalIsStored' "$ROOT/Sources/App/Preferences.swift"
 echo "PASS Apple password prompts are filled by value only, refuse name-and-password sheets, and are wired up"
