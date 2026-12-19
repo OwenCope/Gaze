@@ -86,7 +86,11 @@ struct GazeApp: App {
 		// screen. An invisible window above normal windows eats every click inside its
 		// rectangle, so clicks near the top-right corner intermittently did nothing *in other
 		// applications*. The content here is a list of buttons; it wants an NSMenu.
-		.menuBarExtraStyle(.menu)
+		// Gaze's own panel, in its glass and colour (tiles for where things stand, grouped rows
+		// with their symbols). The window it lives in is hidden at alpha 0 between uses; the
+		// invisible-window sweep makes it click-through then, and hands its clicks back the
+		// moment it opens (see AppDelegate.clearInvisibleWindows).
+		.menuBarExtraStyle(.window)
 
 		Window("Gaze", id: "settings") {
 			SettingsView(store: store, lockout: lockout)

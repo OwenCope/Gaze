@@ -129,6 +129,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		Self.clearInvisibleWindows()
 		invisibleCleanSweeps = 0
 		scheduleInvisibleSweep(interval: Self.invisibleSweepFastInterval, slow: false)
+		// A window the sweep made click-through gets its clicks back as it opens.
+		for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
+			NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+				MainActor.assumeIsolated {
+					if let window = note.object as? NSWindow { AppDelegate.restoreClicks(of: window) }
+				}
+			}
+		}
 		// The window arrives when the menu is used, so menu tracking re-arms the fast
 		// sweep. Only a hint, not the cleanup itself: if the notification does not
 		// arrive, the slow sweep still catches it.
@@ -191,10 +199,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		}
 	}
 
+	/// Windows the sweep made click-through, by number, so they get their clicks back when shown.
+	@MainActor private static var madeClickThrough: Set<Int> = []
+
+	/// Gives a window the sweep made click-through its clicks back: when it becomes key or is
+	/// seen again, it is a window someone is about to use (the menu bar's panel, opening).
+	@MainActor static func restoreClicks(of window: NSWindow) {
+		guard madeClickThrough.contains(window.windowNumber), window.alphaValue > 0.01 || window.isKeyWindow else { return }
+		window.ignoresMouseEvents = false
+		madeClickThrough.remove(window.windowNumber)
+	}
+
 	/// Makes our invisible windows click-through. Returns how many were fixed.
 	@MainActor
 	@discardableResult
 	static func clearInvisibleWindows() -> Int {
+		// First, any window it made click-through that is visible again gets its clicks back.
+		for number in madeClickThrough {
+			if let window = NSApp.window(withWindowNumber: number), window.isVisible, window.alphaValue > 0.01 {
+				restoreClicks(of: window)
+			}
+		}
 		let pid = ProcessInfo.processInfo.processIdentifier
 		guard
 			let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
@@ -212,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			else { continue }
 
 			window.ignoresMouseEvents = true
+			madeClickThrough.insert(number)
 			fixed += 1
 			Logger(subsystem: "com.gazeunlock.Gaze", category: "Windows")
 				.notice("Made an invisible window click-through: \(number)")

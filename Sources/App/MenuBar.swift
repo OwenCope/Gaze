@@ -123,69 +123,198 @@ struct MenuBarContent: View {
 		}
 	}
 
+	/// Gaze's colour, as the window and its controls wear it.
+	private var colour: Color { AppColour.color(for: preferences.appColour) ?? .accentColor }
+	@State private var places = PlacesGuard.shared
+
 	var body: some View {
-		// Problem states open Settings; informational states stay text. The row
-		// never toggles, enrolls, or unlocks — it only presents Settings.
-		if menuStatusOpensSettings {
-			Button {
-				AppActivation.bringToFront(userInitiated: true)
-				openWindow(id: "settings")
-			} label: {
-				Label(menuStatus, systemImage: "exclamationmark.triangle")
-			}
-		} else {
-			Label(menuStatus, systemImage: preferences.isPaused ? "pause.circle" : "faceid")
-		}
-
-		Divider()
-
-		// Quick actions, above the windows that open. Locking is the thing you came here
-		// to do; the rest is configuration.
-		if store.isEnrolled {
-			if preferences.isPaused {
-				Button(tr("Resume Gaze", "恢复 Gaze"), systemImage: "play.circle") { preferences.resume() }
-			} else {
-				Menu(tr("Pause Gaze", "暂停 Gaze"), systemImage: "pause.circle") {
-					ForEach(Preferences.PauseSpan.allCases) { span in
-						Button(span.title) { preferences.pause(for: span.seconds) }
-					}
+		VStack(spacing: 10) {
+			// Where things stand: Gaze, and where this Mac is.
+			HStack(spacing: 8) {
+				MenuTile(symbol: statusSymbol, title: statusTitle, detail: statusDetail, colour: statusColour) {
+					AppActivation.bringToFront(userInitiated: true)
+					openWindow(id: "settings")
+				}
+				MenuTile(symbol: places.isEnabled ? "location.fill" : "location.slash",
+					title: places.isEnabled ? (places.isTrustedHere ? tr("Trusted here", "此处受信任") : tr("Paused here", "此处暂停"))
+						: tr("Places off", "地点已关闭"),
+					detail: places.isEnabled ? (places.hereDescription ?? tr("Unknown place", "未知地点")) : tr("Unlocks anywhere", "随处解锁"),
+					colour: places.isEnabled ? (places.isTrustedHere ? .green : .orange) : .secondary) {
+					SettingsNavigator.shared.openPlaces()
+					AppActivation.bringToFront(userInitiated: true)
+					openWindow(id: "settings")
 				}
 			}
-			Button(tr("Lock Screen Now", "立即锁定屏幕"), systemImage: "lock") { ScreenLock.now() }
-				.keyboardShortcut("l")
 
-			Divider()
-		}
+			if store.isEnrolled {
+				MenuGroup {
+					if preferences.isPaused {
+						MenuRow(symbol: "play.fill", title: tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
+					} else {
+						Menu {
+							ForEach(Preferences.PauseSpan.allCases) { span in
+								Button(span.title) { preferences.pause(for: span.seconds) }
+							}
+						} label: {
+							MenuRowLabel(symbol: "pause.fill", title: tr("Pause Gaze", "暂停 Gaze"), trailing: "chevron.right")
+						}
+						.menuStyle(.button).buttonStyle(MenuRowStyle()).menuIndicator(.hidden)
+					}
+					MenuRow(symbol: "lock.fill", title: tr("Lock Screen Now", "立即锁定屏幕"), shortcut: "⌘L") { ScreenLock.now() }
+						.keyboardShortcut("l")
+				}
+			}
 
-		// Shown whether or not a face is enrolled — there can be more than one now,
-		// and the menu was the only way in for anyone who never opens Settings.
-		if store.canAddFace {
-			Button(store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…"),
-				systemImage: store.isEnrolled ? "person.crop.circle.badge.plus" : "faceid") {
-				if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
-				AppActivation.bringToFront()
-				openWindow(id: "enrollment")
+			MenuGroup {
+				if store.canAddFace {
+					MenuRow(symbol: store.isEnrolled ? "person.crop.circle.badge.plus" : "faceid",
+						title: store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…")) {
+						if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
+						AppActivation.bringToFront()
+						openWindow(id: "enrollment")
+					}
+				}
+				if store.isEnrolled {
+					MenuRow(symbol: "viewfinder", title: tr("Test Recognition…", "测试识别…")) {
+						AppActivation.bringToFront()
+						openWindow(id: "test")
+					}
+				}
+				MenuRow(symbol: "gearshape.fill", title: tr("Settings…", "设置…"), shortcut: "⌘,") {
+					AppActivation.bringToFront(userInitiated: true)
+					openWindow(id: "settings")
+				}
+			}
+
+			MenuGroup {
+				LanguageMenu()
+				MenuRow(symbol: "power", title: tr("Quit Gaze", "退出 Gaze"), shortcut: "⌘Q") { NSApp.terminate(nil) }
+					.keyboardShortcut("q")
 			}
 		}
-		if store.isEnrolled {
-			Button(tr("Test Recognition…", "测试识别…"), systemImage: "viewfinder") {
-				AppActivation.bringToFront()
-				openWindow(id: "test")
+		.padding(10)
+		.frame(width: 300)
+		.tint(colour)
+		.environment(\.menuColour, colour)
+	}
+
+	private var statusSymbol: String {
+		if menuStatusOpensSettings { return "exclamationmark.triangle.fill" }
+		return preferences.isPaused ? "pause.circle.fill" : "faceid"
+	}
+	private var statusColour: Color {
+		menuStatusOpensSettings ? .orange : preferences.isPaused ? .secondary : colour
+	}
+	/// The status line split into a short title and what follows it.
+	private var statusTitle: String {
+		if preferences.isPaused { return tr("Paused", "已暂停") }
+		if menuStatusOpensSettings { return tr("Needs attention", "需要处理") }
+		return tr("Gaze is on", "Gaze 已开启")
+	}
+	/// What follows the title: the reason when something needs attention or Gaze is paused, and
+	/// where it works when all is well (the title already says it's on).
+	private var statusDetail: String {
+		if menuStatusOpensSettings || preferences.isPaused || AppServices.executionPolicy != .normal { return menuStatus }
+		return tr("Ready at the lock screen", "在锁屏时就绪")
+	}
+}
+
+/// One of the two tiles at the top: a symbol in its colour, a title and a line under it.
+private struct MenuTile: View {
+	let symbol: String
+	let title: String
+	let detail: String
+	let colour: Color
+	let action: () -> Void
+	@State private var hovered = false
+
+	var body: some View {
+		Button(action: action) {
+			VStack(alignment: .leading, spacing: 8) {
+				Image(systemName: symbol)
+					.font(.system(size: 15, weight: .semibold))
+					.foregroundStyle(.white)
+					.frame(width: 30, height: 30)
+					.background(colour, in: Circle())
+				VStack(alignment: .leading, spacing: 1) {
+					Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+					Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+				}
+			}
+			.frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+			.padding(11)
+			.background(.primary.opacity(hovered ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+		}
+		.buttonStyle(.plain)
+		.onHover { hovered = $0 }
+	}
+}
+
+/// Rows grouped on one rounded ground, as Control Center groups its modules.
+private struct MenuGroup<Content: View>: View {
+	@ViewBuilder let content: Content
+	var body: some View {
+		VStack(spacing: 0) { content }
+			.padding(4)
+			.background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+	}
+}
+
+private extension EnvironmentValues {
+	@Entry var menuColour: Color = .accentColor
+}
+
+/// A row's contents: its symbol on a small tile in Gaze's colour, the words, and a shortcut or
+/// an arrow on the right.
+private struct MenuRowLabel: View {
+	let symbol: String
+	let title: String
+	var shortcut: String? = nil
+	var trailing: String? = nil
+	@Environment(\.menuColour) private var colour
+
+	var body: some View {
+		HStack(spacing: 10) {
+			Image(systemName: symbol)
+				.font(.system(size: 11.5, weight: .semibold))
+				.foregroundStyle(.white)
+				.frame(width: 24, height: 24)
+				.background(colour.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+			Text(title).font(.system(size: 13))
+			Spacer(minLength: 8)
+			if let shortcut {
+				Text(shortcut).font(.system(size: 12)).foregroundStyle(.tertiary)
+			}
+			if let trailing {
+				Image(systemName: trailing).font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
 			}
 		}
-		Button(tr("Settings…", "设置…"), systemImage: "gearshape") {
-			AppActivation.bringToFront(userInitiated: true)
-			openWindow(id: "settings")
-		}
+		.padding(.horizontal, 8)
+		.padding(.vertical, 5)
+		.contentShape(Rectangle())
+	}
+}
 
-		Divider()
+/// A row that highlights under the pointer, in Gaze's colour.
+private struct MenuRowStyle: ButtonStyle {
+	@State private var hovered = false
+	@Environment(\.menuColour) private var colour
+	func makeBody(configuration: Configuration) -> some View {
+		configuration.label
+			.background(colour.opacity(configuration.isPressed ? 0.3 : hovered ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+			.onHover { hovered = $0 }
+	}
+}
 
-		LanguageMenu()
-
-		Divider()
-
-		Button(tr("Quit Gaze", "退出 Gaze"), systemImage: "power") { NSApp.terminate(nil) }
-			.keyboardShortcut("q")
+private struct MenuRow: View {
+	let symbol: String
+	let title: String
+	var shortcut: String? = nil
+	let action: () -> Void
+	var body: some View {
+		Button(action: action) { MenuRowLabel(symbol: symbol, title: title, shortcut: shortcut) }
+			.buttonStyle(MenuRowStyle())
 	}
 }
 
@@ -199,7 +328,7 @@ private struct LanguageMenu: View {
 	@State private var localization = Localization.shared
 
 	var body: some View {
-		Menu(tr("Language", "语言"), systemImage: "globe") {
+		Menu {
 			ForEach(AppLanguage.allCases) { language in
 				Button {
 					localization.language = language
@@ -211,6 +340,9 @@ private struct LanguageMenu: View {
 					}
 				}
 			}
+		} label: {
+			MenuRowLabel(symbol: "globe", title: tr("Language", "语言"), trailing: "chevron.right")
 		}
+		.menuStyle(.button).buttonStyle(MenuRowStyle()).menuIndicator(.hidden)
 	}
 }

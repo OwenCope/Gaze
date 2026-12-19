@@ -29,6 +29,13 @@ final class SettingsNavigator {
 
 	private var nextToken: UInt64 = 0
 
+	/// Settings on Places: the menu bar's place tile.
+	func openPlaces() {
+		nextToken &+= 1
+		pending = Request(pane: "places", section: "placesSection", token: nextToken)
+		presentSettings?()
+	}
+
 	func openUpdates() {
 		nextToken &+= 1
 		pending = Request(pane: "general", section: "updatesSection", token: nextToken)
