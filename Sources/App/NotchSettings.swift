@@ -16,10 +16,22 @@ struct NotchSettingsSection: View {
 		displays.count > 1 ? displays.first { $0.id == display } ?? displays.first : nil
 	}
 
+	/// Whether the preview shows a second monitor: the chosen display's kind, or Device Preview's.
+	private var showsExternal: Bool {
+		chosenDisplay.map { !$0.isBuiltIn } ?? DevicePreview.shared.showsExternalScreen
+	}
+	/// A Mac without a notch (the M1 Air, the 13-inch Pro, the Neo), real or previewed.
+	private var macIsFlat: Bool {
+		[MacLid.Family.airFlat, .proFlat, .neo].contains(MacLid.current?.family)
+	}
+	/// Screens without a notch: a second monitor, a Mac without one, or the switch's choice. Read
+	/// as it changes, so Device Preview moves the preview at once.
+	private var shownNotchless: Bool { showsExternal || macIsFlat || notchless }
+
 	/// The shape being set: for the chosen display, or for screens with a notch, or without.
 	private var shape: Preferences.PanelShape {
 		if let id = chosenDisplay?.id, let picked = settings.panelShape(forDisplay: id) { return picked }
-		return notchless ? settings.notchlessPanelShape : settings.panelShape
+		return shownNotchless ? settings.notchlessPanelShape : settings.panelShape
 	}
 
 	private var isOnEar: Bool {
@@ -45,11 +57,13 @@ struct NotchSettingsSection: View {
 				Spacer(minLength: 0)
 			}
 		}
-		NotchAppearancePreview(settings: settings, notchless: notchless, shapeOverride: shape,
-			external: chosenDisplay.map { !$0.isBuiltIn })
+		NotchAppearancePreview(settings: settings, notchless: shownNotchless, shapeOverride: shape,
+			external: showsExternal)
+			// A new preview when what it shows changes kind, so its frame and camera follow.
+			.id("\(shownNotchless)|\(showsExternal)|\(DevicePreview.shared.model ?? "")")
 
 		SettingsSection(title: tr("Notch panel", "刘海面板"), info: styleFooter) {
-			PanelShapePicker(settings: settings, notchless: notchless, display: chosenDisplay?.id, displayName: chosenDisplay?.name)
+			PanelShapePicker(settings: settings, notchless: shownNotchless, display: chosenDisplay?.id, displayName: chosenDisplay?.name)
 				.padding(14)
 			// Under the shapes it sets, laid out as a row like Material's. With two displays the
 			// switch above the preview says which one instead.
@@ -64,7 +78,7 @@ struct NotchSettingsSection: View {
 			}
 			}
 
-			if shape == .attached && !notchless {
+			if shape == .attached && !shownNotchless {
 				RowDivider()
 				SettingRow(title: tr("Face position", "面容位置")) {
 					SettingsChoiceMenu(title: tr("Face position", "面容位置"),
@@ -492,9 +506,23 @@ struct NotchAdjustmentRow: View {
 enum PanelScreenKind {
 	@MainActor static var thisMacIsNotched: Bool { NSScreen.main.map(NotchMetrics.isNotched) ?? false }
 
+	/// The camera the preview's screen is drawn round: this screen's own when it has one and no
+	/// other Mac is being previewed; otherwise the shown Mac's (the PROLED's island, a notch),
+	/// or a notch-wide one for a Mac without one.
 	@MainActor static func canvasScreen(notchless: Bool) -> NotchMetrics.Cutout?? {
 		if notchless { return .some(nil) }
 		let notched = NSScreen.main.map(NotchMetrics.isNotched) ?? false
-		return notched ? nil : .some(NotchMetrics.Cutout(size: CGSize(width: 185, height: 32)))
+		if notched, DevicePreview.shared.model == nil { return nil }
+		let shown: NotchMetrics.Cutout? = if MacLid.isProled {
+			NotchMetrics.Cutout(size: CGSize(width: 59, height: 32), top: 8, isIsland: true)
+		} else {
+			switch MacLid.current?.family {
+			case .pro: NotchMetrics.Cutout(size: CGSize(width: 185, height: 32.45))
+			case .air, nil: NotchMetrics.Cutout(size: CGSize(width: 178.6, height: 32.45))
+			// A Mac without a notch: none drawn.
+			default: nil
+			}
+		}
+		return .some(shown)
 	}
 }

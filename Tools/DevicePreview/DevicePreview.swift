@@ -241,8 +241,12 @@ struct FramePreview: View {
 				startPoint: .top, endPoint: .bottom)
 			if let file, let url = Bundle.main.url(forResource: file, withExtension: "png", subdirectory: "Art"),
 				let image = NSImage(contentsOf: url) {
-				Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-					.frame(maxWidth: .infinity)
+				// The middle of the top, at a size you can see: the frame's edge, its camera or
+				// notch, and the screen's start.
+				Image(nsImage: image).resizable().interpolation(.high)
+					.frame(width: 1000 * 0.62, height: 450 * 0.62)
+					.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+					.clipped()
 					.id(file)
 					.transition(.opacity)
 			} else {

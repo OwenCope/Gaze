@@ -60,17 +60,23 @@ struct MacTop<Screen: View>: View {
 		}
 	}
 
-	/// The lid of a Mac without a notch (the M1 Air, the 13-inch Pro), for its own screen.
+	/// The lid of a Mac without a notch (the M1 Air, the 13-inch Pro, the Neo), for its own screen.
 	@MainActor static var flatLid: (image: NSImage, screenTop: CGFloat)? {
-		guard let look = MacLid.current, [.airFlat, .proFlat].contains(look.family),
+		guard let look = MacLid.current, [.airFlat, .proFlat, .neo].contains(look.family),
 			let image = MacLids.named(look.file) else { return nil }
-		return (image, look.family == .proFlat ? 64.5 : 61.5)
+		let top: CGFloat = switch look.family {
+		case .proFlat: 64.5
+		case .airFlat: 61.5
+		default: 35
+		}
+		return (image, top)
 	}
 
-	/// The Studio Display's top, for a screen that isn't this Mac's own.
-	@MainActor static var studioPhoto: NSImage? { MacLids.named("lid-studio-display-dark") }
-	/// How far below the Studio Display's top its screen starts, in its picture.
-	static var studioScreenTop: CGFloat { 59 }
+	/// The top of a second monitor (a Studio Display XDR), drawn: its glass front and the thin
+	/// aluminium edge round it, crisp at any size. The frame pictures that ship for it are flat.
+	@MainActor static var studioPhoto: NSImage? { DisplayTopArt.image }
+	/// How far below the display's top its screen starts, in its picture.
+	static var studioScreenTop: CGFloat { DisplayTopArt.screenTop }
 
 	/// The crop, in points: the picture is twice this in pixels.
 	static var size: CGSize { CGSize(width: 1000, height: 450) }
@@ -181,6 +187,18 @@ struct MacTopUnlock: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	var body: some View {
+		macTop
+			// The Device Preview tool can switch Macs while this is on screen: the panel takes the
+			// shape that Mac uses (round its camera, under its notch, or floating).
+			.onChange(of: DevicePreview.shared.model, initial: false) { _, _ in
+				model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
+			}
+			.onChange(of: DevicePreview.shared.screen, initial: false) { _, _ in
+				model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
+			}
+	}
+
+	private var macTop: some View {
 		MacTop(height: height) {
 			// The wallpaper fills the part of the screen that shows, as the Appearance preview
 			// fills its strip, so the glass has the wallpaper's detail to frost. Laid out over
@@ -400,4 +418,58 @@ struct MacTopUnlock: View {
 		}
 		return nil
 	}()
+}
+
+/// The top of a Studio Display XDR at real size, drawn rather than photographed: a glass
+/// front with a soft reflection running to a thin aluminium edge, the camera in the middle,
+/// and the screen starting below. Laid out like the lid crops (1000 by 450 points, the screen's
+/// top edge `screenTop` down, everything under it clear) and rendered once at three times.
+struct DisplayTopArt: View {
+	static let screenTop: CGFloat = 46
+	static let size = CGSize(width: 1000, height: 450)
+
+	@MainActor static let image: NSImage? = {
+		let renderer = ImageRenderer(content: DisplayTopArt())
+		renderer.scale = 3
+		return renderer.nsImage
+	}()
+
+	var body: some View {
+		ZStack(alignment: .top) {
+			Color.clear
+			VStack(spacing: 0) {
+				ZStack {
+					// The glass: near black, a shade lighter at the top where it catches the room.
+					LinearGradient(colors: [Color(white: 0.13), Color(white: 0.05), Color(white: 0.03)],
+						startPoint: .top, endPoint: .bottom)
+					// A long, soft reflection across the glass.
+					LinearGradient(colors: [.white.opacity(0.0), .white.opacity(0.07), .white.opacity(0.0)],
+						startPoint: UnitPoint(x: 0.2, y: 0), endPoint: UnitPoint(x: 0.8, y: 1))
+					// The camera: a dark lens in a faint ring, with a hint of blue coating.
+					ZStack {
+						Circle().fill(Color(white: 0.015)).frame(width: 9, height: 9)
+						Circle().strokeBorder(Color(white: 0.24), lineWidth: 0.8).frame(width: 9, height: 9)
+						Circle().fill(RadialGradient(colors: [Color(red: 0.3, green: 0.4, blue: 0.75).opacity(0.8), .clear],
+							center: .center, startRadius: 0, endRadius: 2.2))
+							.frame(width: 4.4, height: 4.4)
+							.offset(x: -0.7, y: -0.7)
+					}
+					.offset(y: 1)
+				}
+				.frame(height: Self.screenTop)
+				// The aluminium edge above the glass: bright along its top, darker underneath.
+				.overlay(alignment: .top) {
+					LinearGradient(colors: [Color(white: 0.86), Color(white: 0.6), Color(white: 0.32)],
+						startPoint: .top, endPoint: .bottom)
+						.frame(height: 2.2)
+				}
+				// Where the glass meets the screen: a hairline shadow, as the panel sits under it.
+				.overlay(alignment: .bottom) {
+					Color.black.opacity(0.6).frame(height: 0.8)
+				}
+				Spacer(minLength: 0)
+			}
+		}
+		.frame(width: Self.size.width, height: Self.size.height)
+	}
 }

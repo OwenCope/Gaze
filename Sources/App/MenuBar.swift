@@ -128,7 +128,7 @@ struct MenuBarContent: View {
 	@State private var places = PlacesGuard.shared
 
 	var body: some View {
-		VStack(spacing: 10) {
+		VStack(spacing: 8) {
 			// Where things stand: Gaze, and where this Mac is.
 			HStack(spacing: 8) {
 				MenuTile(symbol: statusSymbol, title: statusTitle, detail: statusDetail, colour: statusColour) {
@@ -192,10 +192,23 @@ struct MenuBarContent: View {
 					.keyboardShortcut("q")
 			}
 		}
-		.padding(10)
-		.frame(width: 300)
-		.tint(colour)
-		.environment(\.menuColour, colour)
+		.padding(8)
+		.frame(width: 320)
+		// A thicker ground than the window's own glass: through that, whatever was behind the
+		// menu bar showed through the words.
+		.background(.thickMaterial)
+		.tint(Self.deep(colour))
+		.environment(\.menuColour, Self.deep(colour))
+	}
+
+	/// The colour deep enough for white on it: a pale pick (a light blue from the wallpaper)
+	/// left the tiles' white symbols nearly invisible. Greys stay grey.
+	static func deep(_ colour: Color) -> Color {
+		guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return colour }
+		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+		rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+		guard s > 0.06 else { return Color(white: min(b, 0.5)) }
+		return Color(hue: h, saturation: max(s, 0.6), brightness: min(max(b, 0.55), 0.85))
 	}
 
 	private var statusSymbol: String {
@@ -203,7 +216,7 @@ struct MenuBarContent: View {
 		return preferences.isPaused ? "pause.circle.fill" : "faceid"
 	}
 	private var statusColour: Color {
-		menuStatusOpensSettings ? .orange : preferences.isPaused ? .secondary : colour
+		menuStatusOpensSettings ? .orange : preferences.isPaused ? Color(white: 0.5) : Self.deep(colour)
 	}
 	/// The status line split into a short title and what follows it.
 	private var statusTitle: String {
@@ -230,21 +243,24 @@ private struct MenuTile: View {
 
 	var body: some View {
 		Button(action: action) {
-			VStack(alignment: .leading, spacing: 8) {
+			HStack(spacing: 9) {
 				Image(systemName: symbol)
-					.font(.system(size: 15, weight: .semibold))
+					.font(.system(size: 14, weight: .semibold))
 					.foregroundStyle(.white)
 					.frame(width: 30, height: 30)
 					.background(colour, in: Circle())
-				VStack(alignment: .leading, spacing: 1) {
-					Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+				VStack(alignment: .leading, spacing: 0) {
+					Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
 					Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+						.fixedSize(horizontal: false, vertical: true)
 				}
+				Spacer(minLength: 0)
 			}
-			.frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-			.padding(11)
-			.background(.primary.opacity(hovered ? 0.1 : 0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-			.contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.padding(.horizontal, 9)
+			.padding(.vertical, 8)
+			.frame(maxWidth: .infinity, minHeight: 54)
+			.background(.primary.opacity(hovered ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+			.contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 		}
 		.buttonStyle(.plain)
 		.onHover { hovered = $0 }
@@ -256,8 +272,8 @@ private struct MenuGroup<Content: View>: View {
 	@ViewBuilder let content: Content
 	var body: some View {
 		VStack(spacing: 0) { content }
-			.padding(4)
-			.background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+			.padding(3)
+			.background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 	}
 }
 
@@ -277,10 +293,10 @@ private struct MenuRowLabel: View {
 	var body: some View {
 		HStack(spacing: 10) {
 			Image(systemName: symbol)
-				.font(.system(size: 11.5, weight: .semibold))
+				.font(.system(size: 10.5, weight: .semibold))
 				.foregroundStyle(.white)
-				.frame(width: 24, height: 24)
-				.background(colour.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+				.frame(width: 22, height: 22)
+				.background(colour, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
 			Text(title).font(.system(size: 13))
 			Spacer(minLength: 8)
 			if let shortcut {
@@ -290,8 +306,8 @@ private struct MenuRowLabel: View {
 				Image(systemName: trailing).font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
 			}
 		}
-		.padding(.horizontal, 8)
-		.padding(.vertical, 5)
+		.padding(.horizontal, 7)
+		.padding(.vertical, 3.5)
 		.contentShape(Rectangle())
 	}
 }
@@ -302,7 +318,7 @@ private struct MenuRowStyle: ButtonStyle {
 	@Environment(\.menuColour) private var colour
 	func makeBody(configuration: Configuration) -> some View {
 		configuration.label
-			.background(colour.opacity(configuration.isPressed ? 0.3 : hovered ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+			.background(colour.opacity(configuration.isPressed ? 0.32 : hovered ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 			.onHover { hovered = $0 }
 	}
 }

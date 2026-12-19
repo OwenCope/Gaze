@@ -632,7 +632,8 @@ struct TourResultScene: View {
 
 	var body: some View {
 		TourTile {
-			NotchFaceMark(phase: !landed ? .scanning : failed ? .notRecognised : .success, usesNativeAnimation: true, colour: .blue)
+			NotchFaceMark(phase: !landed ? .scanning : failed ? .notRecognised : .success, usesNativeAnimation: true,
+				colour: Preferences.shared.unlockAnimationColour)
 				.frame(width: 104, height: 104)
 		}
 		.padding(.top, 16)

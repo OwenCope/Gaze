@@ -314,9 +314,10 @@ struct NativeUnlockAnimation: View {
 			NativeUnlockStill(url: still)
 				.hueRotation(.radians(recolour?.angle ?? 0)).saturation(recolour?.saturation ?? 1)
 		} else if let url = clip.url(colour: colour) {
+			// No `.screen` blend: the player's own filters clear the clip's black ground, and a
+			// screen blend on top lightened the mark against a bright wallpaper behind glass.
 			NativeUnlockPlayer(url: url, looping: clip.isLooping, active: active,
 				recolour: recolour.map { [$0.angle, $0.saturation] })
-				.blendMode(.screen)
 		} else if let still = clip.stillURL(colour: colour) {
 			NativeUnlockStill(url: still)
 				.hueRotation(.radians(recolour?.angle ?? 0)).saturation(recolour?.saturation ?? 1)
@@ -344,7 +345,6 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 	func makeNSView(context: Context) -> NSView {
 		let view = PlayerHostingView()
 		view.wantsLayer = true
-		view.layerUsesCoreImageFilters = true
 		Self.apply(recolour, to: view)
 
 		context.coordinator.host = view
@@ -365,15 +365,27 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 
 	/// The colour turn, as Core Image filters on the layer that holds the clips: applied by the
 	/// window server to the video itself, frame by frame, at no cost to the CPU.
+	///
+	/// The clips' black ground normally drops out through the `.screen` blend; a layer with
+	/// filters is drawn on its own first, which kept that blend from reaching what is under it
+	/// and left a black square on a dark tile. So the chain also turns the black itself clear:
+	/// each pixel as opaque as its brightest channel, the mark solid, its glow soft, the ground gone.
 	private static func apply(_ recolour: [Double]?, to view: NSView) {
 		guard let layer = view.layer else { return }
+		view.layerUsesCoreImageFilters = true
+		// The black ground made clear for every clip, recoloured or not: inside a glass tile the
+		// `.screen` blend never reached the tile either.
+		let clear = CIFilter(name: "CIColorMatrix", parameters: [
+			"inputAVector": CIVector(x: 1.4, y: 1.4, z: 1.4, w: 0),
+			"inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+		])
 		guard let recolour, recolour.count == 2 else {
-			if layer.filters?.isEmpty == false { layer.filters = nil }
+			layer.filters = [clear].compactMap { $0 }
 			return
 		}
 		let hue = CIFilter(name: "CIHueAdjust", parameters: [kCIInputAngleKey: recolour[0]])
 		let colour = CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: recolour[1]])
-		layer.filters = [hue, colour].compactMap { $0 }
+		layer.filters = [hue, colour, clear].compactMap { $0 }
 	}
 
 	static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
