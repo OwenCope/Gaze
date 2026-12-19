@@ -48,6 +48,7 @@ final class NotchCapsuleController {
 	private var panels: [HostedPanel] = []
 	private var expansionTask: Task<Void, Never>?
 	private var dismissalTask: Task<Void, Never>?
+	private var frontTask: Task<Void, Never>?
 	private var screenObserver: NSObjectProtocol?
 	/// Last VoiceOver announcement, so the same challenge prompt is not read twice.
 	private var lastAnnouncedText: String?
@@ -97,6 +98,28 @@ final class NotchCapsuleController {
 		announce(phase: phase)
 		present(phase: phase)
 		syncLookTarget(for: phase)
+		keepInFront()
+	}
+
+	/// Notch apps that also draw on the lock screen move their own windows when the pointer comes
+	/// to the notch: Droppy's notch landed in front of the panel and cut into it. A scan started by
+	/// hovering is exactly that moment, so the panel comes back to the front a few times over the
+	/// next second and a half, after they have reacted.
+	private func keepInFront() {
+		frontTask?.cancel()
+		frontTask = Task { [weak self] in
+			var waited = 0.0
+			for moment in [0.15, 0.4, 0.8, 1.5] {
+				do { try await Task.sleep(for: .seconds(moment - waited)) } catch { return }
+				waited = moment
+				guard let self else { return }
+				for (panel, _) in self.mounted {
+					guard let window = panel.window, window.isVisible else { continue }
+					window.orderFrontRegardless()
+					if self.usesLockScreenSpace { LockScreenSpace.shared.adopt(window) }
+				}
+			}
+		}
 	}
 
 	/// Puts a panel on every screen, building the ones that are missing, and grows them out.
@@ -350,6 +373,8 @@ final class NotchCapsuleController {
 
 	/// Takes every panel off the screen at once, with no animation.
 	private func tearDownPanels() {
+		frontTask?.cancel()
+		frontTask = nil
 		for panel in panels {
 			if let window = panel.window {
 				LockScreenSpace.shared.release(window)

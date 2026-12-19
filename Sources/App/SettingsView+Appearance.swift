@@ -96,6 +96,58 @@ enum AppColour {
 		return Color(notchHex: value)
 	}
 
+	/// The colour as words and controls wear it: deep enough to read.
+	///
+	/// "Auto" is always a bright colour, made to tint glass, and as text on a white page it came
+	/// out near 2:1; under a white label it was no better. The glass keeps the bright colour, and
+	/// everything that has to be read takes this one: the same hue, its brightness moved only as
+	/// far as it must. In Light Mode it is no lighter than the Mac's own blue, which is as
+	/// readable on white as Apple makes its accent. In Dark Mode a bright colour already reads on
+	/// the dark page, so only a deep one is lifted, to the Mac's own blue there.
+	static func readable(_ colour: Color, dark: Bool) -> Color {
+		guard let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else { return colour }
+		var resolved: NSColor?
+		appearance.performAsCurrentDrawingAppearance { resolved = NSColor(colour).usingColorSpace(.sRGB) }
+		guard let rgb = resolved else { return colour }
+		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+		rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+		let band: ClosedRange<Double> = dark ? 0.22...1 : 0...0.215
+		func luminance(_ b: CGFloat, _ s: CGFloat) -> Double {
+			guard let made = NSColor(hue: h, saturation: s, brightness: b, alpha: 1).usingColorSpace(.sRGB) else { return 0 }
+			func linear(_ v: CGFloat) -> Double {
+				let v = Double(v)
+				return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+			}
+			return 0.2126 * linear(made.redComponent) + 0.7152 * linear(made.greenComponent) + 0.0722 * linear(made.blueComponent)
+		}
+		var brightness = b, saturation = s
+		let now = luminance(b, s)
+		if now > band.upperBound {
+			// Deeper, and a little richer the deeper it goes: a yellow only darkened turned olive,
+			// where one with more colour in it reads as gold. The hue stays.
+			func richer(_ to: CGFloat) -> CGFloat { min(1, s + (b - to) * 0.8) }
+			var low: CGFloat = 0, high = b
+			for _ in 0..<24 { let mid = (low + high) / 2; if luminance(mid, richer(mid)) > band.upperBound { high = mid } else { low = mid } }
+			brightness = low
+			saturation = richer(low)
+		} else if now < band.lowerBound {
+			// Lighter: brightness first, then a little less colour if full brightness isn't enough.
+			if luminance(1, s) >= band.lowerBound {
+				var low = b, high: CGFloat = 1
+				for _ in 0..<24 { let mid = (low + high) / 2; if luminance(mid, s) < band.lowerBound { low = mid } else { high = mid } }
+				brightness = high
+			} else {
+				brightness = 1
+				var low: CGFloat = 0, high = s
+				for _ in 0..<24 { let mid = (low + high) / 2; if luminance(1, mid) < band.lowerBound { high = mid } else { low = mid } }
+				saturation = low
+			}
+		} else {
+			return colour
+		}
+		return Color(nsColor: NSColor(hue: h, saturation: saturation, brightness: brightness, alpha: a))
+	}
+
 	static func hex(_ color: NSColor) -> String {
 		guard let rgb = color.usingColorSpace(.sRGB) else { return "" }
 		return String(format: "%02X%02X%02X", Int(rgb.redComponent * 255), Int(rgb.greenComponent * 255), Int(rgb.blueComponent * 255))
@@ -108,12 +160,15 @@ struct AppColourWash: ViewModifier {
 	let colour: Color?
 	/// 0 to 0.6, as Appearance's Sidebar tint sets it.
 	var strength: Double = 0.18
+	@Environment(\.colorScheme) private var colorScheme
 
 	func body(content: Content) -> some View {
 		if let colour {
+			// Controls and coloured words in the shade that reads; the glass in the colour itself.
+			let readable = AppColour.readable(colour, dark: colorScheme == .dark)
 			content
-				.tint(colour)
-				.accentColor(colour)
+				.tint(readable)
+				.accentColor(readable)
 				.background {
 					colour.opacity(min(0.6, max(0, strength)))
 						.ignoresSafeArea()
