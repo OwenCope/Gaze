@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			// The unlock animation and the Dock icon in Gaze's colour, when that is the choice.
 			Preferences.UnlockAnimationColour.appColourSource = { AppColour.color(for: Preferences.shared.appColour) }
 			AppIconColour.start()
+			GazeWelcomeTour.customiseScene = { TourCustomiseScene() }
 			// One anonymous heartbeat a day, if Settings › General allows it.
 			Telemetry.start()
 			// Places: face unlock only where you trust, when it is on.

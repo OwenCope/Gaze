@@ -50,6 +50,9 @@ struct GazeWelcomeTour: View {
 			.onTapGesture { settleIntro() })
 	}
 
+	/// The customise page's controls, handed over by the app at launch.
+	@MainActor static var customiseScene: (() -> any View)?
+
 	private static var pages: [TourPage] {
 		[
 			// Where the intro lands: its icon and name, and a way in.
@@ -112,6 +115,13 @@ struct GazeWelcomeTour: View {
 			TourPage(
 				imageName: "Art/tour-backdrop.png",
 				imageBundle: .main,
+				title: LocalizedStringKey(tr("Make it yours.", "让它成为你的。")),
+				description: LocalizedStringKey(tr("Pick Gaze's colour. The window, the icon and the unlock animation take it. You can change this later in Appearance.",
+					"选择 Gaze 的颜色。窗口、图标和解锁动画都会使用它。之后可以在“外观”中更改。"))
+			),
+			TourPage(
+				imageName: "Art/tour-backdrop.png",
+				imageBundle: .main,
 				title: LocalizedStringKey(tr("Welcome, \(MacAccount.firstName).", "欢迎，\(MacAccount.firstName)")),
 				description: LocalizedStringKey(tr("Next, Gaze learns your face. It takes about a minute, and you can stop at any point.",
 					"接下来，Gaze 会认识你的脸。大约需要一分钟，你可以随时停下。"))
@@ -130,7 +140,10 @@ struct GazeWelcomeTour: View {
 			pageMedia: { index in
 				switch index {
 				case 0: AnyView(WelcomeMark(markColour: markColour))
-				case 1...8: AnyView(TourMacStage(page: index))
+				case 1...7: AnyView(TourMacStage(page: index))
+				// Make it yours: handed over by the app, so the walkthrough doesn't pull Settings in.
+				case 8: Self.customiseScene.map { AnyView($0()) }
+				case 9: AnyView(TourMacStage(page: 8))
 				default: nil
 				}
 			},
@@ -138,7 +151,7 @@ struct GazeWelcomeTour: View {
 			intro: introOverlay,
 			cardless: { $0 == 0 },
 			// One Mac for every page after the welcome.
-			sceneKey: { $0 == 0 ? 0 : 1 }
+			sceneKey: { $0 == 0 ? 0 : $0 == 8 ? 2 : 1 }
 		)
 	}
 }
