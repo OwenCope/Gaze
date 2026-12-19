@@ -91,12 +91,14 @@ struct MacTop<Screen: View>: View {
 		case .notched, .pro: 35
 		}
 	}
-	/// The camera in the screen, measured off each photo; nil when the screen has none. The
-	/// Air's notch is within half a point of what macOS reports on that Mac; the PROLED's island
-	/// is 59 by 32, 8 below the screen's edge.
+	/// The camera in the screen; nil when the screen has none. The Air's notch is within half a
+	/// point of what macOS reports on that Mac. The PROLED's island is 59 by 32 and 11 below the
+	/// screen's edge, as a real one reports it: in a recording of Gaze on one the square starts
+	/// 4 to 5 points below the edge, just above the island, and grows out of it. (Apple's frame
+	/// draws the island 3 points higher; read off that, the square touched the edge.)
 	static func camera(_ model: Model) -> NotchMetrics.Cutout? {
 		switch model {
-		case .proled: NotchMetrics.Cutout(size: CGSize(width: 59, height: 32), top: 8, isIsland: true)
+		case .proled: NotchMetrics.Cutout(size: CGSize(width: 59, height: 32), top: 11, isIsland: true)
 		case .pro: NotchMetrics.Cutout(size: CGSize(width: 185, height: 32.45))
 		case .notched: NotchMetrics.Cutout(size: CGSize(width: 178.6, height: 32.45))
 		// The Neo's camera is in the bezel: nothing in the screen. Nor on the flat-topped Macs,
@@ -153,14 +155,15 @@ struct MacTop<Screen: View>: View {
 	/// A camera with screen all round it: a PROLED MacBook Pro.
 	var hasIsland: Bool { camera?.isIsland == true }
 
-	/// The shapes Gaze offers there: Camera only round an island, the plain-screen set without a notch.
+	/// The shapes Gaze offers there, as the lock screen does: round an island Camera in
+	/// Floating's place, the plain-screen set without a notch.
 	var shapes: [Preferences.PanelShape] {
-		if hasIsland { return Preferences.PanelShape.allCases }
-		return isNotchless ? Preferences.PanelShape.notchless : [.notch, .attached, .island]
+		isNotchless ? Preferences.PanelShape.notchless : Preferences.PanelShape.available(island: hasIsland)
 	}
-	/// A chosen shape as it shows there: Camera floats where there is no island to grow out of.
+	/// A chosen shape as it shows there: Floating round an island is Camera, Camera floats
+	/// where there is no island to grow out of.
 	func resolve(_ shape: Preferences.PanelShape) -> Preferences.PanelShape {
-		shapes.contains(shape) ? shape : .island
+		shape.resolved(island: hasIsland)
 	}
 	/// The shape About and the walkthrough show it in, the one made for that screen: the camera's
 	/// pill growing into its square on a PROLED, the tab out of a notch, Floating on a screen

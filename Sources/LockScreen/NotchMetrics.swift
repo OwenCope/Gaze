@@ -115,19 +115,24 @@ enum NotchMetrics {
 }
 
 extension Preferences.PanelShape {
-	/// The shapes this Mac can show. Growing out of the camera needs a camera with screen all
-	/// round it; under a notch the panel offers Connected and Floating.
-	@MainActor static var available: [Preferences.PanelShape] {
-		let camera = NSScreen.main.flatMap { NotchMetrics.cutout(on: $0) }?.isIsland == true
-		return camera ? allCases : [.notch, .attached, .island]
+	/// The shapes a screen with a notch or a camera offers. Round a camera with screen all round
+	/// it (a PROLED), Camera takes Floating's place: the camera's own pill growing into its
+	/// square, where Floating would have hung a second square under the camera.
+	static func available(island: Bool) -> [Preferences.PanelShape] {
+		island ? [.notch, .attached, .dynamicIsland] : [.notch, .attached, .island]
 	}
 
 	/// The shapes a screen without a notch can have: nothing in the screen to sit round.
 	static let notchless: [Preferences.PanelShape] = [.notch, .attached, .island]
 
-	/// What actually shows: a Camera choice carried to a Mac with a notch floats instead.
-	@MainActor var resolved: Preferences.PanelShape {
-		self == .dynamicIsland && !Self.available.contains(.dynamicIsland) ? .island : self
+	/// What shows on a screen: Floating round a camera is Camera, and Camera on a screen without
+	/// a camera in it floats.
+	func resolved(island: Bool) -> Preferences.PanelShape {
+		switch self {
+		case .island where island: .dynamicIsland
+		case .dynamicIsland where !island: .island
+		default: self
+		}
 	}
 }
 
@@ -141,11 +146,13 @@ extension NotchMetrics {
 	/// the one picked for screens without.
 	@MainActor static func panelShape(for screen: NSScreen) -> Preferences.PanelShape {
 		let notched = isNotched(screen)
-		if let id = displayID(of: screen), let picked = Preferences.shared.panelShape(forDisplay: id),
-			(notched ? Preferences.PanelShape.available : Preferences.PanelShape.notchless).contains(picked) {
-			return notched ? picked.resolved : picked
+		// This screen's own camera, not the main screen's: a PROLED beside a second monitor
+		// still grows out of its camera.
+		let island = notched && cutout(on: screen)?.isIsland == true
+		if let id = displayID(of: screen), let picked = Preferences.shared.panelShape(forDisplay: id) {
+			return picked.resolved(island: island)
 		}
-		return notched ? Preferences.shared.panelShape.resolved : Preferences.shared.notchlessPanelShape
+		return notched ? Preferences.shared.panelShape.resolved(island: island) : Preferences.shared.notchlessPanelShape
 	}
 
 	/// A display's lasting ID (it survives unplugging and reboots), for remembering its panel.
