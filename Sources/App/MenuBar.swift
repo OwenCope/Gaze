@@ -127,78 +127,83 @@ struct MenuBarContent: View {
 	private var colour: Color { AppColour.color(for: preferences.appColour) ?? .accentColor }
 	@State private var places = PlacesGuard.shared
 
+	@Namespace private var rows
+	/// The one row under the pointer. A single highlight slides to it rather than each row
+	/// lighting on its own, as in Gaze's other glass menus.
+	@State private var hot: String?
+
 	var body: some View {
-		VStack(spacing: 8) {
+		VStack(spacing: 0) {
 			// Where things stand: Gaze, and where this Mac is.
-			HStack(spacing: 8) {
-				MenuTile(symbol: statusSymbol, title: statusTitle, detail: statusDetail, colour: statusColour) {
-					AppActivation.bringToFront(userInitiated: true)
-					openWindow(id: "settings")
-				}
-				MenuTile(symbol: places.isEnabled ? "location.fill" : "location.slash",
-					title: places.isEnabled ? (places.isTrustedHere ? tr("Trusted here", "此处受信任") : tr("Paused here", "此处暂停"))
-						: tr("Places off", "地点已关闭"),
-					detail: places.isEnabled ? (places.hereDescription ?? tr("Unknown place", "未知地点")) : tr("Unlocks anywhere", "随处解锁"),
-					colour: places.isEnabled ? (places.isTrustedHere ? .green : .orange) : .secondary) {
-					SettingsNavigator.shared.openPlaces()
-					AppActivation.bringToFront(userInitiated: true)
-					openWindow(id: "settings")
-				}
+			MenuStatusRow(id: "status", symbol: statusSymbol, title: statusTitle, detail: statusDetail, colour: statusColour) {
+				AppActivation.bringToFront(userInitiated: true)
+				openWindow(id: "settings")
+			}
+			MenuStatusRow(id: "place", symbol: places.isEnabled ? "location.fill" : "location.slash.fill",
+				title: places.isEnabled ? (places.isTrustedHere ? tr("Trusted here", "此处受信任") : tr("Paused here", "此处暂停"))
+					: tr("Places off", "地点已关闭"),
+				detail: places.isEnabled ? (places.hereDescription ?? tr("Unknown place", "未知地点")) : tr("Unlocks anywhere", "随处解锁"),
+				colour: places.isEnabled ? (places.isTrustedHere ? .green : .orange) : Color(white: 0.55)) {
+				SettingsNavigator.shared.openPlaces()
+				AppActivation.bringToFront(userInitiated: true)
+				openWindow(id: "settings")
 			}
 
 			if store.isEnrolled {
-				MenuGroup {
-					if preferences.isPaused {
-						MenuRow(symbol: "play.fill", title: tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
-					} else {
-						Menu {
-							ForEach(Preferences.PauseSpan.allCases) { span in
-								Button(span.title) { preferences.pause(for: span.seconds) }
-							}
-						} label: {
-							MenuRowLabel(symbol: "pause.fill", title: tr("Pause Gaze", "暂停 Gaze"), trailing: "chevron.right")
+				MenuDivider()
+				if preferences.isPaused {
+					MenuRow(id: "pause", symbol: "play.fill", title: tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
+				} else {
+					Menu {
+						ForEach(Preferences.PauseSpan.allCases) { span in
+							Button(span.title) { preferences.pause(for: span.seconds) }
 						}
-						.menuStyle(.button).buttonStyle(MenuRowStyle()).menuIndicator(.hidden)
+					} label: {
+						MenuRowLabel(id: "pause", symbol: "pause.fill", title: tr("Pause Gaze", "暂停 Gaze"), submenu: true)
 					}
-					MenuRow(symbol: "lock.fill", title: tr("Lock Screen Now", "立即锁定屏幕"), shortcut: "⌘L") { ScreenLock.now() }
-						.keyboardShortcut("l")
+					.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
 				}
+				MenuRow(id: "lock", symbol: "lock.fill", title: tr("Lock Screen Now", "立即锁定屏幕"), keys: ["⌘", "L"]) { ScreenLock.now() }
+					.keyboardShortcut("l")
 			}
 
-			MenuGroup {
-				if store.canAddFace {
-					MenuRow(symbol: store.isEnrolled ? "person.crop.circle.badge.plus" : "faceid",
-						title: store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…")) {
-						if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
-						AppActivation.bringToFront()
-						openWindow(id: "enrollment")
-					}
-				}
-				if store.isEnrolled {
-					MenuRow(symbol: "viewfinder", title: tr("Test Recognition…", "测试识别…")) {
-						AppActivation.bringToFront()
-						openWindow(id: "test")
-					}
-				}
-				MenuRow(symbol: "gearshape.fill", title: tr("Settings…", "设置…"), shortcut: "⌘,") {
-					AppActivation.bringToFront(userInitiated: true)
-					openWindow(id: "settings")
+			MenuDivider()
+			if store.canAddFace {
+				MenuRow(id: "face", symbol: store.isEnrolled ? "person.crop.circle.badge.plus" : "faceid",
+					title: store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…")) {
+					if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
+					AppActivation.bringToFront()
+					openWindow(id: "enrollment")
 				}
 			}
+			if store.isEnrolled {
+				MenuRow(id: "test", symbol: "viewfinder", title: tr("Test Recognition…", "测试识别…")) {
+					AppActivation.bringToFront()
+					openWindow(id: "test")
+				}
+			}
+			MenuRow(id: "settings", symbol: "gearshape", title: tr("Settings…", "设置…"), keys: ["⌘", ","]) {
+				AppActivation.bringToFront(userInitiated: true)
+				openWindow(id: "settings")
+			}
 
-			MenuGroup {
-				LanguageMenu()
-				MenuRow(symbol: "power", title: tr("Quit Gaze", "退出 Gaze"), shortcut: "⌘Q") { NSApp.terminate(nil) }
-					.keyboardShortcut("q")
+			MenuDivider()
+			LanguageMenu()
+			MenuRow(id: "quit", symbol: "power", title: tr("Quit Gaze", "退出 Gaze"), keys: ["⌘", "Q"]) { NSApp.terminate(nil) }
+				.keyboardShortcut("q")
+		}
+		.padding(MenuMetrics.inset)
+		.background {
+			if let hot {
+				RoundedRectangle(cornerRadius: MenuMetrics.highlightRadius, style: .continuous)
+					.fill(Theme.label.opacity(0.1))
+					.matchedGeometryEffect(id: hot, in: rows, isSource: false)
 			}
 		}
-		.padding(8)
-		.frame(width: 320)
-		// A thicker ground than the window's own glass: through that, whatever was behind the
-		// menu bar showed through the words.
-		.background(.thickMaterial)
+		.animation(GlassMenuStyle.highlight, value: hot)
+		.frame(width: MenuMetrics.width)
 		.tint(Self.deep(colour))
-		.environment(\.menuColour, Self.deep(colour))
+		.environment(\.menuRows, MenuRows(namespace: rows, hot: $hot))
 	}
 
 	/// The colour deep enough for white on it: a pale pick (a light blue from the wallpaper)
@@ -232,105 +237,146 @@ struct MenuBarContent: View {
 	}
 }
 
-/// One of the two tiles at the top: a symbol in its colour, a title and a line under it.
-private struct MenuTile: View {
+/// The menu's sizes, matched to Gaze's other glass menus: rows 34 tall inside a 5-point inset, a
+/// symbol in a 20-point column, hairlines between groups.
+private enum MenuMetrics {
+	static let width: CGFloat = 288
+	static let inset: CGFloat = 5
+	static let row: CGFloat = 34
+	static let lead: CGFloat = 12
+	static let highlightRadius: CGFloat = 12
+}
+
+/// What every row needs to join the one sliding highlight.
+private struct MenuRows {
+	var namespace: Namespace.ID?
+	var hot: Binding<String?>?
+}
+
+private extension EnvironmentValues {
+	@Entry var menuRows = MenuRows()
+}
+
+private extension View {
+	/// Marks a row as a place the highlight can go, and sends it there under the pointer.
+	func menuRow(_ id: String) -> some View { modifier(MenuRowHover(id: id)) }
+}
+
+private struct MenuRowHover: ViewModifier {
+	let id: String
+	@Environment(\.menuRows) private var rows
+
+	func body(content: Content) -> some View {
+		if let namespace = rows.namespace, let hot = rows.hot {
+			content
+				.matchedGeometryEffect(id: id, in: namespace)
+				.onHover { inside in
+					if inside { hot.wrappedValue = id } else if hot.wrappedValue == id { hot.wrappedValue = nil }
+				}
+		} else {
+			content
+		}
+	}
+}
+
+/// One of the two lines at the top: a symbol on a circle in its colour, what it is, and a
+/// line under it. Each opens the part of Settings it describes.
+private struct MenuStatusRow: View {
+	let id: String
 	let symbol: String
 	let title: String
 	let detail: String
 	let colour: Color
 	let action: () -> Void
-	@State private var hovered = false
 
 	var body: some View {
 		Button(action: action) {
 			HStack(spacing: 9) {
 				Image(systemName: symbol)
-					.font(.system(size: 14, weight: .semibold))
+					.font(.system(size: 12.5, weight: .semibold))
 					.foregroundStyle(.white)
-					.frame(width: 30, height: 30)
-					.background(colour, in: Circle())
-				VStack(alignment: .leading, spacing: 0) {
-					Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
-					Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-						.fixedSize(horizontal: false, vertical: true)
+					.frame(width: 28, height: 28)
+					.background(colour.gradient, in: Circle())
+				VStack(alignment: .leading, spacing: 1) {
+					Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.label)
+					Text(detail).font(.system(size: 11.5)).foregroundStyle(Theme.secondaryLabel)
 				}
+				.lineLimit(1)
 				Spacer(minLength: 0)
 			}
-			.padding(.horizontal, 9)
-			.padding(.vertical, 8)
-			.frame(maxWidth: .infinity, minHeight: 54)
-			.background(.primary.opacity(hovered ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-			.contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+			.padding(.horizontal, 8)
+			.frame(height: 46)
+			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-		.onHover { hovered = $0 }
+		.menuRow(id)
 	}
 }
 
-/// Rows grouped on one rounded ground, as Control Center groups its modules.
-private struct MenuGroup<Content: View>: View {
-	@ViewBuilder let content: Content
+/// A hairline between groups, inset to the words.
+private struct MenuDivider: View {
 	var body: some View {
-		VStack(spacing: 0) { content }
-			.padding(3)
-			.background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+		Rectangle().fill(Theme.separator).frame(height: 1)
+			.padding(.horizontal, MenuMetrics.lead)
+			.frame(height: 11)
 	}
 }
 
-private extension EnvironmentValues {
-	@Entry var menuColour: Color = .accentColor
-}
-
-/// A row's contents: its symbol on a small tile in Gaze's colour, the words, and a shortcut or
-/// an arrow on the right.
-private struct MenuRowLabel: View {
-	let symbol: String
-	let title: String
-	var shortcut: String? = nil
-	var trailing: String? = nil
-	@Environment(\.menuColour) private var colour
-
+/// A shortcut as the keys you press, each on its own cap.
+private struct MenuKeys: View {
+	let keys: [String]
 	var body: some View {
-		HStack(spacing: 10) {
-			Image(systemName: symbol)
-				.font(.system(size: 10.5, weight: .semibold))
-				.foregroundStyle(.white)
-				.frame(width: 22, height: 22)
-				.background(colour, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-			Text(title).font(.system(size: 13))
-			Spacer(minLength: 8)
-			if let shortcut {
-				Text(shortcut).font(.system(size: 12)).foregroundStyle(.tertiary)
-			}
-			if let trailing {
-				Image(systemName: trailing).font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+		HStack(spacing: 3) {
+			ForEach(keys, id: \.self) { key in
+				Text(key)
+					.font(.system(size: 11, weight: .medium))
+					.foregroundStyle(Theme.secondaryLabel)
+					.frame(minWidth: 18, minHeight: 18)
+					.background(Theme.label.opacity(0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+					.overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.separator, lineWidth: 1))
 			}
 		}
-		.padding(.horizontal, 7)
-		.padding(.vertical, 3.5)
-		.contentShape(Rectangle())
+		.accessibilityHidden(true)
 	}
 }
 
-/// A row that highlights under the pointer, in Gaze's colour.
-private struct MenuRowStyle: ButtonStyle {
-	@State private var hovered = false
-	@Environment(\.menuColour) private var colour
-	func makeBody(configuration: Configuration) -> some View {
-		configuration.label
-			.background(colour.opacity(configuration.isPressed ? 0.32 : hovered ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-			.onHover { hovered = $0 }
+/// A row's contents: its symbol, the words, and its keys or an arrow on the right.
+private struct MenuRowLabel: View {
+	let id: String
+	let symbol: String
+	let title: String
+	var keys: [String] = []
+	var submenu = false
+
+	var body: some View {
+		HStack(spacing: 9) {
+			Image(systemName: symbol)
+				.font(.system(size: 13.5, weight: .medium))
+				.frame(width: 20)
+			Text(title).font(.body).lineLimit(1)
+			Spacer(minLength: 8)
+			if !keys.isEmpty { MenuKeys(keys: keys) }
+			if submenu {
+				Image(systemName: "chevron.right").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.secondaryLabel)
+			}
+		}
+		.foregroundStyle(Theme.label)
+		.padding(.horizontal, MenuMetrics.lead)
+		.frame(height: MenuMetrics.row)
+		.contentShape(Rectangle())
+		.menuRow(id)
 	}
 }
 
 private struct MenuRow: View {
+	let id: String
 	let symbol: String
 	let title: String
-	var shortcut: String? = nil
+	var keys: [String] = []
 	let action: () -> Void
 	var body: some View {
-		Button(action: action) { MenuRowLabel(symbol: symbol, title: title, shortcut: shortcut) }
-			.buttonStyle(MenuRowStyle())
+		Button(action: action) { MenuRowLabel(id: id, symbol: symbol, title: title, keys: keys) }
+			.buttonStyle(.plain)
 	}
 }
 
@@ -357,8 +403,8 @@ private struct LanguageMenu: View {
 				}
 			}
 		} label: {
-			MenuRowLabel(symbol: "globe", title: tr("Language", "语言"), trailing: "chevron.right")
+			MenuRowLabel(id: "language", symbol: "globe", title: tr("Language", "语言"), submenu: true)
 		}
-		.menuStyle(.button).buttonStyle(MenuRowStyle()).menuIndicator(.hidden)
+		.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
 	}
 }
