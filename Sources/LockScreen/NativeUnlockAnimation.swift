@@ -36,7 +36,7 @@ enum NativeUnlockAssets {
 		/// an empty panel.
 		func url(colour: Preferences.UnlockAnimationColour) -> URL? {
 			Bundle.main.url(
-				forResource: "unlock-native-\(rawValue)-\(colour.rawValue)",
+				forResource: "unlock-native-\(rawValue)-\(colour.clipName)",
 				withExtension: "mp4", subdirectory: "Art")
 		}
 
@@ -44,7 +44,7 @@ enum NativeUnlockAssets {
 		/// will not load.
 		func stillURL(colour: Preferences.UnlockAnimationColour) -> URL? {
 			Bundle.main.url(
-				forResource: "unlock-native-static-\(colour.rawValue)",
+				forResource: "unlock-native-static-\(colour.clipName)",
 				withExtension: "png", subdirectory: "Art")
 		}
 
@@ -309,13 +309,17 @@ struct NativeUnlockAnimation: View {
 	private var media: some View {
 		// Reduce Motion asks for no moving image, and a looping mark is exactly that.
 		// The still is the same mark's own resting frame, so nothing is lost but the motion.
+		let recolour = colour.recolour
 		if reduceMotion, let still = clip.stillURL(colour: colour) {
 			NativeUnlockStill(url: still)
+				.hueRotation(.radians(recolour?.angle ?? 0)).saturation(recolour?.saturation ?? 1)
 		} else if let url = clip.url(colour: colour) {
-			NativeUnlockPlayer(url: url, looping: clip.isLooping, active: active)
+			NativeUnlockPlayer(url: url, looping: clip.isLooping, active: active,
+				recolour: recolour.map { [$0.angle, $0.saturation] })
 				.blendMode(.screen)
 		} else if let still = clip.stillURL(colour: colour) {
 			NativeUnlockStill(url: still)
+				.hueRotation(.radians(recolour?.angle ?? 0)).saturation(recolour?.saturation ?? 1)
 		} else {
 			GazeFaceMark(phase: phase, active: active)
 		}
@@ -331,12 +335,17 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 	let url: URL
 	let looping: Bool
 	let active: Bool
+	/// Turns the blue clips into Gaze's colour: [hue turn in radians, saturation]; nil leaves
+	/// them as they are.
+	var recolour: [Double]? = nil
 
 	func makeCoordinator() -> Coordinator { Coordinator() }
 
 	func makeNSView(context: Context) -> NSView {
 		let view = PlayerHostingView()
 		view.wantsLayer = true
+		view.layerUsesCoreImageFilters = true
+		Self.apply(recolour, to: view)
 
 		context.coordinator.host = view
 		context.coordinator.load(url: url, looping: looping)
@@ -351,6 +360,20 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 		// Paused, never torn down. The panel goes compact between phases, and a rebuild
 		// on every one of those would restart the clip from frame zero each time.
 		if active { coordinator.player?.play() } else { coordinator.player?.pause() }
+		Self.apply(recolour, to: nsView)
+	}
+
+	/// The colour turn, as Core Image filters on the layer that holds the clips: applied by the
+	/// window server to the video itself, frame by frame, at no cost to the CPU.
+	private static func apply(_ recolour: [Double]?, to view: NSView) {
+		guard let layer = view.layer else { return }
+		guard let recolour, recolour.count == 2 else {
+			if layer.filters?.isEmpty == false { layer.filters = nil }
+			return
+		}
+		let hue = CIFilter(name: "CIHueAdjust", parameters: [kCIInputAngleKey: recolour[0]])
+		let colour = CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: recolour[1]])
+		layer.filters = [hue, colour].compactMap { $0 }
 	}
 
 	static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {

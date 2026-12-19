@@ -355,10 +355,26 @@ extension Preferences.UnlockAnimationColour {
 	/// The mark's stroke colour, matching the clips exactly rather than approximating them.
 	///
 	/// Sampled from the decoded frames: `#3398FD` and `#2FFB80`.
-	var glyphTint: Color {
+	@MainActor var glyphTint: Color {
 		switch self {
+		case .app: return Self.appColour
 		case .blue: return Color(red: 0x33 / 255, green: 0x98 / 255, blue: 0xFD / 255)
 		case .green: return Color(red: 0x2F / 255, green: 0xFB / 255, blue: 0x80 / 255)
 		}
+	}
+
+	/// Gaze's colour from Appearance, handed over by the app at launch; the Mac's accent colour
+	/// when none is picked.
+	@MainActor static var appColourSource: (@MainActor () -> Color?)?
+	@MainActor static var appColour: Color { appColourSource?() ?? Color(nsColor: .controlAccentColor) }
+
+	/// How to turn the blue clips into Gaze's colour: a hue turn and a saturation, from the blue
+	/// clips' own `#3398FD` (hue 0.583, saturation 0.8). Nil for the clips' own colours. A grey
+	/// picked colour takes the colour out, leaving the mark white.
+	@MainActor var recolour: (angle: Double, saturation: Double)? {
+		guard self == .app, let rgb = NSColor(Self.appColour).usingColorSpace(.sRGB) else { return nil }
+		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+		rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+		return (Double(h - 0.583) * 2 * .pi, s < 0.12 ? 0 : min(1.4, Double(s) / 0.8))
 	}
 }

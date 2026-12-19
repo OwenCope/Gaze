@@ -1,0 +1,66 @@
+import AppKit
+import CoreImage
+
+/// The Dock icon follows the unlock animation's colour: Gaze's real icon with its blue mark
+/// turned to Green or to Gaze's colour, its tile and glass untouched (the tile is neutral, so
+/// turning the hue moves only the mark).
+///
+/// Only while Gaze runs: changing the icon file on disk would break the app's signature, so
+/// Finder keeps the blue one. Blue puts the bundle's own icon back.
+@MainActor enum AppIconColour {
+	private static var applied: String?
+
+	static func start() {
+		apply()
+		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+			MainActor.assumeIsolated { apply() }
+		}
+	}
+
+	static func apply() {
+		let colour = Preferences.shared.unlockAnimationColour
+		let target = NSColor(colour.glyphTint).usingColorSpace(.sRGB)
+		let key = colour == .blue ? "blue" : "\(colour.rawValue)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
+		guard key != applied else { return }
+		applied = key
+		guard colour != .blue, let target, let base = NSImage(named: NSImage.applicationIconName) else {
+			NSApp.applicationIconImage = nil
+			return
+		}
+		NSApp.applicationIconImage = turned(base, to: target) ?? base
+	}
+
+	/// The icon with its coloured parts turned from the mark's own hue to `target`'s.
+	private static func turned(_ icon: NSImage, to target: NSColor) -> NSImage? {
+		var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
+		guard let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+			let markHue = markHue(of: cg) else { return nil }
+		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+		target.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+		let input = CIImage(cgImage: cg)
+		let output = input
+			.applyingFilter("CIHueAdjust", parameters: [kCIInputAngleKey: (h - markHue) * 2 * .pi])
+			.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: s < 0.12 ? 0 : min(1.3, s / 0.8)])
+		guard let made = CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(output, from: input.extent) else { return nil }
+		return NSImage(cgImage: made, size: NSSize(width: 512, height: 512))
+	}
+
+	/// The mark's hue: the average hue of the icon's clearly coloured pixels.
+	private static func markHue(of image: CGImage) -> CGFloat? {
+		let width = 64, height = 64
+		var pixels = [UInt8](repeating: 0, count: width * height * 4)
+		guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+			space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+		context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+		var x: CGFloat = 0, y: CGFloat = 0, count = 0
+		for i in stride(from: 0, to: pixels.count, by: 4) where pixels[i + 3] > 200 {
+			let colour = NSColor(srgbRed: CGFloat(pixels[i]) / 255, green: CGFloat(pixels[i + 1]) / 255, blue: CGFloat(pixels[i + 2]) / 255, alpha: 1)
+			guard colour.saturationComponent > 0.4, colour.brightnessComponent > 0.3 else { continue }
+			// Averaged round the circle, so reds either side of zero don't cancel out.
+			x += cos(colour.hueComponent * 2 * .pi); y += sin(colour.hueComponent * 2 * .pi); count += 1
+		}
+		guard count > 20 else { return nil }
+		let angle = atan2(y, x) / (2 * .pi)
+		return angle < 0 ? angle + 1 : angle
+	}
+}

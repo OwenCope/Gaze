@@ -52,7 +52,10 @@ enum Preferences {
 	}
 
 	enum UnlockAnimationColour: String, CaseIterable, Sendable {
+		case app
 		case blue
 		case green
+		var title: String { rawValue }
+		var clipName: String { self == .green ? "green" : "blue" }
 	}
 }

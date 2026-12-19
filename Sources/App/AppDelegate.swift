@@ -56,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			WallpaperTint.accentSource = DockIconStyle.shared.appTintSource
 			// The walkthrough's App Lock scene draws icons in the Mac's own style, as App Lock does.
 			TourAppsScene.iconStyle = { icon, dark in MainActor.assumeIsolated { DockIconStyle.shared.styled(icon, dark: dark) } }
+			// The unlock animation and the Dock icon in Gaze's colour, when that is the choice.
+			Preferences.UnlockAnimationColour.appColourSource = { AppColour.color(for: Preferences.shared.appColour) }
+			AppIconColour.start()
 			// One anonymous heartbeat a day, if Settings › General allows it.
 			Telemetry.start()
 			// Places: face unlock only where you trust, when it is on.

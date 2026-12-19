@@ -125,18 +125,24 @@ final class Preferences {
 
 	/// The colour of the native unlock animation.
 	///
-	/// Two, not a free picker: they are the two sets of clips that ship, and an option
-	/// that names a colour the app cannot draw is worse than no option at all.
+	/// The two sets of clips that ship, and Gaze's own colour: the blue clips turned to the
+	/// colour picked in Appearance (or the Mac's accent), so the panel matches the window and
+	/// the wallpaper it was picked from.
 	enum UnlockAnimationColour: String, CaseIterable, Sendable {
+		case app
 		case blue
 		case green
 
 		var title: String {
 			switch self {
+			case .app: return tr("Gaze's colour", "Gaze 的颜色")
 			case .blue: return tr("Blue", "蓝色")
 			case .green: return tr("Green", "绿色")
 			}
 		}
+
+		/// The clips it plays: Gaze's colour starts from the blue ones.
+		var clipName: String { self == .green ? "green" : "blue" }
 	}
 
 	/// Events that can start a face scan automatically.
@@ -787,9 +793,15 @@ final class Preferences {
 		// Read as an NSNumber, not a Bool: `defaults.bool` answers false for a key that
 		// has simply never been written, which would silently switch the animation off
 		// for every installation that predates the setting.
+		// Gaze's colour is the default, and everyone moves to it once when it arrives; a
+		// colour picked after that stays picked.
+		if !defaults.bool(forKey: "unlockAnimationColourAppDefault") {
+			defaults.set(true, forKey: "unlockAnimationColourAppDefault")
+			defaults.set(UnlockAnimationColour.app.rawValue, forKey: Key.unlockAnimationColour)
+		}
 		unlockAnimationColour =
 			defaults.string(forKey: Key.unlockAnimationColour)
-			.flatMap(UnlockAnimationColour.init(rawValue:)) ?? .blue
+			.flatMap(UnlockAnimationColour.init(rawValue:)) ?? .app
 		appTheme =
 			defaults.string(forKey: Key.appTheme)
 			// "glass" was Semi Liquid Glass, a dark theme that has since gone.
