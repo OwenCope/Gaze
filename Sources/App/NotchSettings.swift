@@ -4,7 +4,10 @@ struct NotchSettingsSection: View {
 	@Bindable var settings: Preferences
 	@State private var sizeExpanded = false
 	/// Which screens the thumbnails set: this Mac's own kind to start with.
+	/// (The Device Preview tool can say this Mac has no notch, or that the window is on a
+	/// second monitor; then it starts on screens without one.)
 	@State private var notchless = !(NSScreen.main.map(NotchMetrics.isNotched) ?? true)
+		|| [.flat, .neo, .studio].contains(MacTop<EmptyView>.model)
 
 	/// The shape being set: for screens with a notch, or for those without.
 	private var shape: Preferences.PanelShape {
@@ -321,10 +324,17 @@ private struct NotchAppearancePreview: View {
 		_model = State(initialValue: model)
 	}
 
-	/// How much of this Mac's lid shows above the preview: all of its top, on a notched Mac.
-	private var lidRim: CGFloat {
-		!notchless && PanelScreenKind.thisMacIsNotched && MacTop<EmptyView>.lidPhoto != nil ? MacTop<EmptyView>.screenTop : 0
+	/// The screen's frame over the preview: this Mac's own lid for a screen with a notch, the
+	/// Studio Display for one without, and how much of it shows above the screen.
+	private var frame: (image: NSImage, screenTop: CGFloat)? {
+		if notchless {
+			// A Mac without a notch, on its own screen: its own lid. Otherwise a second monitor.
+			if !DevicePreview.shared.showsExternalScreen, let own = MacTop<EmptyView>.flatLid { return own }
+			return MacTop<EmptyView>.studioPhoto.map { ($0, MacTop<EmptyView>.studioScreenTop) }
+		}
+		return MacTop<EmptyView>.notchedLid
 	}
+	private var lidRim: CGFloat { frame?.screenTop ?? 0 }
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -342,7 +352,7 @@ private struct NotchAppearancePreview: View {
 				.padding(.top, lidRim)
 				.background(.black)
 				.overlay(alignment: .top) {
-					if lidRim > 0, let lid = MacTop<EmptyView>.lidPhoto {
+					if let lid = frame?.image {
 						Image(nsImage: lid).resizable().interpolation(.high)
 							.frame(width: MacTop<EmptyView>.size.width, height: MacTop<EmptyView>.size.height)
 							.allowsHitTesting(false)

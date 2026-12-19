@@ -17,16 +17,23 @@ struct MacTop<Screen: View>: View {
 	var height: CGFloat
 	@ViewBuilder let screen: Screen
 
-	/// Which Mac to show: the one this is running on. A Mac whose camera sits in an island
-	/// gets the PROLED MacBook Pro's lid; every other gets the notched MacBook Air's.
+	/// Which Mac to show: the one this is running on (or the one the Device Preview tool picks).
+	/// A Mac whose camera sits in an island gets the PROLED MacBook Pro's lid; one without a
+	/// notch (the M1 Air, the 13-inch Pro) its own flat-topped lid; a second monitor the Studio
+	/// Display; every other the notched MacBook Air's.
 	enum Model {
-		case notched, proled, pro, neo
+		case notched, proled, pro, neo, flat, studio
 
 		@MainActor static var current: Model {
-			if NSScreen.main.flatMap({ NotchMetrics.cutout(on: $0) })?.isIsland == true { return .proled }
-			switch MacLid.current?.family {
+			if DevicePreview.shared.showsExternalScreen { return .studio }
+			let look = MacLid.current
+			if look?.proled == true { return .proled }
+			if DevicePreview.shared.model == nil,
+				NSScreen.main.flatMap({ NotchMetrics.cutout(on: $0) })?.isIsland == true { return .proled }
+			switch look?.family {
 			case .pro: return .pro
 			case .neo: return .neo
+			case .airFlat, .proFlat: return .flat
 			default: return .notched
 			}
 		}
@@ -36,8 +43,34 @@ struct MacTop<Screen: View>: View {
 
 	/// This Mac's own lid photo, for showing its real notch elsewhere (Settings' preview).
 	@MainActor static var lidPhoto: NSImage? {
-		MacLid.current.flatMap { MacLids.named($0.file) } ?? MacLids.image(proled: model == .proled, silver: true)
+		if model == .studio { return MacLids.named("lid-studio-display-dark") }
+		return MacLid.current.flatMap { MacLids.named($0.file) } ?? MacLids.image(proled: model == .proled, silver: true)
 	}
+
+	/// This Mac's own lid with its notch and where its screen starts, whichever screen Gaze's
+	/// window is on; nil for a Mac without a notch (the M1 Air, the 13-inch Pro, the Neo).
+	@MainActor static var notchedLid: (image: NSImage, screenTop: CGFloat)? {
+		let look = MacLid.current
+		switch look?.family {
+		case .airFlat, .proFlat, .neo: return nil
+		default:
+			let proled = MacLid.isProled
+			let image = look.flatMap { MacLids.named($0.file) } ?? MacLids.image(proled: proled, silver: true)
+			return image.map { ($0, proled ? 23 : 35) }
+		}
+	}
+
+	/// The lid of a Mac without a notch (the M1 Air, the 13-inch Pro), for its own screen.
+	@MainActor static var flatLid: (image: NSImage, screenTop: CGFloat)? {
+		guard let look = MacLid.current, [.airFlat, .proFlat].contains(look.family),
+			let image = MacLids.named(look.file) else { return nil }
+		return (image, look.family == .proFlat ? 64.5 : 61.5)
+	}
+
+	/// The Studio Display's top, for a screen that isn't this Mac's own.
+	@MainActor static var studioPhoto: NSImage? { MacLids.named("lid-studio-display-dark") }
+	/// How far below the Studio Display's top its screen starts, in its picture.
+	static var studioScreenTop: CGFloat { 59 }
 
 	/// The crop, in points: the picture is twice this in pixels.
 	static var size: CGSize { CGSize(width: 1000, height: 450) }
@@ -49,17 +82,29 @@ struct MacTop<Screen: View>: View {
 		case .pro: return large ? CGSize(width: 1728, height: 1117) : CGSize(width: 1512, height: 982)
 		case .neo: return CGSize(width: 1204, height: 753)
 		case .notched: return large ? CGSize(width: 1710, height: 1112) : CGSize(width: 1470, height: 956)
+		case .flat: return CGSize(width: 1440, height: 900)
+		case .studio: return CGSize(width: 2560, height: 1440)
 		}
 	}
-	@MainActor static var screenTop: CGFloat { model == .proled ? 23 : 35 }
+	/// Where each picture's screen starts below its top: the older Macs' and the Studio
+	/// Display's bezels are deeper than the notched lids'.
+	@MainActor static var screenTop: CGFloat {
+		switch model {
+		case .proled: 23
+		case .studio: studioScreenTop
+		case .flat: MacLid.current?.family == .proFlat ? 64.5 : 61.5
+		default: 35
+		}
+	}
 	/// The camera, measured off each photo. The Air's notch is within half a point of what
 	/// macOS reports on that Mac; the PROLED's island is 59 by 32, 8 below the screen's edge.
 	@MainActor static var camera: NotchMetrics.Cutout? {
 		switch model {
 		case .proled: NotchMetrics.Cutout(size: CGSize(width: 59, height: 32), top: 8, isIsland: true)
 		case .pro: NotchMetrics.Cutout(size: CGSize(width: 185, height: 32.45))
-		// The Neo's camera is in the bezel: nothing in the screen.
-		case .neo: nil
+		// The Neo's camera is in the bezel: nothing in the screen. Nor on the flat-topped Macs,
+		// or a second monitor.
+		case .neo, .flat, .studio: nil
 		case .notched: NotchMetrics.Cutout(size: CGSize(width: 178.6, height: 32.45))
 		}
 	}
@@ -89,6 +134,7 @@ struct MacTop<Screen: View>: View {
 	/// This Mac's own lid, in its own colour, when Gaze knows it; else the Air (or the PROLED
 	/// Pro), silver on a dark page and dark on a light one.
 	@MainActor private var lid: NSImage? {
+		if Self.model == .studio { return Self.studioPhoto }
 		if let named = MacLid.current?.file, let image = MacLids.named(named) { return image }
 		return MacLids.image(proled: Self.model == .proled, silver: colorScheme == .dark)
 	}
@@ -116,7 +162,7 @@ struct MacTopUnlock: View {
 		// The newest panel for the Mac drawn: on a PROLED Mac, Floating's square round the camera
 		// in the screen; under a notch, the Notch tab as wide as the housing.
 		// (On the Neo, with its camera in the bezel, Floating as it is on any screen without one.)
-		model.shape = [.proled, .neo].contains(MacTop<EmptyView>.model) ? .island : .notch
+		model.shape = [.proled, .neo, .flat, .studio].contains(MacTop<EmptyView>.model) ? .island : .notch
 		model.style = .liquidGlass
 		// The glass the owner has set, as the Appearance preview and the lock screen draw it.
 		// Left at the model's defaults it was a different, flatter glass from both.
@@ -257,18 +303,43 @@ struct MacTopUnlock: View {
 /// so few that what's left is certain: on a recent Air it is Sky Blue, on a Pro Space Black.
 /// Anything else (a desktop Mac, a model this doesn't know) gets nil and today's pictures.
 @MainActor enum MacLid {
-	enum Family { case air, pro, neo }
+	/// `airFlat` and `proFlat` are the M1 Air and the 13-inch Pro: no notch, deeper bezels.
+	enum Family { case air, pro, neo, airFlat, proFlat }
 
 	struct Look {
 		let family: Family
 		let colour: String
 		/// The 15-inch Air or the 16-inch Pro.
 		let isLarge: Bool
+		/// A PROLED Pro, when the Device Preview tool asks for one (a real one is told by its screen).
+		var proled = false
+
+		/// The Device Preview tool's name for a Mac: "air:midnight", "air15:starlight",
+		/// "air-2020", "pro:space-black", "pro16:silver", "proled:silver", "pro-13", "neo:citrus".
+		init?(preview: String) {
+			let parts = preview.split(separator: ":").map(String.init)
+			let kind = parts.first ?? "", colour = parts.count > 1 ? parts[1] : "silver"
+			switch kind {
+			case "air", "air15": self.init(family: .air, colour: parts.count > 1 ? colour : "midnight", isLarge: kind == "air15")
+			case "air-2020": self.init(family: .airFlat, colour: "silver", isLarge: false)
+			case "pro", "pro16": self.init(family: .pro, colour: parts.count > 1 ? colour : "space-black", isLarge: kind == "pro16")
+			case "proled", "proled16": self.init(family: .pro, colour: parts.count > 1 ? colour : "space-black", isLarge: kind == "proled16", proled: true)
+			case "pro-13": self.init(family: .proFlat, colour: "silver", isLarge: false)
+			case "neo": self.init(family: .neo, colour: colour, isLarge: false)
+			default: return nil
+			}
+		}
+
+		init(family: Family, colour: String, isLarge: Bool, proled: Bool = false) {
+			self.family = family; self.colour = colour; self.isLarge = isLarge; self.proled = proled
+		}
 
 		@MainActor var file: String {
 			switch family {
+			case .airFlat: "lid-air-2020"
+			case .proFlat: "lid-pro-13"
 			case .air: "lid-air-\(colour)"
-			case .pro: MacTop<EmptyView>.model == .proled
+			case .pro: MacLid.isProled
 				? (colour == "silver" ? "device-macbook-top-proled-silver" : "device-macbook-top-proled")
 				: "lid-pro-\(colour)"
 			case .neo: "lid-neo-\(colour)"
@@ -276,7 +347,16 @@ struct MacTopUnlock: View {
 		}
 	}
 
-	static let current: Look? = {
+	/// A PROLED Pro: named so by the tool, or told by a camera island in one of its screens.
+	static var isProled: Bool {
+		if let look = current, DevicePreview.shared.model != nil { return look.proled }
+		return NSScreen.screens.contains { NotchMetrics.cutout(on: $0)?.isIsland == true }
+	}
+
+	/// This Mac, unless the Device Preview tool names another.
+	static var current: Look? { DevicePreview.shared.model.flatMap(Look.init(preview:)) ?? detected }
+
+	static let detected: Look? = {
 		let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
 		guard entry != 0 else { return nil }
 		defer { IOObjectRelease(entry) }
@@ -296,6 +376,13 @@ struct MacTopUnlock: View {
 		}
 		let isLarge = name.contains("15-inch") || name.contains("16-inch")
 		let recent = name.contains("M4") || name.contains("M5")
+		// The M1 Air and the 13-inch Pros have no notch and a deeper bezel: their own lids.
+		if name.hasPrefix("MacBook Air"), name.contains("M1") {
+			return Look(family: .airFlat, colour: "silver", isLarge: false)
+		}
+		if name.hasPrefix("MacBook Pro"), name.contains("13-inch") {
+			return Look(family: .proFlat, colour: "silver", isLarge: false)
+		}
 		if name.hasPrefix("MacBook Air") {
 			let colour = switch code {
 			case 1: "silver"

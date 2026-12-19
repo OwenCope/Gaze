@@ -48,6 +48,7 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Sources/Setup/GazeTourScenes.swift" \
 	"$ROOT/Sources/App/PlaceMapArt.swift" \
 	"$ROOT/Sources/Setup/GazeDevice.swift" \
+	"$ROOT/Sources/Setup/DevicePreview.swift" \
 	"$ROOT/Sources/App/GazeTile.swift" \
 	"$ROOT/Sources/LockScreen/NotchPreviewCanvas.swift" \
 	"$ROOT/ThirdParty/TourKit/TourKit.swift" \
