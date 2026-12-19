@@ -5,7 +5,8 @@ node - "$ROOT" <<'NODE'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const root = process.argv[2];
-const app = fs.readFileSync(`${root}/Sources/App/GazeApp.swift`, 'utf8');
+// The app's launch code is split across these files; the checks read them together.
+const app = ['GazeApp', 'AppServices', 'AppDelegate', 'MenuBar'].map(name => fs.readFileSync(`${root}/Sources/App/${name}.swift`, 'utf8')).join('\n');
 
 const syncStart = app.indexOf('func syncPresenceWatcher()');
 assert(syncStart >= 0, 'AppServices exposes syncPresenceWatcher() for the Settings toggle');

@@ -399,9 +399,17 @@ final class LockWatcher {
 
 	/// Whether an attempt could start at all, leaving out the input checks that decide when.
 	private var canLookAtAll: Bool {
-		store.isEnrolled && !Preferences.shared.isPaused && Self.placesAllowUnlock() && lockout.mayAttempt() && !screenSaverRunning
-			&& UnlockExecutionPolicy.current.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
-				keystrokeSelected: Preferences.shared.unlockBackend == .keystroke)
+		store.isEnrolled && !screenSaverRunning && UnlockEligibility.allows(eligibilityFacts)
+	}
+
+	/// What the rule both checks share is decided from (see `UnlockEligibility`).
+	private var eligibilityFacts: UnlockEligibility.Facts {
+		UnlockEligibility.Facts(
+			lockoutAllows: lockout.mayAttempt(),
+			paused: Preferences.shared.isPaused,
+			placesAllow: Self.placesAllowUnlock(),
+			policyPermits: UnlockExecutionPolicy.current.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
+				keystrokeSelected: Preferences.shared.unlockBackend == .keystroke))
 	}
 
 	/// The display went dark mid-scan. Nobody can see the panel or answer it, so stop
@@ -1087,9 +1095,7 @@ final class LockWatcher {
 		func contextIsCurrent() -> Bool {
 			guard !Task.isCancelled, isLocked, !Self.manualInputObserved,
 				LockedConsoleSession.current() == lockedSession,
-				lockout.mayAttempt(), !Preferences.shared.isPaused, Self.placesAllowUnlock(),
-				UnlockExecutionPolicy.current.permitsScanning(passwordReplayEnabled: PasswordReplaySafety.isEnabled,
-					keystrokeSelected: Preferences.shared.unlockBackend == .keystroke),
+				UnlockEligibility.allows(eligibilityFacts),
 				Preferences.shared.unlockMovementCount == movementCount,
 				(Preferences.shared.unlockWithMask && Preferences.shared.unlockMovementCount != .none) == maskUnlock,
 				Embedders.best().identifier == entryEmbedder,
