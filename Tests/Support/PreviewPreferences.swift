@@ -7,6 +7,8 @@ final class PreviewPrefs {
 	var notchStyle: Preferences.NotchStyle = .normal
 	var panelShape: Preferences.PanelShape = .attached
 	var notchlessPanelShape: Preferences.PanelShape = .attached
+	var displayPanelShapes: [String: String] = [:]
+	func panelShape(forDisplay id: String) -> Preferences.PanelShape? { displayPanelShapes[id].flatMap(Preferences.PanelShape.init(rawValue:)) }
 	var concentricCorners = true
 	var glyphPlacement: Preferences.GlyphPlacement = .centred
 	var nativeUnlockAnimation = false

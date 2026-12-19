@@ -247,6 +247,8 @@ final class Preferences {
 		static let glyphPlacement = "notchGlyphPlacement"
 		static let panelShape = "notchPanelShape"
 		static let notchlessPanelShape = "notchlessPanelShape"
+		static let displayPanelShapes = "displayPanelShapes"
+		static let displayNames = "displayNames"
 		static let notchStyle = "notchStyle"
 		static let notchTransparency = "notchTransparency"
 		static let notchTint = "notchTint"
@@ -603,6 +605,21 @@ final class Preferences {
 		notchlessPanelShapeChoice ?? (panelShape == .dynamicIsland ? .island : panelShape)
 	}
 
+	/// The panel picked for one display, by the display's ID, kept after it is unplugged so it
+	/// comes back as it was. A display with none follows the notch and no-notch choices above.
+	var displayPanelShapes: [String: String] {
+		didSet { defaults.set(displayPanelShapes, forKey: Key.displayPanelShapes) }
+	}
+	/// Each display's name as it was last seen, by its ID.
+	var displayNames: [String: String] {
+		didSet { defaults.set(displayNames, forKey: Key.displayNames) }
+	}
+
+	/// The panel one display shows, if one was picked for it.
+	func panelShape(forDisplay id: String) -> PanelShape? {
+		displayPanelShapes[id].flatMap(PanelShape.init(rawValue:))
+	}
+
 	var glyphPlacement: GlyphPlacement {
 		didSet { defaults.set(glyphPlacement.rawValue, forKey: Key.glyphPlacement) }
 	}
@@ -758,6 +775,8 @@ final class Preferences {
 		panelShape =
 			defaults.string(forKey: Key.panelShape)
 			.flatMap(PanelShape.init(rawValue:)) ?? .attached
+		displayPanelShapes = defaults.dictionary(forKey: Key.displayPanelShapes) as? [String: String] ?? [:]
+		displayNames = defaults.dictionary(forKey: Key.displayNames) as? [String: String] ?? [:]
 		notchlessPanelShapeChoice =
 			defaults.string(forKey: Key.notchlessPanelShape)
 			.flatMap(PanelShape.init(rawValue:))

@@ -137,8 +137,40 @@ extension NotchMetrics {
 		hasNotch(on: screen) || cutout(on: screen) != nil
 	}
 
-	/// The panel this screen shows: the notch shape, or the one picked for screens without.
+	/// The panel this screen shows: the one picked for this display, else the notch shape or
+	/// the one picked for screens without.
 	@MainActor static func panelShape(for screen: NSScreen) -> Preferences.PanelShape {
-		isNotched(screen) ? Preferences.shared.panelShape.resolved : Preferences.shared.notchlessPanelShape
+		let notched = isNotched(screen)
+		if let id = displayID(of: screen), let picked = Preferences.shared.panelShape(forDisplay: id),
+			(notched ? Preferences.PanelShape.available : Preferences.PanelShape.notchless).contains(picked) {
+			return notched ? picked.resolved : picked
+		}
+		return notched ? Preferences.shared.panelShape.resolved : Preferences.shared.notchlessPanelShape
+	}
+
+	/// A display's lasting ID (it survives unplugging and reboots), for remembering its panel.
+	@MainActor static func displayID(of screen: NSScreen) -> String? {
+		guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+			let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return nil }
+		return CFUUIDCreateString(nil, uuid) as String?
+	}
+
+	/// A display as Settings lists it.
+	struct Display: Identifiable, Hashable {
+		let id: String
+		let name: String
+		let isBuiltIn: Bool
+		let isNotched: Bool
+	}
+
+	/// The displays connected now, the Mac's own first.
+	@MainActor static var connectedDisplays: [Display] {
+		NSScreen.screens.compactMap { screen -> Display? in
+			guard let id = displayID(of: screen),
+				let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+			else { return nil }
+			return Display(id: id, name: screen.localizedName, isBuiltIn: CGDisplayIsBuiltin(number) != 0, isNotched: isNotched(screen))
+		}
+		.sorted { $0.isBuiltIn && !$1.isBuiltIn }
 	}
 }
