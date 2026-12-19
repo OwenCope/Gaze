@@ -6,7 +6,9 @@ collect_gaze_main_sources() {
 	GAZE_MAIN_SOURCES=()
 	for source in "$root"/Sources/*/*.swift; do
 		case "$source" in
-			"$root"/Sources/Autofill/*|"$root"/Sources/App/AutofillSettings.swift|"$root"/Sources/Security/FaceCheck.swift|"$root"/Sources/FinderExtension/*) continue ;;
+			# Built as programs of their own: the Finder extension, the browser's messenger
+			# and the system AutoFill extension. Never part of Gaze's own binary.
+			"$root"/Sources/FinderExtension/*|"$root"/Sources/AutofillHost/*|"$root"/Sources/CredentialProvider/*) continue ;;
 		esac
 		GAZE_MAIN_SOURCES+=("$source")
 	done

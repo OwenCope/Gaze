@@ -59,11 +59,9 @@ enum Theme {
 	/// System Settings groups read in a light appearance.
 	static let surface = dynamic(light: .black.opacity(0.05), dark: .white.opacity(0.12))
 	static let surfaceRaised = dynamic(light: .black.opacity(0.08), dark: .white.opacity(0.18))
-	/// Settings groups only: a calmer, more solid neutral fill so rows stay readable over
-	/// wallpaper. Graphite in dark, near-white in light.
-	static let settingsGroupFill = dynamic(light: Color(white: 1).opacity(0.86), dark: Color(white: 0.14).opacity(0.86))
-	/// Keep the original group tint over the Semi Liquid Glass backdrop.
-	static let settingsGlassGroupFill = surface
+	static let settingsGroupFill = dynamic(light: Color(white: 0.96), dark: .white.opacity(0.085))
+	/// What a group looks like once it is on the ground, as one opaque colour.
+	static let settingsCard = dynamic(light: Color(white: 0.96), dark: Color(white: 0.085))
 	static let separator = dynamic(light: .black.opacity(0.1), dark: .white.opacity(0.09))
 
 	static let setupGround = dynamic(light: Color(white: 0.96), dark: .black)
@@ -120,6 +118,15 @@ enum Theme {
 		static let quick = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.14)
 		/// Something arriving that should feel physical: a tick, a mark, a result.
 		static let arrive = Animation.spring(response: 0.34, dampingFraction: 0.86)
+
+		/// The settings sidebar's parts. Each has its own spring, so the panel's edge leads and
+		/// the sidebar settles in behind it. Springs keep their speed when they are turned
+		/// around, so pressing the button twice quickly reverses instead of jumping.
+		static let sidebarEdge = Animation.interpolatingSpring(stiffness: 270, damping: 28)
+		static let sidebarDrift = Animation.interpolatingSpring(stiffness: 210, damping: 25)
+		static let sidebarReveal = Animation.easeOut(duration: 0.2)
+		/// The highlight travelling between sidebar rows: quick, and it stops where it lands.
+		static let slide = Animation.interpolatingSpring(stiffness: 400, damping: 36)
 
 		/// How far a block travels as it arrives. Small on purpose — a long slide reads
 		/// as a page turn, and these are not pages.
@@ -178,6 +185,8 @@ enum Theme {
 
 	/// Selected and hovered rows: a white wash on dark, a grey wash on light.
 	static let selection = dynamic(light: .black.opacity(0.08), dark: .white.opacity(0.16))
+	/// The same highlight under Increase Contrast.
+	static let selectionStrong = dynamic(light: .black.opacity(0.18), dark: .white.opacity(0.3))
 	static let hoverFill = dynamic(light: .black.opacity(0.05), dark: .white.opacity(0.07))
 
 	/// Sampled neon green. Gaze identity only, never chrome.
@@ -192,8 +201,23 @@ enum Theme {
 	/// Generous and continuous. Small radii on a dark panel read as a dialog box; the
 	/// system's own glass surfaces — Spotlight, the Siri panel, the notch capsule this app
 	/// already draws — are much rounder than a settings group used to be.
-	static let cornerRadius: CGFloat = 16
-	static let rowInset: CGFloat = 18
+	static var cornerRadius: CGFloat { concentric ? 20 : 12 }
+	/// The settings window and the panel inside it. The groups' 20 sits inside these.
+	static var windowRadius: CGFloat { concentric ? 32 : 18 }
+	/// The sidebar's selection: concentric with the window it sits in, or plain.
+	static var selectionRadius: CGFloat { concentric ? 14 : 6 }
+	/// A picture to choose (theme, panel shape) and the ring that marks the chosen one, 4 points
+	/// out: concentric, the ring's curve is the picture's plus the gap; plain, they're the same.
+	static var thumbnailRadius: CGFloat { concentric ? 14 : 4 }
+	static var thumbnailRingRadius: CGFloat { concentric ? thumbnailRadius + 4 : 6 }
+	/// A picture-to-choose's corners and its ring's, for views that are handed the setting.
+	static func thumbnailRadius(_ concentric: Bool) -> CGFloat { concentric ? 14 : 4 }
+	static func thumbnailRingRadius(_ concentric: Bool) -> CGFloat { concentric ? 18 : 6 }
+	static func selectionRadius(_ concentric: Bool) -> CGFloat { concentric ? 14 : 6 }
+
+	/// Appearance › Concentric corners, read as the views draw so a change animates everywhere.
+	static var concentric: Bool { MainActor.assumeIsolated { Preferences.shared.concentricCorners } }
+	static let rowInset: CGFloat = 16
 	static let sectionSpacing: CGFloat = 16
 }
 
@@ -290,28 +314,33 @@ struct WindowGlass: View {
 	}
 }
 
-/// A group's surface: a fill, and nothing else.
-///
-/// No outline. This carried a hairline `strokeBorder` all the way round, and drawing a line
-/// around a group is the single loudest non-native thing this window did — System Settings
-/// separates a group from its background by *tone alone*, a slightly lighter fill on a
-/// darker ground, and never by an edge. An outlined rounded rectangle is a web card, and
-/// four of them stacked down a pane read as a web page however native everything inside
-/// them is.
-///
-/// Losing the edge means the fill has to do the work the edge was doing, which is why
-/// `Theme.surface` is no longer almost-transparent — see its own note.
-///
-/// Flat, too, now that the buttons carry the glass.
-///
-/// This used to be material plus a lit rim, on the argument that depth is what separates a
-/// group from its background. The argument was right and applied to the wrong element: with
-/// glass on the containers *and* the controls, everything on screen had depth and none of it
-/// meant anything. Aviorrok's point — flat containers, glass controls — puts the depth on
-/// the thing you can actually touch.
-///
-/// One fill and one hairline. The group still reads as a surface because the window behind it
-/// is glass and this isn't.
+/// The window's own glass: the system's sidebar material, showing whatever is behind the
+/// window, lighter or darker with the theme. Nothing drawn over it; the panel beside it is solid.
+struct SettingsWindowGlass: View {
+	@Environment(\.colorScheme) private var colorScheme
+	@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+	@Environment(\.colorSchemeContrast) private var contrast
+
+	var body: some View {
+		ZStack {
+			if reduceTransparency || contrast == .increased {
+				VibrantBackground(material: .sidebar, hidesTitle: true, blending: .behindWindow)
+				Color(white: colorScheme == .dark ? 0.1 : 0.9)
+			} else {
+				ClearWindowGlass(dark: colorScheme == .dark)
+			}
+		}
+		.ignoresSafeArea()
+	}
+}
+
+/// The panel a settings pane lies on: pure white, or black so the pixels behind it are off.
+struct SettingsPanelGround: View {
+	@Environment(\.colorScheme) private var colorScheme
+
+	var body: some View { colorScheme == .dark ? Color.black : Color.white }
+}
+
 struct GlassSurface: ViewModifier {
 
 	var cornerRadius: CGFloat = Theme.cornerRadius
@@ -456,7 +485,6 @@ struct VibrantBackground: NSViewRepresentable {
 	/// behind the window, and over a dark desktop that is a flat grey slab, which is
 	/// precisely the "painted rather than glazed" failure this type was written to avoid.
 	var blending: NSVisualEffectView.BlendingMode = .behindWindow
-
 	func makeNSView(context: Context) -> NSVisualEffectView {
 		let view = TransparentHostView()
 		view.hidesTitle = hidesTitle
@@ -500,6 +528,295 @@ struct VibrantBackground: NSViewRepresentable {
 	}
 }
 
+/// Liquid Glass with a light frost: the desktop shows through, softened just enough that the
+/// sidebar's words stay readable over anything, like the glass of a menu over another app.
+///
+/// Makes its window see-through, as `VibrantBackground` does, since that is what it samples.
+/// Before macOS 26 it is the sidebar material instead.
+struct ClearWindowGlass: NSViewRepresentable {
+	/// Dark is the panel's dark glass: the same glass, tinted down, as the notch panel uses.
+	var dark = false
+
+	func updateNSView(_ view: NSView, context: Context) {
+		guard #available(macOS 26.0, *) else { return }
+		for case let glass as NSGlassEffectView in view.subviews {
+			glass.tintColor = dark ? NSColor.black.withAlphaComponent(0.42) : nil
+		}
+	}
+
+	func makeNSView(context: Context) -> NSView {
+		let host = SeeThroughHost()
+		if #available(macOS 26.0, *) {
+			// A little of the system's frost under the glass, so what is behind the window is
+			// softened as well as bent. Part, not all: the desktop should still show through.
+			let frost = NSVisualEffectView(frame: host.bounds)
+			frost.material = .sidebar
+			frost.blendingMode = .behindWindow
+			frost.state = .active
+			frost.alphaValue = 0.6
+			frost.autoresizingMask = [.width, .height]
+			host.addSubview(frost)
+			let glass = NSGlassEffectView()
+			// Regular, not clear: clear left the sidebar's words fighting whatever was behind.
+			glass.style = .regular
+			glass.translatesAutoresizingMaskIntoConstraints = false
+			host.addSubview(glass)
+			NSLayoutConstraint.activate([
+				glass.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+				glass.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+				glass.topAnchor.constraint(equalTo: host.topAnchor),
+				glass.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+			])
+		} else {
+			let frost = NSVisualEffectView(frame: host.bounds)
+			frost.material = .sidebar
+			frost.blendingMode = .behindWindow
+			frost.state = .active
+			frost.autoresizingMask = [.width, .height]
+			host.addSubview(frost)
+		}
+		return host
+	}
+
+	private final class SeeThroughHost: NSView {
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			guard let window else { return }
+			window.isOpaque = false
+			window.backgroundColor = .clear
+			window.titlebarAppearsTransparent = true
+			window.styleMask.insert(.fullSizeContentView)
+			window.titleVisibility = .hidden
+			window.isMovableByWindowBackground = true
+		}
+	}
+}
+
+/// Asks the window for rounder corners than macOS gives it.
+///
+/// The window itself has to round, not its content: the shadow and the hairline around it are
+/// drawn by the system at the window's own radius, so a rounder picture inside a squarer
+/// window shows two outlines. There is no public setting for it. Where the request is not
+/// understood nothing happens, and the window keeps the corners every other window has.
+struct WindowCorners: NSViewRepresentable {
+	let radius: CGFloat
+
+	func makeNSView(context: Context) -> Host { Host() }
+	func updateNSView(_ view: Host, context: Context) { view.radius = radius }
+
+	final class Host: NSView {
+		/// The window's own corners can only be set, not animated, so a change between two
+		/// rounded shapes (Appearance › Concentric corners) is eased frame by frame, over the
+		/// same time the page's corners take. Into or out of full screen it just sets.
+		var radius: CGFloat = 0 {
+			didSet {
+				guard radius != oldValue else { return }
+				if oldValue > 0, radius > 0, window?.isVisible == true { ease(from: shown, to: radius) } else { apply(radius) }
+			}
+		}
+		static let easeDuration: CFTimeInterval = 0.5
+		private var shown: CGFloat = 0
+		private var link: CADisplayLink?
+		private var easing: (from: CGFloat, to: CGFloat, start: CFTimeInterval)?
+
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			apply(radius)
+		}
+
+		private func ease(from: CGFloat, to: CGFloat) {
+			easing = (from, to, CACurrentMediaTime())
+			if link == nil {
+				link = displayLink(target: self, selector: #selector(step))
+				link?.add(to: .main, forMode: .common)
+			}
+		}
+
+		@objc private func step() {
+			guard let easing else { link?.invalidate(); link = nil; return }
+			let t = min(1, (CACurrentMediaTime() - easing.start) / Self.easeDuration)
+			// The same smooth ease the page's corners use: slow out, slow in.
+			let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+			apply(easing.from + (easing.to - easing.from) * eased)
+			if t >= 1 { self.easing = nil; link?.invalidate(); link = nil }
+		}
+
+		private func apply(_ value: CGFloat) {
+			shown = value
+			let request = NSSelectorFromString("_setCornerRadius:")
+			guard let window, window.responds(to: request) else { return }
+			typealias Setter = @convention(c) (NSWindow, Selector, CGFloat) -> Void
+			unsafeBitCast(window.method(for: request), to: Setter.self)(window, request, value)
+			window.invalidateShadow()
+		}
+	}
+}
+
+/// Lowers the window's titlebar, its buttons and the toolbar together, by a few points, so the
+/// toolbar's capsule sits clear of the page's top edge instead of on it. AppKit lays the titlebar
+/// out again on resize and around full screen, so it is lowered again whenever its frame changes.
+struct TitlebarDrop: NSViewRepresentable {
+	/// Settings' drop. The sidebar's search keeps its distance below the buttons with it.
+	static let settings: CGFloat = 6
+	let points: CGFloat
+
+	func makeNSView(context: Context) -> Host { Host() }
+	func updateNSView(_ view: Host, context: Context) { view.points = points }
+
+	final class Host: NSView {
+		var points: CGFloat = 0 { didSet { if points != oldValue { refresh() } } }
+		private weak var watched: NSView?
+		private var observers: [NSObjectProtocol] = []
+		/// Checks on every frame the window draws. AppKit can put the titlebar back in a layout
+		/// pass that sends no notification at all, which is how the buttons ended up on the
+		/// page's edge again; this catches that before it is seen. Three lookups a frame.
+		private var link: CADisplayLink?
+
+		/// The view holding the window's buttons and toolbar, directly inside the window's frame.
+		/// AppKit can put a new one in when the toolbar arrives, so it is looked up each time.
+		private var titlebar: NSView? {
+			guard let window, let frameView = window.contentView?.superview else { return nil }
+			var view: NSView? = window.standardWindowButton(.closeButton)
+			while let parent = view?.superview, parent !== frameView { view = parent }
+			return view?.superview === frameView ? view : nil
+		}
+
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			observers.forEach(NotificationCenter.default.removeObserver)
+			observers = []
+			watched = nil
+			link?.invalidate()
+			link = nil
+			guard let window else { return }
+			let link = displayLink(target: self, selector: #selector(frameTick))
+			link.add(to: .main, forMode: .common)
+			self.link = link
+			// didUpdate as well, the catch-all: AppKit can lay the titlebar out again, or put a
+			// new one in, without resizing anything. The check costs three view lookups and a
+			// comparison, and moves nothing unless the titlebar has been put back.
+			for name in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
+				NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didUpdateNotification] {
+				observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+					MainActor.assumeIsolated { self?.refresh() }
+				})
+			}
+			refresh()
+			// Again once AppKit has finished putting the window's toolbar in.
+			DispatchQueue.main.async { [weak self] in self?.refresh() }
+		}
+
+		override func layout() {
+			super.layout()
+			refresh()
+		}
+
+		@objc private func frameTick() { refresh() }
+
+		private func refresh() {
+			guard let titlebar else { return }
+			if titlebar !== watched {
+				watched = titlebar
+				titlebar.postsFrameChangedNotifications = true
+				// No queue: AppKit posts this on the main thread as it lays the titlebar out, and
+				// handling it there and then puts the titlebar back before anything is drawn.
+				observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+					object: titlebar, queue: nil) { [weak self] _ in
+					MainActor.assumeIsolated { self?.refresh() }
+				})
+			}
+			guard let window, let frameView = titlebar.superview else { return }
+			// In full screen the titlebar slides down from the top of the screen: AppKit's place.
+			let drop = window.styleMask.contains(.fullScreen) ? 0 : points
+			let y = frameView.isFlipped ? drop : frameView.bounds.height - titlebar.frame.height - drop
+			if abs(titlebar.frame.origin.y - y) > 0.25 {
+				titlebar.setFrameOrigin(NSPoint(x: titlebar.frame.origin.x, y: y))
+			}
+			holdToolbar(in: titlebar)
+		}
+
+		private weak var toolbarView: NSView?
+
+		/// The toolbar's own view, kept at the top of the titlebar it sits in.
+		///
+		/// After a change of theme AppKit places the toolbar again, in the window's terms: it
+		/// moved the toolbar's view up inside the lowered titlebar by exactly the drop, so the
+		/// window's buttons stayed down while the sidebar button and Back went back up to touch
+		/// the page's edge. Measured: NSToolbarView at y 6 inside a titlebar of the same height.
+		private func holdToolbar(in titlebar: NSView) {
+			if toolbarView?.isDescendant(of: titlebar) != true {
+				toolbarView = Self.find("NSToolbarView", in: titlebar, depth: 3)
+				if let toolbarView {
+					toolbarView.postsFrameChangedNotifications = true
+					observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+						object: toolbarView, queue: nil) { [weak self] _ in
+						MainActor.assumeIsolated { self?.refresh() }
+					})
+				}
+			}
+			guard let toolbarView, let parent = toolbarView.superview else { return }
+			let y = parent.isFlipped ? 0 : parent.bounds.height - toolbarView.frame.height
+			guard abs(toolbarView.frame.origin.y - y) > 0.25 else { return }
+			toolbarView.setFrameOrigin(NSPoint(x: toolbarView.frame.origin.x, y: y))
+		}
+
+		private static func find(_ className: String, in view: NSView, depth: Int) -> NSView? {
+			for subview in view.subviews {
+				if NSStringFromClass(type(of: subview)) == className { return subview }
+				if depth > 0, let found = find(className, in: subview, depth: depth - 1) { return found }
+			}
+			return nil
+		}
+	}
+}
+
+/// As a group scrolls toward the page's top or bottom edge it shrinks a little, blurs and
+/// fades, the way messages leave the screen on Apple Watch, and comes back as it returns.
+/// Driven by the scroll position itself, so it follows the finger rather than playing.
+struct ScrollEdgeShrink: ViewModifier {
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	func body(content: Content) -> some View {
+		// Only once less than half of a group shows: a tall group mostly in view is still
+		// being read, and blurring all of it because its foot had passed the edge hid it.
+		content.scrollTransition(.interactive.threshold(.visible(0.5)), axis: .vertical) { view, phase in
+			let amount = reduceMotion ? 0 : min(1, abs(phase.value))
+			return view
+				.scaleEffect(1 - 0.06 * amount, anchor: phase.value < 0 ? .bottom : .top)
+				.blur(radius: 4 * amount)
+				.opacity(1 - 0.4 * amount)
+		}
+	}
+}
+
+/// A mask that fades a page's content out over its last few points at the top and bottom,
+/// so what scrolls under an edge softens away rather than being cut off by it.
+struct ScrollEdgeFade: View {
+	var length: CGFloat = 16
+	/// What is left at the very edge. Fading all the way out washed a white band across
+	/// pictures on the light page.
+	var floor: Double = 0.25
+	/// The page's name is in the toolbar over this edge: rows are gone before they reach its
+	/// words, rather than passing under them, and come back in the space below it.
+	var underTitle = false
+
+	var body: some View {
+		VStack(spacing: 0) {
+			if underTitle {
+				Color.clear.frame(height: 30)
+				LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+					.frame(height: 26)
+			} else {
+				LinearGradient(colors: [.black.opacity(floor), .black], startPoint: .top, endPoint: .bottom)
+					.frame(height: length)
+			}
+			Color.black
+			LinearGradient(colors: [.black, .black.opacity(floor)], startPoint: .top, endPoint: .bottom)
+				.frame(height: length)
+		}
+	}
+}
+
 // MARK: - Section
 
 /// A titled group of rows.
@@ -507,6 +824,11 @@ struct VibrantBackground: NSViewRepresentable {
 /// Sentence case, not caps. Uppercased letterspaced headers are an iOS convention that
 /// macOS dropped in Ventura.
 private struct NativeSettingsFormKey: EnvironmentKey {
+	static let defaultValue = false
+}
+
+/// True for the control at the end of a settings row.
+private struct SettingsRowControlKey: EnvironmentKey {
 	static let defaultValue = false
 }
 
@@ -519,6 +841,10 @@ extension EnvironmentValues {
 		get { self[NativeSettingsFormKey.self] }
 		set { self[NativeSettingsFormKey.self] = newValue }
 	}
+	var settingsRowControl: Bool {
+		get { self[SettingsRowControlKey.self] }
+		set { self[SettingsRowControlKey.self] = newValue }
+	}
 	var settingsGroupFill: Color {
 		get { self[SettingsGroupFillKey.self] }
 		set { self[SettingsGroupFillKey.self] = newValue }
@@ -528,6 +854,8 @@ extension EnvironmentValues {
 struct SettingsSection<Content: View>: View {
 	@Environment(\.nativeSettingsForm) private var nativeForm
 	@Environment(\.settingsGroupFill) private var groupFill
+	@Environment(\.colorSchemeContrast) private var contrast
+	@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
 	let title: String?
 	var footer: String?
@@ -557,22 +885,28 @@ struct SettingsSection<Content: View>: View {
 
 	private var legacyBody: some View {
 		VStack(alignment: .leading, spacing: 7) {
-			// Secondary, not primary. A group title labels the rows under it; setting it in
-			// full-strength white made it compete with the row labels it was introducing.
 			sectionHeader
-				.padding(.horizontal, 4)
+				.padding(.horizontal, Theme.rowInset)
 
 			VStack(spacing: 0) {
 				content
 			}
-			.glassSurface(fill: groupFill)
+			.glassSurface(fill: reduceTransparency ? Color(nsColor: .controlBackgroundColor) : groupFill)
+			.overlay {
+				// The fill is the edge. A line as well is only for those who asked for more contrast.
+				if contrast == .increased {
+					RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+						.strokeBorder(Color.primary.opacity(0.45), lineWidth: 1)
+						.allowsHitTesting(false)
+				}
+			}
 
 			if let footer, !footer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 				Text(footer)
 					.font(Typography.detail)
 					.foregroundStyle(Theme.secondaryLabel)
 					.fixedSize(horizontal: false, vertical: true)
-					.padding(.horizontal, 4)
+					.padding(.horizontal, Theme.rowInset)
 			}
 		}
 	}
@@ -582,7 +916,8 @@ struct SettingsSection<Content: View>: View {
 			HStack {
 				Text(title)
 					.font(Typography.groupTitle)
-					.foregroundStyle(Theme.secondaryLabel)
+					.foregroundStyle(Theme.label)
+					.accessibilityAddTraits(.isHeader)
 				if let info, !info.isEmpty {
 					Spacer()
 					InfoButton(title: tr("About \(title)", "关于\(title)"), opensOnHover: true) {
@@ -597,53 +932,18 @@ struct SettingsSection<Content: View>: View {
 /// Hairline between rows, inset to line up with the labels rather than the group edge.
 struct RowDivider: View {
 	@Environment(\.nativeSettingsForm) private var nativeForm
-	/// Rows with an icon tile need a deeper inset so the rule starts under the label.
-	var inset: CGFloat = 51
+	@Environment(\.displayScale) private var displayScale
+	@Environment(\.colorSchemeContrast) private var contrast
+	var inset: CGFloat = Theme.rowInset
 
 	var body: some View {
 		if !nativeForm {
-		Rectangle()
-			.fill(Theme.separator)
-			.frame(height: 1)
-			.padding(.leading, inset)
-			.accessibilityHidden(true)
+			Rectangle()
+				.fill(contrast == .increased ? Color.primary.opacity(0.4) : Theme.separator)
+				.frame(height: contrast == .increased ? 1 : 1 / displayScale)
+				.padding(.horizontal, inset)
+				.accessibilityHidden(true)
 		}
-	}
-}
-
-/// A rounded glass square holding an SF Symbol.
-///
-/// Rows of pure text are hard to scan — the eye has to read every line to find the one it
-/// wants. A consistent icon column gives each row a shape you can navigate by.
-///
-/// The tile is light on the wallpaper rather than a block of colour on it: same frosted
-/// surface as the group it sits in, one step brighter, with a hairline to catch the edge.
-/// It reads as glass rather than as a sticker.
-struct IconTile: View {
-	let symbol: String
-	/// Only ever passed for something that is reporting *state* — the enrolled face's
-	/// warning triangle, a destructive row. Left alone otherwise.
-	var tint: Color?
-	var isEnabled = true
-
-	var body: some View {
-		// A glyph, not a badge.
-		//
-		// This drew each symbol on its own rounded, filled tile — a lighter square inside
-		// an already-light group. System Settings does that in its *sidebar*, where the
-		// tile's colour is what tells Wi-Fi from Bluetooth at a glance, and never in a
-		// detail pane: there the icon is a bare glyph in the row's leading column. A grey
-		// square behind a grey glyph adds a second rounded rectangle inside every row and
-		// carries no information, since these tiles were all the same colour anyway.
-		//
-		// Bigger and secondary-weight to compensate: the tile was doing the work of making
-		// a 13pt glyph findable, and size and tone do it instead.
-		Image(systemName: symbol)
-			.font(.system(size: 17, weight: .regular))
-			.foregroundStyle(tint ?? Theme.secondaryLabel)
-			.frame(width: 26, height: 26)
-			.opacity(isEnabled ? 1 : 0.45)
-			.accessibilityHidden(true)
 	}
 }
 
@@ -655,15 +955,9 @@ struct SettingRow<Trailing: View>: View {
 
 	let title: String
 	var detail: String?
-	/// SF Symbol shown in a tinted tile at the leading edge.
+	/// Reserve leading symbols for rows reporting a state.
 	var symbol: String?
 	var symbolTint: Color?
-	/// A picture that stands in for the glyph — a person's portrait, an app's icon.
-	///
-	/// Only the credits rows pass one. Everywhere else the icon column is a shape to scan
-	/// by and a photograph would be noise; on a list of people it is the opposite, because
-	/// a face is the fastest way to tell one person from another and a row of identical
-	/// grey glyphs is the slowest.
 	var portrait: NSImage?
 	var isEnabled = true
 	@ViewBuilder var trailing: Trailing
@@ -709,8 +1003,10 @@ struct SettingRow<Trailing: View>: View {
 					.clipShape(.rect(cornerRadius: 6, style: .continuous))
 					.opacity(isEnabled ? 1 : 0.45)
 					.accessibilityHidden(true)
-			} else if let symbol {
-				IconTile(symbol: symbol, tint: symbolTint, isEnabled: isEnabled)
+			} else if let symbol, let symbolTint {
+				Image(systemName: symbol)
+					.foregroundStyle(symbolTint)
+					.accessibilityHidden(true)
 			}
 			VStack(alignment: .leading, spacing: 2) {
 				Text(title)
@@ -726,14 +1022,11 @@ struct SettingRow<Trailing: View>: View {
 			}
 			Spacer(minLength: 8)
 			trailing
+				.environment(\.settingsRowControl, true)
 		}
-		// System Settings' own row metrics. Its rows sit just under 50pt and are inset
-		// further from the group's edge than 15pt — the density here was a touch tighter
-		// than the system's everywhere, and being consistently a few points tight is the
-		// kind of difference you read as "not quite right" without being able to name it.
 		.padding(.horizontal, Theme.rowInset)
-		.padding(.vertical, 11)
-		.frame(minHeight: 48)
+		.padding(.vertical, 10)
+		.frame(minHeight: 42)
 	}
 }
 
@@ -773,7 +1066,6 @@ struct SettingToggle: View {
 				.accessibilityHint(detail ?? "")
 				.toggleStyle(.switch)
 				.controlSize(.small)
-				.tint(Theme.accent)
 				.disabled(!isEnabled)
 		}
 	}
@@ -838,7 +1130,8 @@ struct StatusLine: View {
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, Theme.rowInset)
-		.padding(.vertical, 10)
+		.padding(.vertical, 9)
+		.background(Color.primary.opacity(0.025))
 		// The symbol is decoration for a message that already says it; without this,
 		// VoiceOver reads "checkmark circle fill" before every status line.
 		.accessibilityElement(children: .combine)
@@ -910,16 +1203,58 @@ extension View {
 	}
 }
 
+/// Gives a row's control its natural width, or `minimum` if that is wider.
+///
+/// `frame(minWidth:)` cannot do this: a flexible button fills whatever it is offered, and a
+/// fixed one never draws wider than its label.
+private struct RowControlWidth: Layout {
+	let minimum: CGFloat
+
+	private func size(of subview: LayoutSubview) -> CGSize {
+		let natural = subview.sizeThatFits(.unspecified)
+		return subview.sizeThatFits(ProposedViewSize(width: max(minimum, natural.width), height: nil))
+	}
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		subviews.first.map(size(of:)) ?? .zero
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+	}
+}
+
 struct GazeButtonModifier: ViewModifier {
 	@Environment(\.nativeSettingsForm) private var nativeForm
+	@Environment(\.settingsRowControl) private var rowControl
 	let prominence: GazeButtonProminence
 	let size: ControlSize
 
-	func body(content: Content) -> some View {
+	@ViewBuilder func body(content: Content) -> some View {
+		// A quiet button keeps ordinary text whatever the app's colour: tinted, a pale colour
+		// left its label nearly invisible on its own pale capsule. The prominent one carries it.
+		if prominence == .standard {
+			styled(content).tint(nil)
+		} else {
+			styled(content)
+		}
+	}
+
+	@ViewBuilder private func styled(_ content: Content) -> some View {
 		if nativeForm {
 			switch prominence {
 			case .primary: content.buttonStyle(.borderedProminent).controlSize(size)
 			case .standard: content.buttonStyle(.bordered).controlSize(size)
+			}
+		} else if rowControl, prominence == .standard {
+			// At the end of a row: the same quiet capsule as a pop-up menu, at one width, so
+			// the right edge of a group reads as a column.
+			RowControlWidth(minimum: 112) {
+				content
+					.buttonStyle(.bordered)
+					.buttonBorderShape(.capsule)
+					.buttonSizing(.flexible)
+					.controlSize(.large)
 			}
 		} else {
 			legacyBody(content: content)
@@ -956,80 +1291,79 @@ struct GazeButtonModifier: ViewModifier {
 	}
 }
 
-/// A choice shown as a native pop-up menu: a `Menu` holding an inline `Picker`.
+/// A choice from a list: a quiet capsule holding the value, which opens as a glass menu with
+/// the chosen row over the button.
 ///
-/// One type for every "pick one of a few" row, so Face position, Movements and Theme share
-/// the same sizing, typography and button treatment. The displayed value is the row's own
-/// type scale with intrinsic sizing — no fixed width, so a longer value grows the capsule
-/// instead of clipping.
-struct SettingsChoiceMenu<Selection: Hashable, Options: View>: View {
+/// One type for every "pick one of a list" row, so they share a size, a type scale and a menu.
+/// The capsule has a floor on its width and grows for a longer value instead of clipping it.
+struct SettingsChoiceMenu<Value: Hashable>: View {
 	let title: String
-	let valueLabel: String
-	@Binding var selection: Selection
-	@ViewBuilder var options: () -> Options
+	let values: [Value]
+	@Binding var selection: Value
+	/// An SF Symbol for each choice, when a picture says it faster than the word.
+	var symbol: ((Value) -> String)?
+	let label: (Value) -> String
 
 	var body: some View {
-		Menu {
-			Picker(title, selection: $selection) { options() }
-				.pickerStyle(.inline)
+		GlassMenuButton(title: title, value: label(selection)) {
+			values.enumerated().map { index, value in
+				GlassMenuItem(id: index, title: label(value), symbol: symbol?(value), isChosen: value == selection) { selection = value }
+			}
 		} label: {
-			Text(valueLabel)
-				.font(Typography.control)
-				.lineLimit(1)
+			SettingsMenuLabel(label(selection))
 		}
-		.menuStyle(.button)
-		.buttonStyle(.glass)
+		.buttonStyle(.bordered)
 		.buttonBorderShape(.capsule)
 		.controlSize(.large)
-		.accessibilityLabel(title)
-		.accessibilityValue(valueLabel)
 		.fixedSize()
 	}
 }
 
-/// A setting with a few ordered steps, as a slider with the steps named under it.
+/// One of a few, all visible at once: Apple's segmented control.
 ///
-/// Used where the choices run from one end to the other (close to far, relaxed to
-/// strict), so where you are on the range reads at a glance. Clicking a step's name
-/// jumps to it; the slider only writes when the step actually changes.
-struct SettingsStepSlider<Value: Hashable>: View {
+/// On macOS 27 it is the glass one, whose thumb lifts into a lens and can be dragged across.
+/// macOS 26 has only the plain one.
+struct SettingsSegments<Value: Hashable>: View {
 	let title: String
 	let values: [Value]
 	@Binding var selection: Value
+	var width: CGFloat = 250
 	let label: (Value) -> String
 
-	private var index: Int { values.firstIndex(of: selection) ?? 0 }
-
-	private func select(_ newIndex: Int) {
-		let value = values[min(values.count - 1, max(0, newIndex))]
-		if value != selection { selection = value }
-	}
-
 	var body: some View {
-		VStack(spacing: 2) {
-			Slider(
-				value: Binding(get: { Double(index) }, set: { select(Int($0.rounded())) }),
-				in: 0...Double(max(1, values.count - 1)),
-				step: 1)
-				.controlSize(.small)
-				.tint(Theme.label.opacity(0.85))
-			HStack(spacing: 0) {
-				ForEach(values.indices, id: \.self) { i in
-					if i > 0 { Spacer(minLength: 4) }
-					Text(label(values[i]))
-						.font(Typography.caption)
-						.foregroundStyle(i == index ? Theme.label : Theme.secondaryLabel)
-						.contentShape(Rectangle())
-						.onTapGesture { select(i) }
-				}
+		let picker = Picker(title, selection: $selection) {
+			ForEach(values, id: \.self) { Text(label($0)).tag($0) }
+		}
+		Group {
+			if #available(macOS 27.0, *) {
+				picker.pickerStyle(.tabs)
+			} else {
+				picker.pickerStyle(.segmented)
 			}
 		}
-		.frame(width: 200)
-		// VoiceOver gets a picker of the named steps; a plain Slider reads out its index.
-		.accessibilityRepresentation {
-			Picker(title, selection: $selection) {
-				ForEach(values, id: \.self) { Text(label($0)).tag($0) }
-			}
+		.labelsHidden()
+		.controlSize(.large)
+		.buttonSizing(.flexible)
+		.frame(width: width, alignment: .trailing)
+		.accessibilityLabel(title)
+	}
+}
+
+/// The label inside a row's menu button: the value, and the mark that says there are others.
+struct SettingsMenuLabel: View {
+	let title: String
+	init(_ title: String) { self.title = title }
+
+	var body: some View {
+		HStack(spacing: 8) {
+			Text(title)
+				.font(Typography.row)
+				.lineLimit(1)
+				.frame(minWidth: 64, alignment: .leading)
+			Image(systemName: "chevron.up.chevron.down")
+				.font(.system(size: 9.5, weight: .semibold))
+				.foregroundStyle(Theme.secondaryLabel)
+				.accessibilityHidden(true)
 		}
 	}
 }
@@ -1325,4 +1659,11 @@ extension View {
 		gazeGlassPanel(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
 			usesGlass: usesGlass, castsShadow: castsShadow)
 	}
+}
+
+extension EnvironmentValues {
+	/// Appearance › Concentric corners, handed down from Settings' root. Views inside buttons
+	/// and button styles don't reliably redraw for a setting read on the side; handed down,
+	/// every ring and selection redraws, and eases, with the window.
+	@Entry var concentricCorners: Bool = true
 }

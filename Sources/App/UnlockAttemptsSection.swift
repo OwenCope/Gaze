@@ -14,21 +14,18 @@ struct UnlockAttemptsSection: View {
 
 	@Bindable private var log = UnlockAttemptLog.shared
 	@State private var enlarged: UnlockAttempt?
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var showsAttempts = false
 
 	var body: some View {
-		SettingsSection(title: tr("Unlock Attempts", "解锁记录"),
-			footer: tr("Photos delete themselves after 30 days.", "照片会在 30 天后自动删除。")) {
+		SettingsSection(title: tr("Unlock attempts", "解锁尝试记录"),
+			footer: tr("Gaze deletes photos after 30 days.", "Gaze 会在 30 天后删除照片。")) {
 			SettingRow(title: tr("Take photos", "拍摄照片"),
 				detail: tr("Photos stay on this Mac", "照片仅保存在这台 Mac 上"),
 				symbol: "camera.viewfinder") {
 				SettingsChoiceMenu(title: tr("Take photos", "拍摄照片"),
-					valueLabel: log.photoPolicy.title,
-					selection: $log.photoPolicy) {
-					ForEach(UnlockAttemptLog.PhotoPolicy.allCases, id: \.self) { policy in
-						Text(policy.title).tag(policy)
-					}
-				}
+					values: Array(UnlockAttemptLog.PhotoPolicy.allCases),
+					selection: $log.photoPolicy) { $0.title }
 			}
 
 			let summary = UnlockAttemptSummary(attempts: log.attempts, now: Date())
@@ -53,7 +50,7 @@ struct UnlockAttemptsSection: View {
 				// something to scroll past every time. A row like its neighbours, so the
 				// title lines up with theirs instead of sitting under a disclosure arrow.
 				Button {
-					withAnimation(.snappy) { showsAttempts.toggle() }
+					withAnimation(reduceMotion ? nil : .snappy) { showsAttempts.toggle() }
 				} label: {
 					SettingRow(title: tr("Recent attempts", "最近的记录"), symbol: "clock.arrow.circlepath") {
 						HStack(spacing: 8) {

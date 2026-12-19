@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Gaze Autofill",
+  "version": "0.1.13",
+  "description": "Fills your passwords and verification codes from Gaze, once Gaze sees it's you.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx/9yHWdgGcdkzr/z2ZzcUROZPWoqKlRzmaqp3NDCfSyQWh5sLpmjpOnRTvbL34e4tHeKRQR6vb4c9XQdnNc/WoS+z2kGRqYK+Rnzy+J7kt2Iuuo3UUvAHSnLYu21OViUpcQVGXWEUqHGXFSQdB+1BxuigPp6qVIxy2eIZj1wZtgY8w8nKzxVrc27Eu8yHshtz74SCdFldwfCla/Gr3hz0332KO1iyJvvQnC0aFpxeptAiYJ6Ag0C2TvkAx4owkvl2ADK+U0YOZHS3Ofsryv935ujh3COlPEYoAuxN2b0Ye2PjzsqQ//X2S7z/j9IKxImP+S3JpqxnTVfMTbJnY8VNwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

@@ -2,89 +2,132 @@ import SwiftUI
 
 struct NotchSettingsSection: View {
 	@Bindable var settings: Preferences
-	@Environment(\.openWindow) private var openWindow
 	@State private var sizeExpanded = false
+	/// Which screens the thumbnails set: this Mac's own kind to start with.
+	@State private var notchless = !(NSScreen.main.map(NotchMetrics.isNotched) ?? true)
+
+	/// The shape being set: for screens with a notch, or for those without.
+	private var shape: Preferences.PanelShape {
+		notchless ? settings.notchlessPanelShape : settings.panelShape
+	}
 
 	private var isOnEar: Bool {
-		settings.panelShape == .attached && settings.glyphPlacement == .ear
+		shape == .attached && !notchless && settings.glyphPlacement == .ear
 	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-		NotchAppearancePreview(settings: settings)
+		NotchAppearancePreview(settings: settings, notchless: notchless)
 
-		SettingsSection(title: tr("Appearance", "外观"), info: styleFooter) {
-			SettingRow(title: tr("Panel", "面板")) {
-				Picker(tr("Panel", "面板"), selection: $settings.panelShape) {
-					ForEach(Preferences.PanelShape.allCases, id: \.self) { shape in
-						Text(shape.title).tag(shape)
-					}
+		SettingsSection(title: tr("Notch panel", "刘海面板"), info: styleFooter) {
+			PanelShapePicker(settings: settings, notchless: notchless)
+				.padding(14)
+			// Under the shapes it sets, laid out as a row like Material's.
+			RowDivider()
+			SettingRow(title: tr("Screen", "屏幕"),
+				detail: notchless ? tr("The shapes above are for screens without a notch", "上方的形状用于无刘海的屏幕")
+					: tr("The shapes above are for screens with a notch", "上方的形状用于有刘海的屏幕")) {
+				SettingsSegments(title: tr("Screen", "屏幕"), values: [false, true], selection: $notchless, width: 260) {
+					$0 ? tr("Without a notch", "无刘海") : tr("With a notch", "有刘海")
 				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-				.controlSize(.large)
-				.frame(width: 330)
-				.accessibilityLabel(tr("Panel", "面板"))
 			}
 
-				if settings.panelShape == .attached {
-					RowDivider(inset: Theme.rowInset)
-					SettingRow(title: tr("Face position", "面容位置")) {
-						SettingsChoiceMenu(title: tr("Face position", "面容位置"),
-							valueLabel: settings.glyphPlacement == .centred ? tr("In the panel", "面板内") : tr("Beside the camera", "相机旁"),
-							selection: $settings.glyphPlacement) {
-							ForEach(Preferences.GlyphPlacement.allCases, id: \.self) { placement in
-								Text(placement == .centred ? tr("In the panel", "面板内") : tr("Beside the camera", "相机旁")).tag(placement)
-							}
-						}
+			if shape == .attached && !notchless {
+				RowDivider()
+				SettingRow(title: tr("Face position", "面容位置")) {
+					SettingsChoiceMenu(title: tr("Face position", "面容位置"),
+						values: Array(Preferences.GlyphPlacement.allCases),
+						selection: $settings.glyphPlacement,
+						symbol: { $0 == .centred ? "rectangle.topthird.inset.filled" : "camera" }) {
+						$0 == .centred ? tr("In the panel", "面板内") : tr("Beside the camera", "相机旁")
 					}
 				}
-
-				RowDivider(inset: Theme.rowInset)
-				SettingRow(title: tr("Material", "材质")) {
-					Picker(tr("Material", "材质"), selection: $settings.notchStyle) {
-						ForEach(Preferences.NotchStyle.allCases, id: \.self) { style in
-							Text(materialTitle(style)).tag(style)
-						}
-					}
-					.pickerStyle(.segmented)
-					.labelsHidden()
-					.controlSize(.large)
-					.frame(width: 330)
-					.accessibilityLabel(tr("Material", "材质"))
-				}
-					if settings.notchStyle != .normal {
-						RowDivider(inset: Theme.rowInset)
-						NotchAdjustmentRow(
-							title: tr("Transparency", "透明度"),
-							value: $settings.notchTransparency,
-							range: 0...1,
-							step: 0.01,
-							format: { "\(Int(($0 * 100).rounded()))%" })
-					}
 			}
-
-		sizeControls
-
-		unlockAnimationControls
-
-		SettingsSection(title: tr("Expressions", "表情")) {
+			RowDivider()
 			SettingToggle(
 				title: tr("Show captions", "显示字幕"),
-				detail: tr("Shows movement guidance and status text under Gaze.", "在 Gaze 下方显示动作提示和状态文字。"),
+				detail: tr("What to do next, beside the mark", "在标记旁显示下一步操作"),
 				isOn: $settings.showNotchCaptions)
 			RowDivider()
-			SettingsNavigationRow(title: tr("Movement guide", "动作指南"), detail: tr("Preview the prompts with the camera off.", "在关闭相机的情况下预览提示。")) {
-				AppActivation.bringToFront(userInitiated: true)
-				openWindow(id: "movement-guide")
+			SettingRow(title: tr("Material", "材质"), detail: materialDetail) {
+				SettingsSegments(title: tr("Material", "材质"), values: Array(Preferences.NotchStyle.allCases), selection: $settings.notchStyle, width: 240) { materialTitle($0) }
 			}
+			RowDivider()
+			sizeControls
 		}
+
+		if settings.notchStyle == .liquidGlass {
+			SettingsSection(title: tr("Glass", "玻璃")) { glassControls }
+		}
+
+		unlockAnimationControls
 	}
 		.onChange(of: settings.panelShape, initial: true) { _, shape in
 			if shape != .attached && settings.glyphPlacement != .centred {
 				settings.glyphPlacement = .centred
 			}
 		}
+	}
+
+	private static let tints = ["", "3B82F6", "8B5CF6", "EC4899", "F97316", "22C55E"]
+
+	/// What the glass is made of: how clear it is, its colour, and where the black gives way.
+	@ViewBuilder private var glassControls: some View {
+		NotchAdjustmentRow(title: tr("Glass level", "玻璃程度"), value: $settings.notchTransparency,
+			range: 0...1, step: 0.01, format: percent)
+		if shape == .attached || shape == .notch {
+			RowDivider()
+			NotchAdjustmentRow(title: tr("Black from notch", "刘海黑色延伸"), value: $settings.notchBlackReach,
+				range: 0...1, step: 0.01, format: percent)
+		}
+		RowDivider()
+		SettingRow(title: tr("Tint", "色调"), detail: tr("A colour in the glass", "玻璃中的颜色")) {
+			HStack(spacing: 9) {
+				ForEach(Self.tints, id: \.self) { hex in tintDot(hex) }
+				ColorPicker(tr("Custom tint", "自定义色调"), selection: Binding(
+					get: { Color(notchHex: settings.notchTint) ?? .white },
+					set: { settings.notchTint = $0.notchHex }), supportsOpacity: false)
+					.labelsHidden()
+			}
+		}
+		if !settings.notchTint.isEmpty {
+			RowDivider()
+			NotchAdjustmentRow(title: tr("Tint strength", "色调强度"), value: $settings.notchTintStrength,
+				range: 0...1, step: 0.01, format: percent)
+		}
+		RowDivider()
+		SettingRow(title: tr("Start over", "重新开始"), detail: tr("Back to the glass Gaze came with", "恢复 Gaze 自带的玻璃效果")) {
+			Button(tr("Reset", "重置")) {
+				settings.notchTransparency = 0.5
+				settings.notchBlackReach = 0.5
+				settings.notchTint = ""
+				settings.notchTintStrength = 0.4
+			}
+			.gazeButton()
+			.fixedSize()
+		}
+	}
+
+	private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+
+	private func tintDot(_ hex: String) -> some View {
+		let chosen = settings.notchTint == hex
+		let name = [tr("None", "无"), tr("Blue", "蓝色"), tr("Purple", "紫色"), tr("Pink", "粉色"), tr("Orange", "橙色"), tr("Green", "绿色")][Self.tints.firstIndex(of: hex) ?? 0]
+		return Button { settings.notchTint = hex } label: {
+			Circle()
+				.fill(Color(notchHex: hex) ?? Theme.surfaceRaised)
+				.frame(width: 20, height: 20)
+				.overlay {
+					if hex.isEmpty { Image(systemName: "nosign").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.secondaryLabel) }
+				}
+				.padding(3)
+				.overlay { Circle().strokeBorder(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2) }
+				.contentShape(Circle())
+		}
+		.buttonStyle(.plain)
+		.help(name)
+		.accessibilityLabel(name)
+		.accessibilityAddTraits(chosen ? .isSelected : [])
 	}
 
 	/// The mark the panel draws, rather than the panel itself.
@@ -94,41 +137,19 @@ struct NotchSettingsSection: View {
 	/// only means anything once the animation is on, so it appears when it can be used.
 	private var unlockAnimationControls: some View {
 		SettingsSection(title: tr("Unlock animation", "解锁动画"), info: animationFooter) {
-			SettingToggle(
-				title: tr("Native unlock animation", "原生解锁动画"),
-				detail: tr("The Face ID mark: scanning while Gaze looks, a tick when the Mac opens.", "Face ID 式标记：Gaze 注视时扫描，Mac 打开时显示对勾。"),
-				symbol: "faceid",
-				isOn: $settings.nativeUnlockAnimation)
-
-			if settings.nativeUnlockAnimation {
-				RowDivider(inset: Theme.rowInset)
-				SettingRow(title: tr("Colour", "颜色")) {
-					Picker(tr("Colour", "颜色"), selection: $settings.unlockAnimationColour) {
-						ForEach(Preferences.UnlockAnimationColour.allCases, id: \.self) { colour in
-							Text(colour.title).tag(colour)
-						}
-					}
-					.pickerStyle(.segmented)
-					.labelsHidden()
-					.controlSize(.large)
-					.frame(width: 330)
-					.accessibilityLabel(tr("Colour", "颜色"))
-				}
+			SettingRow(title: tr("Colour", "颜色"),
+				detail: tr("The Face ID mark: scanning while Gaze looks, a tick when the Mac opens.", "Face ID 式标记：Gaze 注视时扫描，Mac 打开时显示对勾。")) {
+				SettingsSegments(title: tr("Colour", "颜色"), values: Array(Preferences.UnlockAnimationColour.allCases), selection: $settings.unlockAnimationColour, width: 320) { $0.title }
 			}
 		}
 	}
 
 	private var animationFooter: String {
-		guard settings.nativeUnlockAnimation else {
-			return tr("The animated head Gaze drew before, in place of the clips.",
-				"以往 Gaze 绘制的动态头像，取代视频片段。")
-		}
-		return tr("Plays on the lock screen, and in the preview above.",
-			"在锁定屏幕和上方预览中播放。")
+		tr("Plays on the lock screen, and in the preview above.", "在锁定屏幕和上方预览中播放。")
 	}
 
 	private var sizeControls: some View {
-		SettingsSection(title: tr("Size", "尺寸")) {
+		Group {
 			DisclosureGroup(isExpanded: $sizeExpanded) {
 				VStack(spacing: 0) {
 					if !isOnEar {
@@ -173,38 +194,136 @@ struct NotchSettingsSection: View {
 			return tr("The lock and face flank the camera, widening only to carry a message.",
 				"锁和面容分列相机两侧，仅在显示消息时加宽。")
 		}
+		return shape.detail
+	}
+
+	private var materialDetail: String {
 		switch settings.notchStyle {
-		case .normal:
-			return tr("Solid black, blending into your Mac's camera housing.",
-				"纯黑色，融入 Mac 的摄像头区域。")
-		case .semiLiquidGlass:
-			return tr("A dark panel with a softly blurred background.",
-				"深色面板，背景柔化模糊。")
-		case .liquidGlass:
-			return tr("Native glass that responds to the background.",
-				"原生玻璃材质，随背景而变化。")
+		case .normal: tr("The same black as the camera housing", "与摄像头区域相同的黑色")
+		case .liquidGlass: tr("Your wallpaper shows through", "透出你的墙纸")
 		}
+	}
+}
+
+/// The three panels, each drawn by the panel itself over this Mac's wallpaper, so a choice
+/// looks like what it gives you. They hold still; the preview above them is the one that moves.
+private struct PanelShapePicker: View {
+	@Bindable var settings: Preferences
+	var notchless = false
+	@Environment(\.concentricCorners) private var concentric
+
+	var body: some View {
+		HStack(spacing: 14) {
+			ForEach(notchless ? Preferences.PanelShape.notchless : Preferences.PanelShape.available, id: \.self) { shape in
+				let isSelected = (notchless ? settings.notchlessPanelShape : settings.panelShape.resolved) == shape
+				Button {
+					if notchless { settings.notchlessPanelShapeChoice = shape } else { settings.panelShape = shape }
+				} label: {
+					VStack(spacing: 7) {
+						PanelShapeThumbnail(shape: shape, settings: settings, notchless: notchless)
+							.padding(4)
+							.overlay {
+								RoundedRectangle(cornerRadius: Theme.thumbnailRingRadius(concentric), style: .continuous)
+									.strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2.5)
+							}
+						Text(shape.title)
+							.font(Typography.control.weight(isSelected ? .semibold : .regular))
+							.foregroundStyle(isSelected ? Theme.label : Theme.secondaryLabel)
+							.lineLimit(1)
+							.minimumScaleFactor(0.85)
+					}
+					.frame(maxWidth: .infinity)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.accessibilityLabel(shape.title)
+				.accessibilityAddTraits(isSelected ? .isSelected : [])
+			}
+		}
+	}
+}
+
+private struct PanelShapeThumbnail: View {
+	let shape: Preferences.PanelShape
+	let settings: Preferences
+	var notchless = false
+	@Environment(\.concentricCorners) private var concentric
+	@State private var model = NotchCapsuleModel()
+	@State private var wallpaper = DesktopWallpaper.shared
+
+	/// Laid out at this size, then scaled to the card, so the panel keeps its real proportions.
+	private static let size = CGSize(width: 372, height: 186)
+	/// Floating's square is taller than the card's 186 points under a notch: laid out on a
+	/// larger canvas of the same shape, it fits whole, with the same room round it.
+	private var layoutSize: CGSize { shape == .island ? CGSize(width: 540, height: 270) : Self.size }
+
+	var body: some View {
+		GeometryReader { proxy in
+			NotchPreviewCanvas(model: model, wallpaper: wallpaper.image,
+				background: Color(nsColor: .windowBackgroundColor),
+				screen: PanelScreenKind.canvasScreen(notchless: notchless))
+				.frame(width: layoutSize.width, height: layoutSize.height)
+				.scaleEffect(proxy.size.width / layoutSize.width, anchor: .topLeading)
+		}
+		.aspectRatio(Self.size.width / Self.size.height, contentMode: .fit)
+		.clipShape(RoundedRectangle(cornerRadius: Theme.thumbnailRadius(concentric), style: .continuous))
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
+		.onAppear(perform: sync)
+		.onChange(of: [settings.notchTransparency, settings.notchTintStrength, settings.notchBlackReach]) { _, _ in sync() }
+		.onChange(of: "\(settings.notchStyle)\(settings.notchTint)\(settings.nativeUnlockAnimation)\(settings.unlockAnimationColour)\(settings.showNotchCaptions)") { _, _ in sync() }
+	}
+
+	private func sync() {
+		model.shape = shape
+		model.style = settings.notchStyle
+		model.glyphPlacement = .centred
+		model.usesNativeAnimation = settings.nativeUnlockAnimation
+		model.animationColour = settings.unlockAnimationColour
+		model.transparency = settings.notchTransparency
+		model.tint = settings.notchTint
+		model.tintStrength = settings.notchTintStrength
+		model.blackReach = settings.notchBlackReach
+		model.showsCaptions = settings.showNotchCaptions
+		model.phase = .scanning
+		model.holdsStill = true
+		model.isExpanded = true
 	}
 }
 
 private struct NotchAppearancePreview: View {
 	let settings: Preferences
+	/// Shows a screen without a notch, with that screen's shape.
+	let notchless: Bool
+	private var shape: Preferences.PanelShape {
+		notchless ? settings.notchlessPanelShape : settings.panelShape
+	}
 	@State private var model: NotchCapsuleModel
 	@State private var wallpaper = DesktopWallpaper.shared
 
-	init(settings: Preferences) {
+	init(settings: Preferences, notchless: Bool) {
 		self.settings = settings
+		self.notchless = notchless
+		let chosen = notchless ? settings.notchlessPanelShape : settings.panelShape
 		let model = NotchCapsuleModel()
-		model.shape = settings.panelShape
+		model.shape = chosen
 		model.style = settings.notchStyle
-		model.glyphPlacement = settings.panelShape != .attached ? .centred : settings.glyphPlacement
+		model.glyphPlacement = chosen != .attached ? .centred : settings.glyphPlacement
 		model.usesNativeAnimation = settings.nativeUnlockAnimation
 		model.animationColour = settings.unlockAnimationColour
 		model.transparency = settings.notchTransparency
+		model.tint = settings.notchTint
+		model.tintStrength = settings.notchTintStrength
+		model.blackReach = settings.notchBlackReach
 		model.showsCaptions = settings.showNotchCaptions
-		model.phase = Self.previewPhase(for: settings.panelShape)
+		model.phase = Self.previewPhase(for: chosen)
 		model.isExpanded = true
 		_model = State(initialValue: model)
+	}
+
+	/// How much of this Mac's lid shows above the preview: all of its top, on a notched Mac.
+	private var lidRim: CGFloat {
+		!notchless && PanelScreenKind.thisMacIsNotched && MacTop<EmptyView>.lidPhoto != nil ? MacTop<EmptyView>.screenTop : 0
 	}
 
 	var body: some View {
@@ -213,30 +332,34 @@ private struct NotchAppearancePreview: View {
 				widthAdjust: settings.notchWidthAdjust,
 				heightAdjust: settings.notchHeightAdjust,
 				wallpaper: wallpaper.image,
-				background: Color(nsColor: .windowBackgroundColor))
+				background: Color(nsColor: .windowBackgroundColor),
+				screen: PanelScreenKind.canvasScreen(notchless: notchless))
 				.frame(height: 252)
-				.clipShape(.rect(cornerRadius: 12))
+				// This Mac's own lid, from the photo of its model in its colour, over the drawn
+				// notch: laid at real size, its screen's top edge on the preview's, with the
+				// preview moved down by the bezel so the lid's edge, the bezel, the real notch
+				// and the camera all show, as they do looking at the Mac.
+				.padding(.top, lidRim)
+				.background(.black)
+				.overlay(alignment: .top) {
+					if lidRim > 0, let lid = MacTop<EmptyView>.lidPhoto {
+						Image(nsImage: lid).resizable().interpolation(.high)
+							.frame(width: MacTop<EmptyView>.size.width, height: MacTop<EmptyView>.size.height)
+							.allowsHitTesting(false)
+					}
+				}
+				.clipShape(.rect(cornerRadius: Theme.cornerRadius, style: .continuous))
 				.allowsHitTesting(false)
 				.accessibilityElement(children: .ignore)
 				.accessibilityLabel(tr("Notch appearance preview", "刘海外观预览"))
 				.accessibilityValue(previewDescription)
-			HStack {
-				Text(tr("Appearance preview", "外观预览"))
-					.font(Typography.detail)
-				Spacer()
-				Label(tr("Camera off", "相机已关闭"), systemImage: "video.slash")
-					.font(Typography.detail)
-					.foregroundStyle(Theme.secondaryLabel)
-			}
-			.padding(.horizontal, Theme.rowInset)
-			.padding(.vertical, 12)
 		}
-		.onChange(of: settings.panelShape) { _, _ in syncAppearance() }
+		.onChange(of: shape) { _, _ in syncAppearance() }
 		.onChange(of: settings.notchStyle) { _, _ in syncAppearance() }
 		.onChange(of: settings.glyphPlacement) { _, _ in syncAppearance() }
-		.onChange(of: settings.notchTransparency) { _, _ in syncAppearance() }
+		.onChange(of: [settings.notchTransparency, settings.notchTintStrength, settings.notchBlackReach]) { _, _ in syncAppearance() }
+		.onChange(of: settings.notchTint) { _, _ in syncAppearance() }
 		.onChange(of: settings.showNotchCaptions) { _, _ in syncAppearance() }
-		.onChange(of: settings.nativeUnlockAnimation) { _, _ in syncAppearance() }
 		.onChange(of: settings.unlockAnimationColour) { _, _ in syncAppearance() }
 		.onAppear { syncAppearance(); model.isExpanded = true }
 		.onDisappear { model.isExpanded = false }
@@ -261,18 +384,21 @@ private struct NotchAppearancePreview: View {
 	}
 
 	private func syncAppearance() {
-		model.shape = settings.panelShape
-		model.phase = Self.previewPhase(for: settings.panelShape)
+		model.shape = shape
+		model.phase = Self.previewPhase(for: shape)
 		model.style = settings.notchStyle
-		model.glyphPlacement = settings.panelShape != .attached ? .centred : settings.glyphPlacement
+		model.glyphPlacement = shape != .attached ? .centred : settings.glyphPlacement
 		model.usesNativeAnimation = settings.nativeUnlockAnimation
 		model.animationColour = settings.unlockAnimationColour
 		model.transparency = settings.notchTransparency
+		model.tint = settings.notchTint
+		model.tintStrength = settings.notchTintStrength
+		model.blackReach = settings.notchBlackReach
 		model.showsCaptions = settings.showNotchCaptions
 	}
 }
 
-private struct NotchAdjustmentRow: View {
+struct NotchAdjustmentRow: View {
 	let title: String
 	@Binding var value: Double
 	let range: ClosedRange<Double>
@@ -286,7 +412,6 @@ private struct NotchAdjustmentRow: View {
 				.frame(width: 104, alignment: .leading)
 			Slider(value: Binding(get: { value }, set: { value = min(range.upperBound, max(range.lowerBound, ($0 / step).rounded() * step)) }), in: range, step: step)
 				.controlSize(.small)
-				.tint(Theme.label.opacity(0.85))
 				.accessibilityLabel(title)
 				.accessibilityValue(format(value))
 			Text(format(value))
@@ -297,5 +422,16 @@ private struct NotchAdjustmentRow: View {
 		}
 		.padding(.horizontal, Theme.rowInset)
 		.padding(.vertical, 12)
+	}
+}
+
+/// The screen the previews draw: this Mac's own when it is the kind being set, else a stand-in.
+enum PanelScreenKind {
+	@MainActor static var thisMacIsNotched: Bool { NSScreen.main.map(NotchMetrics.isNotched) ?? false }
+
+	@MainActor static func canvasScreen(notchless: Bool) -> NotchMetrics.Cutout?? {
+		if notchless { return .some(nil) }
+		let notched = NSScreen.main.map(NotchMetrics.isNotched) ?? false
+		return notched ? nil : .some(NotchMetrics.Cutout(size: CGSize(width: 185, height: 32)))
 	}
 }

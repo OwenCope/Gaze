@@ -15,10 +15,10 @@ struct SetupUnfinished: Equatable {
 	var summary: String {
 		switch (needsPassword, needsAccessibility) {
 		case (true, true):
-			return tr("Gaze recognises you, but it can't unlock yet — it still needs your login password and Accessibility access. Both are in Settings whenever you want them.",
+			return tr("Gaze recognises you, but it can't unlock yet. It still needs your login password and Accessibility access. Both are in Settings whenever you want them.",
 				"Gaze 已经能认出你，但还不能解锁：它还需要你的登录密码和辅助功能权限。想要时随时可以在设置里添加这两项。")
 		case (true, false):
-			return tr("Gaze recognises you, but it can't unlock yet — it still needs your login password. You can add it in Settings whenever you want.",
+			return tr("Gaze recognises you, but it can't unlock yet. It still needs your login password. You can add it in Settings whenever you want.",
 				"Gaze 已经能认出你，但还不能解锁：它还需要你的登录密码。想要时随时可以在设置里添加。")
 		case (false, true):
 			return tr("Gaze recognises you, but it can't type at the lock screen until you turn on Accessibility access. It's in Settings whenever you want it.",
@@ -110,8 +110,8 @@ struct SetupDoneStep: View {
 	private var page: TourPage {
 		let description: String
 		if showsRecognitionAction {
-			description = message + "\n\n" + tr("Test Recognition uses the camera without locking or unlocking this Mac.",
-				"“测试识别”只会使用摄像头，不会锁定或解锁这台 Mac。")
+			description = message + "\n" + tr("Try it now. Testing never locks or unlocks this Mac.",
+				"现在就试试。测试不会锁定或解锁这台 Mac。")
 		} else {
 			description = message
 		}
@@ -147,32 +147,14 @@ struct SetupDoneStep: View {
 	}
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: "\(primaryTitle)",
 			finishButtonTitle: "\(primaryTitle)",
 			onFinish: primaryAction,
 			onClose: onDone,
-			pageMedia: { _ in AnyView(SetupDoneArt(failed: didFail)) },
+			pageMedia: { _ in AnyView(TourResultScene(failed: didFail)) },
 			primaryHoverSymbol: showsSettingsAction && !didFail ? "gearshape.fill" : nil
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
-	}
-}
-
-/// The companion on Pro Black, reacting to how setup went: a happy nod on success, a small
-/// shake on failure. Nothing else; the face is the message.
-private struct SetupDoneArt: View {
-	let failed: Bool
-	var body: some View {
-		ZStack {
-			RadialGradient(colors: [.black.opacity(0.7), .clear], center: .center, startRadius: 60, endRadius: 170)
-				.frame(width: 340, height: 340)
-			GazeLessonAnimation(motion: failed ? .rejected : .accepted, paused: false, material: .ink)
-				.frame(width: 170, height: 170)
-		}
-		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.accessibilityHidden(true)
 	}
 }

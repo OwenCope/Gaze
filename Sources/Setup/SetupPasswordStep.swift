@@ -69,15 +69,14 @@ struct SetupPasswordStep: View {
 	}
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: "\(buttonTitle)",
 			finishButtonTitle: "\(buttonTitle)",
 			onFinish: submit,
 			onClose: onClose ?? onSkip,
-		pageMedia: { _ in AnyView(SetupShot(source: .image("setup-password"), aspectRatio: 953.0 / 189.0, cornerRadius: 12)) },
-		mediaHeight: 330,
+			sceneHeight: 320,
+			pageMedia: { _ in AnyView(TourPasswordScene()) },
 			pageAccessory: { _ in AnyView(fieldBlock) },
 			primaryEnabled: canSubmit,
 			secondaryButtonTitle: LocalizedStringKey(tr("Set Up Later", "稍后设置")),
@@ -85,7 +84,6 @@ struct SetupPasswordStep: View {
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
 	private func submit() {

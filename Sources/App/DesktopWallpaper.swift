@@ -122,6 +122,10 @@ final class DesktopWallpaper {
 	static let shared = DesktopWallpaper()
 
 	private(set) var image: NSImage?
+	/// The same picture small, as it looks in each appearance. A light-and-dark wallpaper has
+	/// two; any other is the same in both.
+	private(set) var lightTile: NSImage?
+	private(set) var darkTile: NSImage?
 
 	private let logger = Logger(subsystem: "com.gazeunlock.Gaze", category: "Wallpaper")
 	@ObservationIgnored private var loadGate = WallpaperLoadGate()
@@ -147,6 +151,20 @@ final class DesktopWallpaper {
 			MainActor.assumeIsolated { self?.load() }
 		}
 
+		// A picture with a light and a dark version shows the one for the appearance. Turning
+		// Dark Mode on or off changes which, with the same file set, so the URL check above
+		// never noticed: the desk stayed on the day picture at night. Read it again.
+		DistributedNotificationCenter.default().addObserver(
+			forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
+		) { [weak self] _ in
+			MainActor.assumeIsolated {
+				guard let self else { return }
+				// The picture showing stays until the other version is ready.
+				self.loadGate.reset()
+				self.load()
+			}
+		}
+
 		// Event-driven invalidation for the wallpaper store. The 2s poll below stays as
 		// the fallback for anything the stream misses.
 		startStoreMonitor()
@@ -170,9 +188,16 @@ final class DesktopWallpaper {
 			loadTask?.cancel()
 			loadTask = nil
 			loadGate.reset()
-			image = nil
+			// A desktop with no picture of itself shows the plain ground, not the last picture.
+			if Self.desktopHasNoPicture, image != nil {
+				image = nil
+				lightTile = nil
+				darkTile = nil
+			}
+			// The picture already showing stays: a lookup that fails for a moment (a full-screen
+			// Space, the screen waking) blanked every desk and preview to grey until the next one.
 			if !reportedUnresolvedURL {
-				logger.notice("Could not resolve the desktop picture; keeping the plain ground.")
+				logger.notice("Could not resolve the desktop picture; keeping the last one.")
 				reportedUnresolvedURL = true
 			}
 			return
@@ -192,13 +217,21 @@ final class DesktopWallpaper {
 			guard !Task.isCancelled, let self,
 				self.loadGate.pendingRequest == request else { return }
 			let blurred = data.flatMap { NSImage(data: $0) }
+			let tiles = await Self.tiles(contentsOf: request.url)
+			guard !Task.isCancelled, self.loadGate.pendingRequest == request else { return }
 			guard self.loadGate.complete(request, succeeded: blurred != nil, now: .now)
 			else { return }
-			self.image = blurred
 			self.loadTask = nil
-			if blurred == nil {
-				self.logger.notice("Could not decode the desktop picture; keeping the plain ground.")
+			guard let blurred else {
+				// Keep the last picture that worked rather than going grey: a desktop file that
+				// was moved or deleted after it was set can't be read, but the desk still had a
+				// picture a moment ago.
+				self.logger.notice("Could not decode the desktop picture; keeping the last one.")
+				return
 			}
+			self.image = blurred
+			self.lightTile = tiles.light.map { NSImage(cgImage: $0, size: .zero) }
+			self.darkTile = tiles.dark.map { NSImage(cgImage: $0, size: .zero) }
 		}
 	}
 
@@ -247,9 +280,70 @@ final class DesktopWallpaper {
 	/// only trusted when the store says the wallpaper really is an image.
 	private static func currentWallpaperURL() -> URL? {
 		if let aerial = aerialThumbnailURL() { return aerial }
+		if let drawn = extensionPictureURL() { return drawn }
+		// A desktop drawn live with no picture of itself (the Macintosh one): there is nothing
+		// true to show, and macOS's placeholder is someone else's photo.
+		if desktopHasNoPicture { return nil }
 		guard let screen = NSScreen.main ?? NSScreen.screens.first
 		else { return nil }
 		return NSWorkspace.shared.desktopImageURL(for: screen)
+	}
+
+	/// A desktop drawn by a wallpaper extension, like macOS Tahoe's own: macOS reports a
+	/// placeholder for those (DefaultDesktop.heic, a picture of the Golden Gate), so the
+	/// extension's own picture is used instead, the dark one in Dark Mode.
+	nonisolated(unsafe) private static var extensionPictures: [String: (light: URL?, dark: URL?)] = [:]
+	/// Set when the desktop comes from an extension that has no picture of itself.
+	nonisolated(unsafe) static var desktopHasNoPicture = false
+
+	nonisolated private static func extensionPictureURL() -> URL? {
+		desktopHasNoPicture = false
+		guard let support = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
+			.appendingPathComponent("Application Support/com.apple.wallpaper/Store/Index.plist"),
+			let data = try? Data(contentsOf: support),
+			let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+		else { return nil }
+		// The main display's own choice, else the one for all of them.
+		var place: [String: Any]?
+		if let uuid = CGDisplayCreateUUIDFromDisplayID(CGMainDisplayID())?.takeRetainedValue(),
+			let key = CFUUIDCreateString(nil, uuid) as String? {
+			place = (root["Displays"] as? [String: Any])?[key] as? [String: Any]
+		}
+		place = place ?? root["AllSpacesAndDisplays"] as? [String: Any]
+		let entry = (place?["Desktop"] ?? place?["Linked"]) as? [String: Any]
+		guard let provider = ((entry?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]])?.first?["Provider"] as? String,
+			provider != "com.apple.wallpaper.choice.image", provider != "com.apple.wallpaper.choice.aerials"
+		else { return nil }
+		let pictures = extensionPictures[provider] ?? findExtensionPictures(provider)
+		extensionPictures[provider] = pictures
+		if pictures.light == nil, pictures.dark == nil { desktopHasNoPicture = true; return nil }
+		let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+		return dark ? (pictures.dark ?? pictures.light) : (pictures.light ?? pictures.dark)
+	}
+
+	/// The light and dark pictures inside the extension that draws `provider`: its full ones
+	/// (Tahoe's), else its thumbnails (Sequoia draws itself live and ships only those; blurred
+	/// as heavily as this is, a thumbnail is the same picture). An extension whose pictures are
+	/// only pieces of a scene (the Macintosh one) gives none, and macOS's answer is used.
+	nonisolated private static func findExtensionPictures(_ provider: String) -> (light: URL?, dark: URL?) {
+		let folder = URL(fileURLWithPath: "/System/Library/ExtensionKit/Extensions")
+		let bundles = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+		let names = [provider, provider.replacingOccurrences(of: ".choice.", with: ".extension.")]
+		guard let bundle = bundles.first(where: { Bundle(url: $0)?.bundleIdentifier.map(names.contains) == true }),
+			let resources = Bundle(url: bundle)?.resourceURL,
+			let files = try? FileManager.default.contentsOfDirectory(at: resources, includingPropertiesForKeys: nil)
+		else { return (nil, nil) }
+		let pictures = files.filter { ["heic", "jpg", "jpeg", "png"].contains($0.pathExtension.lowercased()) }
+		func named(_ word: String, thumbnail: Bool) -> URL? {
+			pictures.first {
+				let name = $0.lastPathComponent.lowercased()
+				return name.contains(word) && name.contains("thumbnail") == thumbnail
+			}
+		}
+		let plain = pictures.first { $0.deletingPathExtension().lastPathComponent.lowercased() == "thumbnail" }
+		let light = named("light", thumbnail: false) ?? named("light", thumbnail: true) ?? plain
+		let dark = named("dark", thumbnail: false) ?? named("dark", thumbnail: true) ?? plain
+		return (light, dark)
 	}
 
 	/// The still that macOS keeps for the aerial currently set as the desktop.
@@ -287,35 +381,7 @@ final class DesktopWallpaper {
 				as? [String: Any]
 		else { return nil }
 
-		// Per-display first, then the all-displays entry. A Mac with one screen writes both,
-		// and they can disagree after an external monitor has been plugged in once.
-		var choices: [[String: Any]] = []
-		if let displays = root["Displays"] as? [String: Any] {
-			for (_, value) in displays {
-				if let desktop = (value as? [String: Any])?["Desktop"] as? [String: Any],
-					let content = desktop["Content"] as? [String: Any],
-					let list = content["Choices"] as? [[String: Any]]
-				{
-					choices += list
-				}
-			}
-		}
-		if let all = root["AllSpacesAndDisplays"] as? [String: Any],
-			let idle = all["Idle"] as? [String: Any],
-			let content = idle["Content"] as? [String: Any],
-			let list = content["Choices"] as? [[String: Any]]
-		{
-			choices += list
-		}
-
-		for choice in choices {
-			guard choice["Provider"] as? String == "com.apple.wallpaper.choice.aerials",
-				let configuration = choice["Configuration"] as? Data,
-				let config = try? PropertyListSerialization.propertyList(
-					from: configuration, format: nil) as? [String: Any],
-				let assetID = config["assetID"] as? String
-			else { continue }
-
+		for assetID in aerialAssetIDs(in: root) {
 			let thumbnail = support
 				.appendingPathComponent("aerials/thumbnails")
 				.appendingPathComponent("\(assetID).png")
@@ -330,18 +396,76 @@ final class DesktopWallpaper {
 		return nil
 	}
 
-	// MARK: - Blur
+	/// The aerials set as the *desktop*, most specific first. Empty when the desktop is a picture.
+	///
+	/// Each place in the store has a "Desktop" and an "Idle" entry, and Idle is the screen
+	/// saver. Reading it here showed people their screen saver and called it their wallpaper:
+	/// macOS turns a moving one on by default, so anyone with a photo on the desktop got it.
+	/// "Linked" is one choice used for both.
+	nonisolated static func aerialAssetIDs(in root: [String: Any]) -> [String] {
+		var places = (root["Displays"] as? [String: Any] ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+		if let all = root["AllSpacesAndDisplays"] { places.append(all) }
+		return places.flatMap { place -> [String] in
+			let place = place as? [String: Any] ?? [:]
+			let entry = (place["Desktop"] ?? place["Linked"]) as? [String: Any]
+			let choices = (entry?["Content"] as? [String: Any])?["Choices"] as? [[String: Any]] ?? []
+			return choices.compactMap { choice in
+				guard choice["Provider"] as? String == "com.apple.wallpaper.choice.aerials",
+					let data = choice["Configuration"] as? Data,
+					let configuration = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+				else { return nil }
+				return configuration["assetID"] as? String
+			}
+		}
+	}
 
-	/// Loads, downsamples and blurs. Returns nil for anything that isn't a readable image.
+	/// The frame of a light-and-dark picture that suits the appearance, 0 for any other file.
+	nonisolated static func frameIndex(of source: CGImageSource, dark: Bool) -> Int {
+		guard CGImageSourceGetCount(source) > 1,
+			let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
+			let text = CGImageMetadataCopyStringValueWithPath(metadata, nil, "apple_desktop:apr" as CFString) as String?,
+			let data = Data(base64Encoded: text),
+			let frames = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Int],
+			let index = frames[dark ? "d" : "l"], index < CGImageSourceGetCount(source)
+		else { return 0 }
+		return index
+	}
+
+	@concurrent private static func tiles(contentsOf url: URL) async -> (light: CGImage?, dark: CGImage?) {
+		guard let file = CGImageSourceCreateWithURL(url as CFURL, nil) else { return (nil, nil) }
+		func tile(_ index: Int) -> CGImage? {
+			CGImageSourceCreateThumbnailAtIndex(file, index, [
+				kCGImageSourceCreateThumbnailFromImageAlways: true,
+				kCGImageSourceCreateThumbnailWithTransform: true,
+				kCGImageSourceThumbnailMaxPixelSize: 900,
+			] as CFDictionary)
+		}
+		return (tile(frameIndex(of: file, dark: false)), tile(frameIndex(of: file, dark: true)))
+	}
+
+	// MARK: - Drawing
+
+	/// Loads and scales, and blurs only what has to be. Nil for anything that isn't an image.
+	///
+	/// The one place this is shown is the panel preview, where a real picture should look like
+	/// the real desktop. An aerial's still is a couple of hundred pixels wide, so that one is
+	/// blurred: enlarged and sharp it would only be blocks.
 	///
 	/// Not every desktop picture is a file this can open: a Sonoma-and-later dynamic
 	/// wallpaper is a `.madesktop` bundle, and the aerials are video. `CIImage` simply
 	/// fails on those, which is the right outcome — the caller keeps its flat ground rather
 	/// than showing something wrong.
 	@concurrent private static func blurred(contentsOf url: URL) async -> Data? {
-		guard !Task.isCancelled, let source = CIImage(contentsOf: url),
-			!Task.isCancelled, !source.extent.isEmpty, !source.extent.isInfinite
+		let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+		guard !Task.isCancelled, let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+			let picture = CGImageSourceCreateThumbnailAtIndex(file, frameIndex(of: file, dark: dark), [
+				kCGImageSourceCreateThumbnailFromImageAlways: true,
+				kCGImageSourceCreateThumbnailWithTransform: true,
+				kCGImageSourceThumbnailMaxPixelSize: 2000,
+			] as CFDictionary)
 		else { return nil }
+		let source = CIImage(cgImage: picture)
+		guard !Task.isCancelled, !source.extent.isEmpty, !source.extent.isInfinite else { return nil }
 
 		// Wide enough to stay sharp behind a resized window, small enough that the blur is
 		// cheap. The blur radius is scaled with it so the result looks the same whatever
@@ -374,7 +498,8 @@ final class DesktopWallpaper {
 		// to avoid. A blurred photograph of the user's own desktop is the one thing on that
 		// screen that could not have been generated.
 		guard !Task.isCancelled,
-			let output = blur.outputImage?.cropped(to: scaled.extent) else { return nil }
+			let output = source.extent.width >= 900 ? scaled : blur.outputImage?.cropped(to: scaled.extent)
+		else { return nil }
 		let context = CIContext(options: [.useSoftwareRenderer: false])
 		guard !Task.isCancelled,
 			let cgImage = context.createCGImage(output, from: scaled.extent)

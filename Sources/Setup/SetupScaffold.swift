@@ -125,7 +125,7 @@ struct SetupProgress: View {
 
 	/// TourKit's own page dots, so setup reads as the same card as the tour.
 	private var counter: some View {
-		PageIndicator(totalPages: position.count, currentIndex: position.index)
+		TourDots(count: position.count, current: position.index)
 			.accessibilityElement(children: .ignore)
 			.accessibilityLabel(tr("Step \(position.index + 1) of \(position.count)",
 				"第 \(position.index + 1) 步，共 \(position.count) 步"))

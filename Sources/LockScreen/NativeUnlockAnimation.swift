@@ -93,21 +93,45 @@ struct NotchFaceMark: View {
 
 	var body: some View {
 		// A movement prompt is drawn rather than clipped: the idle clip has no idea what
-		// is being asked for and would sit there breathing through the instruction.		//
+		// is being asked for and would sit there breathing through the instruction.
+		//
 		// Every challenge beat uses the drawn mark, not only the ones that demonstrate an
-		// action. Skipping the two that do not — return-to-rest and the brief tick — handed
+		// action. Skipping the two that do not (return-to-rest and the brief tick) handed
 		// those back to the idle clip, and because the mark is usually mid-turn or mid-nod
-		// when they arrive, the swap snapped it from there back to the clip's neutral
-		// position: measurably up and to the right, and nothing to do with either
-		// animation. One mark for the whole prompt, so the pose it stops on is the pose it
-		// keeps animating from.
-		if usesNativeAnimation && isChallenge {
-			NativeMovementMark(phase: phase, colour: colour, active: active)
-		} else if let clip {
-			NativeUnlockAnimation(clip: clip, colour: colour, phase: phase, active: active)
-		} else {
-			GazeFaceMark(phase: phase, active: active)
+		// when they arrive, the swap snapped it back to the clip's neutral position. One
+		// mark for the whole prompt, so the pose it stops on is the pose it keeps animating
+		// from.
+		//
+		// The clip waits underneath, paused on a picture, for as long as a prompt is up.
+		// Building its player only when the prompt ended left the mark blank until the first
+		// frame had been decoded.
+		ZStack {
+			if let clip, playsClip(clip) {
+				// The tick is Apple's own clip: the brackets close, the rings spin into a circle and
+				// the tick draws. Drawn, that spin was lost.
+				NativeUnlockAnimation(clip: clip, colour: colour, phase: phase, active: active)
+					.transition(.opacity)
+			} else if let clip {
+				// One drawing for waiting and every prompt beat: two marks crossfading there
+				// showed two faces at once whenever one beat handed over to the next.
+				NativeUnlockDrawing(clip: clip, colour: colour, phase: phase, active: active)
+					.transition(.opacity)
+			} else if usesNativeAnimation && isChallenge {
+				NativeMovementMark(phase: phase, colour: colour, active: active)
+			} else {
+				GazeFaceMark(phase: phase, active: active)
+			}
 		}
+		.animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: clipPlaying)
+	}
+
+	private var clipPlaying: Bool { clip.map(playsClip) ?? false }
+
+	/// Only the tick plays its clip, when it is in the bundle and motion is wanted. Waiting stays
+	/// drawn, so a prompt flows on from it without a snap, and so does a refusal: the drawn face
+	/// shaking its head, which Owen prefers to the clip's.
+	private func playsClip(_ clip: NativeUnlockAssets.Clip) -> Bool {
+		clip == .success && !reduceMotion && clip.url(colour: colour) != nil
 	}
 
 	/// True for any challenge — the whole prompt sequence, whatever the beat.
@@ -126,15 +150,138 @@ struct NotchFaceMark: View {
 	/// still, that is a nil too, and the drawn head takes over — it already settles to a
 	/// static pose under Reduce Motion, so the setting's promise holds either way. Playing
 	/// the clip regardless would be the one branch that ignores what Reduce Motion asks.
+	///
+	/// The mark is drawn now, not played, so it needs only to know which beat it is on: a
+	/// build without the clip files still gets the Face ID mark, rather than the older head.
 	private var clip: NativeUnlockAssets.Clip? {
 		guard usesNativeAnimation else { return nil }
-		let clip = NativeUnlockAssets.clip(for: phase)
-		if reduceMotion {
-			guard clip.stillURL(colour: colour) != nil else { return nil }
-		} else {
-			guard clip.url(colour: colour) != nil || clip.stillURL(colour: colour) != nil else { return nil }
+		return NativeUnlockAssets.clip(for: phase)
+	}
+}
+
+/// The unlock mark, drawn rather than played: sharp at any size, and the same strokes as the
+/// movement prompts, so moving between them is one mark changing rather than two swapping.
+///
+/// Waiting, the face looks about. Accepted, the four brackets bend into a circle and a tick is
+/// drawn inside it. Refused, the face shakes its head.
+struct NativeUnlockDrawing: View {
+	let clip: NativeUnlockAssets.Clip
+	let colour: Preferences.UnlockAnimationColour
+	let phase: NotchCapsuleModel.Phase
+	var active = true
+
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+	@State private var current = Beat(key: .idle, start: Date.timeIntervalSinceReferenceDate)
+	/// Where the mark was when this beat began, so it carries on from there.
+	@State private var origin: Look?
+	/// A one-off that has finished holds its last frame without redrawing.
+	@State private var settled = false
+
+	private static let overscale = 1.30
+	/// How long a new beat takes to take over from wherever the last one had got to.
+	private static let handover = 0.26
+
+	enum Key: Equatable {
+		case idle, success, failure
+		case move(GazeFaceMotion, look: CGFloat?)
+	}
+
+	struct Beat: Equatable {
+		var key: Key
+		var start: TimeInterval
+	}
+
+	struct Look {
+		var face = GazeFacePose()
+		var morph: CGFloat = 0
+		var tick: CGFloat = 0
+		var pop: CGFloat = 1
+		var shift: CGFloat = 0
+
+		func mixed(to target: Look, _ amount: CGFloat) -> Look {
+			func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * amount }
+			return Look(face: face.blended(to: target.face, progress: Double(amount)), morph: mix(morph, target.morph),
+				tick: mix(tick, target.tick), pop: mix(pop, target.pop), shift: mix(shift, target.shift))
 		}
-		return clip
+	}
+
+	private var key: Key {
+		if case .challenge = phase {
+			return .move(GazeFaceMotion(phase: phase), look: NativeMovementAssets.lookDirection(for: phase))
+		}
+		switch clip {
+		case .idle: return .idle
+		case .success: return .success
+		case .failure: return .failure
+		}
+	}
+
+	var body: some View {
+		TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !active || reduceMotion || settled)) { context in
+			let look = self.look(at: context.date.timeIntervalSinceReferenceDate)
+			NativeGlyph(face: look.face, tint: colour.glyphTint, morph: look.morph, tick: look.tick)
+				.scaleEffect(look.pop)
+				.modifier(ShakeOffset(amount: look.shift))
+		}
+		.scaleEffect(Self.overscale)
+		.onChange(of: key, initial: true) { old, new in
+			let now = Date.timeIntervalSinceReferenceDate
+			origin = old == new ? nil : look(at: now)
+			current = Beat(key: new, start: now)
+			settled = false
+		}
+		.task(id: current) {
+			guard current.key == .success || current.key == .failure else { return }
+			try? await Task.sleep(for: .seconds(1.6))
+			settled = true
+		}
+		.accessibilityElement(children: .ignore)
+		.accessibilityHidden(false)
+		.accessibilityLabel(phase.markAccessibilityLabel)
+	}
+
+	private func look(at time: TimeInterval) -> Look {
+		// Not playing (the panel is down to its resting bar) or no motion wanted: the beat's
+		// resting frame, straight away. A paused clock would otherwise hold the last handover.
+		if reduceMotion || !active { return Self.target(current.key, at: current.key == .idle ? 0 : 10) }
+		let elapsed = max(0, time - current.start)
+		let target = Self.target(current.key, at: elapsed)
+		guard let origin, !reduceMotion, elapsed < Self.handover else { return target }
+		let progress = CGFloat(GazeCompanionTiming.settle(elapsed / Self.handover))
+		return origin.mixed(to: target, progress)
+	}
+
+	/// Each beat on its own clock: looking about, a prompt, the tick, the shake.
+	static func target(_ key: Key, at t: TimeInterval) -> Look {
+		func clamp(_ v: Double) -> CGFloat { CGFloat(min(1, max(0, v))) }
+		switch key {
+		case .idle:
+			// Looking about, and nothing else: a blink or an open mouth here read as being asked for.
+			return Look(face: GazeFacePose(turn: 0.34 * sin(t * .pi * 2 / 3.6), nod: 0.08 * sin(t * .pi * 2 / 3.6 + .pi / 2)))
+		case .success:
+			let tick = clamp((t - 0.26) / 0.3)
+			return Look(morph: clamp(t / 0.34), tick: tick * tick * (3 - 2 * tick),
+				pop: 1 + 0.05 * sin(.pi * clamp((t - 0.22) / 0.4)))
+		case .failure:
+			let swing = sin(t * 2 * .pi * 2.4) * exp(-2.6 * t) * (t < 1.4 ? 1 : 0)
+			return Look(face: GazeFacePose(turn: 0.55 * swing), shift: CGFloat(swing) * 0.05)
+		case .move(let motion, let look):
+			if let look {
+				// Follow the light keeps the head still: the eyes sweep out and back.
+				var face = GazeFacePose()
+				face.gaze = Double(look) * 0.62 * GazeCompanionTiming.pulse(t, 0.28, 1.05, 1.65, 2.55)
+				return Look(face: face)
+			}
+			return Look(face: GazeCompanionPresentation.notch.pose(for: motion, at: t).face)
+		}
+	}
+}
+
+/// Moves the whole mark sideways by a share of its own width.
+private struct ShakeOffset: ViewModifier {
+	let amount: CGFloat
+	func body(content: Content) -> some View {
+		GeometryReader { proxy in content.offset(x: amount * proxy.size.width) }
 	}
 }
 
@@ -191,20 +338,7 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 		let view = PlayerHostingView()
 		view.wantsLayer = true
 
-		let layer = AVPlayerLayer()
-		layer.videoGravity = .resizeAspect
-		// No autoresizing. The layer is created while the view's bounds are still zero, and
-		// CALayer's autoresizing worked from that zero-sized base: every subsequent layout
-		// pass nudged it a pixel larger, and it never came back down. Because an NSView does
-		// not clip its sublayers, a layer that had outgrown its view drew the mark oversized
-		// and outside the frame SwiftUI laid it out at — which is what made the mark jump up
-		// and to the right the moment a caption arrived, since a caption arriving is a burst
-		// of layout passes. The frame is pinned on every layout instead (see
-		// `PlayerHostingView.layout()`), so it can only ever equal the view.
-		layer.frame = view.bounds
-		view.layer?.addSublayer(layer)
-
-		context.coordinator.layer = layer
+		context.coordinator.host = view
 		context.coordinator.load(url: url, looping: looping)
 		return view
 	}
@@ -219,19 +353,43 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 		if active { coordinator.player?.play() } else { coordinator.player?.pause() }
 	}
 
+	static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+		coordinator.teardown()
+	}
+
 	/// Holds the player, its looper, and the layer they draw into.
 	///
 	/// Without a strong reference to the looper it is collected as soon as `makeNSView`
 	/// returns and the clip plays exactly once.
+	@MainActor
 	final class Coordinator {
-		var player: AVQueuePlayer?
-		var looper: AVPlayerLooper?
-		var layer: AVPlayerLayer?
+		/// One clip on screen: its player, its looper and the layer it draws in.
+		private struct Reel {
+			let player: AVQueuePlayer
+			let looper: AVPlayerLooper?
+			let layer: AVPlayerLayer
+
+			func end() {
+				looper?.disableLooping()
+				player.pause()
+				player.removeAllItems()
+				layer.player = nil
+				layer.removeFromSuperlayer()
+			}
+		}
+
+		weak var host: NSView?
 		var url: URL?
 		var looping: Bool?
+		var player: AVQueuePlayer? { current?.player }
+
+		private var current: Reel?
+		/// The clip being replaced. It stays up, on its last picture, until the new one has
+		/// a frame to show: an empty player layer is a blank mark.
+		private var outgoing: Reel?
+		private var ready: NSKeyValueObservation?
 
 		func load(url: URL, looping: Bool) {
-			teardown()
 			self.url = url
 			self.looping = looping
 
@@ -241,6 +399,7 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 			// music in order to play silence is a thing real apps do.
 			player.audiovisualBackgroundPlaybackPolicy = .pauses
 
+			var looper: AVPlayerLooper?
 			if looping {
 				// A looper rather than seeking on `didPlayToEndTime`: the notification
 				// approach leaves a frame or two of nothing at the seam, which on a
@@ -254,18 +413,56 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 				player.insert(AVPlayerItem(url: url), after: nil)
 			}
 
-			self.player = player
-			layer?.player = player
+			// No autoresizing. The layer is created while the view's bounds are still zero,
+			// and CALayer's autoresizing worked from that zero-sized base: every layout pass
+			// nudged it a pixel larger, and it never came back down. The frame is pinned on
+			// every layout instead (see `PlayerHostingView.layout()`).
+			let layer = AVPlayerLayer(player: player)
+			layer.videoGravity = .resizeAspect
+			// At the display's own scale. Added by hand, the layer kept CALayer's 1x and was
+			// drawn at half the Retina pixels and stretched: the mark came out soft and jagged.
+			layer.contentsScale = host?.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+			layer.frame = host?.bounds ?? .zero
+
+			// A second change while the first is still waiting drops the one nobody saw.
+			if let outgoing, let current {
+				if current.layer.isReadyForDisplay { outgoing.end(); self.outgoing = current }
+				else { current.end() }
+			} else {
+				outgoing = current
+			}
+			current = Reel(player: player, looper: looper, layer: layer)
+
+			CATransaction.begin()
+			CATransaction.setDisableActions(true)
+			// Under the old picture, which is black-backed and hides it while it decodes.
+			if let old = outgoing?.layer { host?.layer?.insertSublayer(layer, below: old) }
+			else { host?.layer?.addSublayer(layer) }
+			CATransaction.commit()
+
+			ready = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+				guard layer.isReadyForDisplay else { return }
+				Task { @MainActor in self?.reveal(layer) }
+			}
 			player.play()
 		}
 
-		private func teardown() {
-			looper?.disableLooping()
-			looper = nil
-			player?.pause()
-			player?.removeAllItems()
-			player = nil
-			layer?.player = nil
+		/// The new clip has a picture, so the old one can go.
+		private func reveal(_ layer: AVPlayerLayer) {
+			guard current?.layer === layer, let old = outgoing else { return }
+			CATransaction.begin()
+			CATransaction.setDisableActions(true)
+			old.end()
+			CATransaction.commit()
+			outgoing = nil
+		}
+
+		func teardown() {
+			ready = nil
+			outgoing?.end()
+			outgoing = nil
+			current?.end()
+			current = nil
 		}
 	}
 }
@@ -277,9 +474,17 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 private final class PlayerHostingView: NSView {
 	override func layout() {
 		super.layout()
+		let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
 		for sub in layer?.sublayers ?? [] {
 			sub.frame = bounds
+			sub.contentsScale = scale
 		}
+	}
+
+	/// Moved to a screen of another scale: the clip follows it.
+	override func viewDidChangeBackingProperties() {
+		super.viewDidChangeBackingProperties()
+		needsLayout = true
 	}
 }
 

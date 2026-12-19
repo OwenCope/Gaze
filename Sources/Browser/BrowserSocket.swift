@@ -40,15 +40,24 @@ final class BrowserSocket: @unchecked Sendable {
 	}
 
 	func read() throws -> BrowserMessage {
+		try read(BrowserMessage.self)
+	}
+
+	func write(_ message: BrowserMessage) throws {
+		try send(message)
+	}
+
+	/// One length-prefixed JSON message, of any type both ends agree on.
+	func read<Message: Decodable>(_ type: Message.Type) throws -> Message {
 		try withDescriptor { descriptor in
 			let lengthData = try Self.readExactly(4, from: descriptor)
 			let length = lengthData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
 			guard length > 0, length <= Self.maximumMessageBytes else { throw BrowserBridgeError.tooLarge }
-			return try JSONDecoder().decode(BrowserMessage.self, from: Self.readExactly(Int(length), from: descriptor))
+			return try JSONDecoder().decode(type, from: Self.readExactly(Int(length), from: descriptor))
 		}
 	}
 
-	func write(_ message: BrowserMessage) throws {
+	func send<Message: Encodable>(_ message: Message) throws {
 		let data = try JSONEncoder().encode(message)
 		guard data.count <= Self.maximumMessageBytes else { throw BrowserBridgeError.tooLarge }
 		var length = UInt32(data.count).littleEndian

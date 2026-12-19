@@ -48,6 +48,37 @@ struct ReleaseVersions {
     }
 }
 
+/// The store keeps the desktop and the screen saver side by side; only the first is wallpaper.
+struct WallpaperStore {
+    private func choice(_ asset: String?) -> [String: Any] {
+        guard let asset, let data = try? PropertyListSerialization.data(fromPropertyList: ["assetID": asset], format: .binary, options: 0)
+        else { return ["Content": ["Choices": [["Provider": "com.apple.wallpaper.choice.image", "Configuration": Data()] as [String: Any]]]] }
+        return ["Content": ["Choices": [["Provider": "com.apple.wallpaper.choice.aerials", "Configuration": data] as [String: Any]]]]
+    }
+
+    @Test func photoDesktopWithMovingScreenSaverIsNotAnAerial() {
+        let root: [String: Any] = [
+            "AllSpacesAndDisplays": ["Type": "idle", "Idle": choice("saver")] as [String: Any],
+            "Displays": ["A": ["Type": "individual", "Desktop": choice(nil), "Idle": choice("saver")] as [String: Any]],
+        ]
+        #expect(DesktopWallpaper.aerialAssetIDs(in: root).isEmpty)
+    }
+
+    @Test func aerialDesktopIsFoundPerDisplayThenForAll() {
+        let root: [String: Any] = [
+            "AllSpacesAndDisplays": ["Desktop": choice("everywhere"), "Idle": choice("saver")],
+            "Displays": ["A": ["Desktop": choice("here"), "Idle": choice("saver")]],
+        ]
+        #expect(DesktopWallpaper.aerialAssetIDs(in: root) == ["here", "everywhere"])
+    }
+
+    @Test func oneChoiceForBothCountsAsTheDesktop() {
+        #expect(DesktopWallpaper.aerialAssetIDs(in: ["AllSpacesAndDisplays": ["Type": "linked", "Linked": choice("both")] as [String: Any]]) == ["both"])
+        #expect(DesktopWallpaper.aerialAssetIDs(in: [:]).isEmpty)
+        #expect(DesktopWallpaper.aerialAssetIDs(in: ["Displays": "nonsense", "AllSpacesAndDisplays": 3]).isEmpty)
+    }
+}
+
 struct WallpaperRequests {
     let a = URL(fileURLWithPath: "/test/wallpaper-a.png")
     let b = URL(fileURLWithPath: "/test/wallpaper-b.png")

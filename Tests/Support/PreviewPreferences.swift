@@ -6,10 +6,15 @@ import Foundation
 final class PreviewPrefs {
 	var notchStyle: Preferences.NotchStyle = .normal
 	var panelShape: Preferences.PanelShape = .attached
+	var notchlessPanelShape: Preferences.PanelShape = .attached
+	var concentricCorners = true
 	var glyphPlacement: Preferences.GlyphPlacement = .centred
 	var nativeUnlockAnimation = false
 	var unlockAnimationColour: Preferences.UnlockAnimationColour = .blue
 	var notchTransparency = 0.0
+	var notchTint = ""
+	var notchTintStrength = 0.4
+	var notchBlackReach = 0.5
 	var showNotchCaptions = true
 	var notchWidthAdjust = 0.0
 	var notchHeightAdjust = 0.0
@@ -18,21 +23,21 @@ final class PreviewPrefs {
 enum Preferences {
 	static let shared = PreviewPrefs()
 	enum NotchStyle: String, CaseIterable, Sendable {
-		case normal, semiLiquidGlass, liquidGlass
+		case normal, liquidGlass
 		var title: String {
 			switch self {
 			case .normal: "Normal"
-			case .semiLiquidGlass: "Semi Liquid Glass"
 			case .liquidGlass: "Liquid Glass"
 			}
 		}
 	}
 
 	enum PanelShape: String, CaseIterable, Sendable {
-		case attached, island, dynamicIsland = "minimal"
+		case notch, attached, island, dynamicIsland = "minimal"
 		var title: String {
 			switch self {
-			case .attached: "Connected"
+			case .notch: "Notch"
+			case .attached: "Wide notch"
 			case .island: "Floating"
 			case .dynamicIsland: "Dynamic Island"
 			}

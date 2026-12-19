@@ -20,10 +20,14 @@ enum AdminPromptRules {
 	/// the window refuses the prompt; a localized prompt is refused too.
 	static let knownFixedTexts: Set<String> = [
 		"Enter your password to allow this.",
+		"Enter an administrator's name and password to allow this.",
+		"Enter the administrator's password to allow this.",
 		"Touch ID or enter your password to allow this.",
 		"User Name:", "Password:",
-		"Cancel", "OK", "Allow", "Allow Access", "Unlock", "Modify Settings",
-		"Install Software", "Modify Configuration", "Use Password…", "Use Password...",
+		"Cancel", "OK", "Allow", "Allow Access", "Allow Once", "Always Allow", "Deny",
+		"Unlock", "Unlock Settings", "Modify Settings", "Modify Configuration", "Install Software",
+		"Authenticate", "Add Helper", "Turn On", "Change", "Enter Password",
+		"Use Password", "Use Password Once", "Use Password…", "Use Password...",
 	]
 
 	private static let quotePairs: [(Character, Character)] = [("“", "”"), ("\"", "\""), ("‘", "’"), ("'", "'")]

@@ -190,7 +190,7 @@ struct SettingsInteractionTests {
                 require(ReleaseUpdateChecker.shared.state == .upToDate, "The Check button reaches the existing checker action")
                 ReleaseUpdateChecker.shared.state = .failed("The update server answered 404.")
                 settle()
-                require(find("Couldn’t check for updates. Try again.", in: host) != nil, "Failed checks show useful guidance")
+                require(find("Couldn’t check for updates", in: host) != nil, "Failed checks show useful guidance")
                 require(find("The update server answered 404.", in: host) == nil, "HTTP diagnostics do not replace user guidance")
                 let checksBeforeRetry = ReleaseUpdateChecker.shared.checkCount
                 press("Retry", in: host)

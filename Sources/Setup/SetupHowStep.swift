@@ -33,17 +33,16 @@ struct SetupHowStep: View {
 	}
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: LocalizedStringKey(tr("Continue", "继续")),
 			finishButtonTitle: LocalizedStringKey(tr("Continue", "继续")),
 			onFinish: onContinue,
 			onClose: onClose,
-			pageMedia: { _ in AnyView(GazeTourUnlockDemo()) },
+			desk: { _ in .sharp },
+			pageMedia: { _ in AnyView(TourUnlockScene()) },
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 }

@@ -15,6 +15,10 @@
 #      geometry, which is much weaker.
 
 MIN_SDK_MAJOR=26
+# The oldest SDK a release may be built against. It still runs on macOS $MIN_SDK_MAJOR: newer
+# calls sit behind `if #available` and are weak-linked. Settings needs 27's glass segmented
+# control, and macOS gives an app the current look only when it was built for it.
+DIST_SDK_MAJOR=27
 
 # Major version of the macOS SDK a given developer directory provides, or nothing.
 _sdk_major() {
@@ -108,7 +112,7 @@ oldest_usable_sdk() {
 
 			version="$(/usr/libexec/PlistBuddy -c "Print :Version" "$sdk/SDKSettings.plist" 2>/dev/null)" || continue
 			[ -n "$version" ] || continue
-			[ "${version%%.*}" -ge "$MIN_SDK_MAJOR" ] 2>/dev/null || continue
+			[ "${version%%.*}" -ge "$DIST_SDK_MAJOR" ] 2>/dev/null || continue
 
 			if [ -z "$best_version" ] || _version_lt "$version" "$best_version"; then
 				best_version="$version"

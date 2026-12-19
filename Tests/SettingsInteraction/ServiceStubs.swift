@@ -20,6 +20,16 @@ import SwiftUI
     var tamperProtection = false
     var showsMenuBarIcon = true
     var broadcastStatus = false
+    var showInAtoll = false
+    var invertPageSwipe = false
+    var concentricCorners = true
+    var shareUsage = true
+}
+
+@MainActor final class AtollBridge {
+    static let shared = AtollBridge()
+    func requestAuthorization() {}
+    func dismissAll() {}
 }
 
 @MainActor enum LoginItem {
@@ -84,9 +94,15 @@ typealias RepoRevealHelper = UpdateChecker
     var isRechecking = false
 }
 
-/// The camera-access figure draws the Metal companion; the fixture only needs its layout.
-struct GazeLookingCompanion: View {
-    var look: Double
-    var happy: Bool
-    var body: some View { Circle().fill(.white.opacity(0.2)) }
+/// What the update card borrows from the Settings window.
+struct GazeTile: View {
+    var side: CGFloat = 46
+    var symbol: String?
+    var tint: Color?
+    var moves = false
+    var body: some View { Color.gray.frame(width: side, height: side) }
+}
+
+struct SettingsDesk: View {
+    var body: some View { Color.gray }
 }

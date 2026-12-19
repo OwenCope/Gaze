@@ -86,9 +86,16 @@ final class LivenessChallenge {
 	/// Eyes/mouth need a "returned to rest" beat before the action counts, so the user has to
 	/// move *into* it rather than already being there.
 	private var eyesWereOpen = false
-	/// The person's own resting eye openness, the max of the baseline frames, so
-	/// blink thresholds scale to narrow eyes instead of assuming a wide-open rest.
+	/// The person's own resting eye openness, so blink thresholds scale to narrow eyes
+	/// instead of assuming a wide-open rest. The middle of the last three open frames, and
+	/// raised later only by two frames that agree: it used to be the widest frame seen, and
+	/// one frame of landmark jitter could set it so high that eyes back open in a smile never
+	/// reached it, which held the prompt on "Open your eyes".
 	private var baselineEyeOpenness: Float = 0
+	private var openEyeSamples: [Float] = []
+	private var lastEyeOpenness: Float?
+	/// How far the eyes closed in this blink, so reopening is judged against the close.
+	private var shutEyeOpenness: Float = 0
 	private var mouthWasClosed = false
 	private var baselineSamples = 0
 	private var movementSamples = 0
@@ -200,7 +207,13 @@ final class LivenessChallenge {
 	private(set) var lookPassLog: [String] = []
 	private var lookPassCount = 0
 	private static let blinkShutFraction: Float = 0.55
-	private static let blinkOpenFraction: Float = 0.8
+	/// Reopened once the eyes are back this much of the way from their close to their rest.
+	///
+	/// A share of the close, not of the rest: after a full blink, eyes reopening into a smile
+	/// sit at about two thirds of their rest, which the old 80%-of-rest never accepted. A
+	/// shallow close still needs nearly a full reopening, and the close itself, the part a
+	/// photograph cannot do, is as strict as it was.
+	private static let blinkReopenShare: Float = 0.6
 	private static let blinkDropFloor: Float = 0.03
 	private static let mouthClosed: Float = 0.16
 	private static let mouthOpen: Float = 0.32
@@ -357,6 +370,9 @@ final class LivenessChallenge {
 		basePitchSource = nil
 		eyesWereOpen = false
 		baselineEyeOpenness = 0
+		openEyeSamples = []
+		lastEyeOpenness = nil
+		shutEyeOpenness = 0
 		mouthWasClosed = false
 		baselineSamples = 0
 		movementSamples = 0
@@ -449,10 +465,11 @@ final class LivenessChallenge {
 			preparePoseBaseline(pitch, source: pitchSource, axis: .pitch)
 		case .blink:
 			if let e = eyes, e.isFinite, e >= 0, e > 0 {
-				baselineEyeOpenness = baselineSamples == 0 ? e : max(baselineEyeOpenness, e)
+				recordOpenEyes(e)
 				baselineSamples = min(3, baselineSamples + 1)
 			} else {
 				baselineSamples = 0
+				openEyeSamples = []
 			}
 			eyesWereOpen = isBaselineReady
 		case .openMouth:
@@ -564,21 +581,30 @@ final class LivenessChallenge {
 			guard eyes.map({ $0.isFinite && $0 >= 0 }) ?? true,
 				mouth.map({ $0.isFinite && $0 >= 0 }) ?? true,
 				let eyes else { reset(); return ConsumeResult() }
+			defer { lastEyeOpenness = eyes }
 			if !eyesWereOpen {
 				if eyes > 0 {
-					baselineEyeOpenness = baselineSamples == 0 ? eyes : max(baselineEyeOpenness, eyes)
+					recordOpenEyes(eyes)
 					baselineSamples += 1
 				} else {
 					baselineSamples = 0
+					openEyeSamples = []
 				}
 				eyesWereOpen = baselineSamples >= 3
-			} else if !observedMovement, eyes > baselineEyeOpenness {
-				baselineEyeOpenness = eyes
-			} else if eyes < baselineEyeOpenness * Self.blinkShutFraction,
-				baselineEyeOpenness - eyes >= Self.blinkDropFloor {
-				observedMovement = true
-			} else if observedMovement, eyes > baselineEyeOpenness * Self.blinkOpenFraction {
-				isComplete = true
+			} else if !observedMovement {
+				// Raised only as far as this frame and the one before both reach.
+				let steady = min(eyes, lastEyeOpenness ?? eyes)
+				if steady > baselineEyeOpenness {
+					baselineEyeOpenness = steady
+				} else if eyes < baselineEyeOpenness * Self.blinkShutFraction,
+					baselineEyeOpenness - eyes >= Self.blinkDropFloor {
+					observedMovement = true
+					shutEyeOpenness = eyes
+				}
+			} else {
+				shutEyeOpenness = min(shutEyeOpenness, eyes)
+				let reopened = shutEyeOpenness + (baselineEyeOpenness - shutEyeOpenness) * Self.blinkReopenShare
+				if eyes > reopened { isComplete = true }
 			}
 			return ConsumeResult()
 		case .openMouth:
@@ -862,6 +888,15 @@ final class LivenessChallenge {
 			isComplete = true
 		}
 		return ConsumeResult()
+	}
+
+	/// One more open-eyed frame toward the resting openness: the middle of the last three,
+	/// the widest of fewer while it starts.
+	private func recordOpenEyes(_ openness: Float) {
+		openEyeSamples.append(openness)
+		if openEyeSamples.count > 3 { openEyeSamples.removeFirst() }
+		baselineEyeOpenness = openEyeSamples.count < 3
+			? (openEyeSamples.max() ?? openness) : openEyeSamples.sorted()[1]
 	}
 
 	// MARK: - Landmark measurements

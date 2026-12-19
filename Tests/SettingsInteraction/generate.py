@@ -9,12 +9,9 @@ root = Path(__file__).resolve().parents[2]
 destination = Path(sys.argv[1])
 source = (root / "Sources/App/SettingsView.swift").read_text()
 members = [
-    "private var behaviourSection:", "private func setLoginItemEnabled(", "private func refreshLoginItemState(",
+    "@ViewBuilder private var behaviourSection:", "private func setLoginItemEnabled(", "private func refreshLoginItemState(",
     "private var behaviourFooter:", "private var updatesSection:",
-    "private var releaseRowTitle:", "private var releaseRowDetail:",
-    "private var releaseButtonTitle:", "private func releaseAction(", "private func bind(",
-    "private var isInstallOffered:", "private var canInstall:", "private var installButtonTitle:",
-    "private func releaseCard(", "private var installerBusyLabel:", "private var isInstallerBusy:", "private var installProgressBar:",
+    "private func bind(",
 ]
 
 def member(anchor):
@@ -22,7 +19,7 @@ def member(anchor):
     end = source.index("\n\t}", start) + len("\n\t}")
     return source[start:end]
 
-state_names = ["settings", "updates", "releases", "loginItemEnabled", "loginItemNeedsApproval", "loginItemError", "loginItemFailedRequest"]
+state_names = ["settings", "localization", "updates", "releases", "loginItemEnabled", "loginItemNeedsApproval", "loginItemError", "loginItemFailedRequest"]
 state_lines = []
 for name in state_names:
     matches = [line for line in source.splitlines() if line.startswith(f"\t@State private var {name} ") or line.startswith(f"\t@State private var {name}:")]
@@ -37,9 +34,7 @@ about = source[pane_start:source.index("\n}\n", pane_start) + len("\n}")]
 source_start = about.index("\t\t\tif updates.repositoryURL != nil {")
 source_end = about.index("\n\t\t\t}", source_start) + len("\n\t\t\t}")
 source_build = about[source_start:source_end]
-morph_start = source.index("private struct InstallMorphLabel:")
-install_morph = source[morph_start:source.index("\n}\n", morph_start) + len("\n}")]
-assert 'title: "Source build"' in source_build
+assert 'title: "Source build"' in source_build or 'title: tr("Source build"' in source_build
 
 body = """import AppKit
 import SwiftUI
@@ -66,7 +61,7 @@ struct SettingsFixture: View {
         }
         .onDisappear { driver.changeLoginItem = nil; driver.refresh = nil }
     }
-""" + "\n\n".join(member(anchor) for anchor in members) + "\n    @ViewBuilder private var sourceBuildSection: some View {\n" + source_build + "\n    }\n}\n\n" + install_morph + "\n"
+""" + "\n\n".join(member(anchor) for anchor in members) + "\n    @ViewBuilder private var sourceBuildSection: some View {\n" + source_build + "\n    }\n}\n"
 destination.write_text(body)
 destination.with_suffix(".json").write_text(json.dumps({
     "source": "Sources/App/SettingsView.swift",

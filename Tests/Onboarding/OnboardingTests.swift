@@ -292,17 +292,6 @@ struct OnboardingTests {
 		for lesson in GazeExpressionLesson.allCases {
 			if let next = lesson.next { precondition(next.previous == lesson) }
 		}
-		for time in stride(from: 0.0, through: 40.0, by: 1.0 / 120) {
-			let sample = GazePeekSample.at(time)
-			precondition(sample.reveal.isFinite && (0...1).contains(sample.reveal))
-			precondition(sample.pose.face.eyesOpen == 1, "Idle peeking must not look like a blink challenge")
-			precondition(sample.pose.face.turn.isFinite && sample.pose.face.gaze.isFinite)
-			let next = GazePeekSample.at(time + 1.0 / 120)
-			precondition(abs(sample.reveal - next.reveal) < 0.02)
-			if time > 1.4 { precondition(sample.reveal == 1, "Companion stays present after arriving") }
-		}
-		precondition(GazePeekSample.at(2.8).reveal == 1)
-		precondition(GazePeekSample.at(12.8).reveal == 1)
 		precondition(GazeCuriosityMotion.pose(at: 1.5).face.gaze > 0)
 		precondition(GazeCuriosityMotion.pose(at: 1.5).face.turn == 0, "Eyes notice before the body turns")
 		precondition(GazeCuriosityMotion.pose(at: 1.5).drift == 0, "Do not slide before noticing")
@@ -433,7 +422,6 @@ struct ReviewPageView: View {
 			SetupMeetGazeStep(position: .init(index: 1, count: 5), onContinue: next, onBack: previous)
 		case .addFace:
 			SetupCameraAccessContent(authorization: .notDetermined, onRequest: next)
-				.overlay { GazePeekingCompanion() }
 		case .faceAdded:
 			SetupDoneStep(failure: nil, unfinished: .init(), isAddingFace: true, onDone: next, onRetry: previous)
 		case .camera, .cameraDenied, .cameraRestricted:

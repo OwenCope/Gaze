@@ -7,7 +7,7 @@ import Foundation
 enum GazeDiagnostics {
 	private static let settingKeys = [
 		"unlockMovementCount", "disabledMovements", "recognitionSensitivity", "detectionDistance",
-		"unlockBackend", "allowExternalCamera", "approveAdminPrompts", "walkAwayLock",
+		"unlockBackend", "allowExternalCamera", "approveAdminPrompts", "walkAwayLock", "walkAwayDelay",
 	]
 
 	/// Writes the report to the Desktop and shows it in Finder. Runs `log show`, which

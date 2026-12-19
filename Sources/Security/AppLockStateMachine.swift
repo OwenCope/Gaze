@@ -53,7 +53,7 @@ final class AppLockStateMachine {
 	/// left in the background past the limit.
 	func isUnlocked(_ bundleID: String, now: Date = Date()) -> Bool {
 		guard store.isLocked(bundleID), unlocked.contains(bundleID) else { return false }
-		switch store.relockPolicy {
+		switch store.relockPolicy(for: bundleID) {
 		case .afterQuit, .everyTime:
 			return true
 		case .afterFiveMinutesInBackground:
@@ -117,7 +117,7 @@ final class AppLockStateMachine {
 	/// so the next activation always needs the face.
 	func appDidResign(_ bundleID: String, now: Date = Date()) {
 		guard unlocked.contains(bundleID) else { return }
-		switch store.relockPolicy {
+		switch store.relockPolicy(for: bundleID) {
 		case .everyTime:
 			unlocked.remove(bundleID)
 			backgroundSince.removeValue(forKey: bundleID)

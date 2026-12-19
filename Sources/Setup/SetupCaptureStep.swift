@@ -71,15 +71,14 @@ struct SetupCaptureStep: View {
 			title: "\(title)",
 			description: "\(caption)"
 		)
-		return TourSlideshowView(
+		return GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: LocalizedStringKey(tr("Try Again", "重试")),
 			finishButtonTitle: LocalizedStringKey(tr("Try Again", "重试")),
 			onFinish: isFailedRetry ? { onRetry?() } : {},
 			onClose: onClose,
-			pageMedia: { _ in AnyView(scanFigure) },
-			mediaHeight: ringSide + 76,
+			sceneHeight: 412,
+			pageMedia: { _ in AnyView(scanFigure.padding(.top, 24)) },
 			pageAccessory: { _ in
 				// Gone once the scan is complete: switching then would throw a finished scan away.
 				let pickerVisible = showsCameraPicker && !cameras.isEmpty && model?.phase != .complete
@@ -102,7 +101,6 @@ struct SetupCaptureStep: View {
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
 	private var scanFigure: some View {
@@ -147,16 +145,11 @@ struct SetupCaptureStep: View {
 	}
 
 	private var cameraPicker: some View {
-		Menu {
-			ForEach(cameras) { option in
-				Button {
+		// The clear glass menu every dropdown in Gaze opens.
+		GlassMenuButton(title: tr("Camera", "摄像头"), value: selectedCameraName) {
+			cameras.enumerated().map { index, option in
+				GlassMenuItem(id: index, title: option.name, symbol: "video", isChosen: option.id == selectedCameraID) {
 					onSelectCamera?(option.id)
-				} label: {
-					if option.id == selectedCameraID {
-						Label(option.name, systemImage: "checkmark")
-					} else {
-						Text(option.name)
-					}
 				}
 			}
 		} label: {
@@ -176,8 +169,7 @@ struct SetupCaptureStep: View {
 			.padding(.vertical, 8)
 			.contentShape(Capsule())
 		}
-		.menuStyle(.borderlessButton)
-		.menuIndicator(.hidden)
+		.buttonStyle(.plain)
 		.fixedSize()
 		.glassEffect(.regular, in: .capsule)
 		.overlay {
@@ -332,20 +324,18 @@ struct SetupCameraAccessContent: View {
 		let primaryTitle = actionTitle.map {
 			isRequesting ? tr("Waiting for Permission…", "正在等待授权…") : $0
 		} ?? tr("Close", "关闭")
-		return TourSlideshowView(
+		return GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: "\(primaryTitle)",
 			finishButtonTitle: "\(primaryTitle)",
 			onFinish: actionTitle != nil ? onRequest : onClose,
 			onClose: onClose,
-			pageMedia: { _ in AnyView(SetupShot(source: .image("setup-camera-prompt"), aspectRatio: 516.0 / 562.0, cornerRadius: 26)) },
+			pageMedia: { _ in AnyView(SetupShot(source: .image("setup-camera-prompt"), aspectRatio: 516.0 / 562.0, cornerRadius: 26).padding(.vertical, 30)) },
 			primaryEnabled: actionTitle != nil ? !isRequesting : true,
 			showsPrimaryButton: true,
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
 	private var message: String {

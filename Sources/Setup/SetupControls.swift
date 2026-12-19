@@ -91,8 +91,9 @@ struct GlassField: View {
 	var body: some View {
 		Group {
 			if isSecure {
+				// No content type: the Passwords suggestion it brings is for websites, and it sat
+				// over the page asking for the one password it can't fill.
 				SecureField(placeholder, text: $text)
-					.textContentType(.password)
 			} else {
 				TextField(placeholder, text: $text)
 			}

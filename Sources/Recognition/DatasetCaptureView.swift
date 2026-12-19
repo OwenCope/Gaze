@@ -41,7 +41,7 @@ struct DatasetCaptureView: View {
 			.pickerStyle(.segmented)
 			.disabled(capture.isRecording)
 
-			TextField(tr("What is in front of the camera — \"iPhone 14 screen\", \"printed A4\"", "相机前是什么——“iPhone 14 屏幕”、“打印的 A4 纸”"), text: $capture.deviceNote)
+			TextField(tr("What is in front of the camera, like \"iPhone 14 screen\", \"printed A4\"", "相机前是什么，例如“iPhone 14 屏幕”、“打印的 A4 纸”"), text: $capture.deviceNote)
 				.textFieldStyle(.roundedBorder)
 				.disabled(capture.isRecording)
 

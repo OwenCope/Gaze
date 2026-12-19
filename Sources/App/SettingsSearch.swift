@@ -79,6 +79,14 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			section: "unlockSection"
 		),
 		SettingsSearchItem(
+			id: "scan-triggers",
+			title: tr("Start a scan automatically", "自动开始扫描"),
+			subtitle: tr("On wake, on lock, on Space or on hover", "唤醒时、锁定时、按空格键时或悬停时"),
+			keywords: ["scan", "scanning", "start", "automatic", "wake", "lock", "space", "hover", "screen saver", "trigger"],
+			pane: "face",
+			section: "unlockSection"
+		),
+		SettingsSearchItem(
 			id: "app-lock",
 			title: tr("App Lock", "应用锁定"),
 			subtitle: tr("Apps you choose ask for your face before they open", "你选择的应用会在打开前要求验证面容"),
@@ -88,7 +96,7 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 		),
 		SettingsSearchItem(
 			id: "app-lock-list",
-			title: tr("Locked Apps", "已锁定的应用"),
+			title: tr("Locked apps", "已锁定的应用"),
 			subtitle: tr("Add or remove apps that need your face", "添加或移除需要验证面容的应用"),
 			keywords: ["lock", "locked", "apps", "face", "add", "remove"],
 			pane: "apps",
@@ -109,6 +117,46 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			keywords: ["finder", "right-click", "right click", "contextual", "menu", "extension", "lock", "apps"],
 			pane: "apps",
 			section: "appLockOptionsSection"
+		),
+		SettingsSearchItem(
+			id: "places",
+			title: tr("Places", "地点"),
+			subtitle: tr("Unlock only on networks and at places you trust", "仅在信任的网络和地点解锁"),
+			keywords: ["places", "place", "location", "home", "work", "wifi", "wi-fi", "network", "trusted", "away", "travel", "geofence"],
+			pane: "places",
+			section: "placesSection"
+		),
+		SettingsSearchItem(
+			id: "autofill",
+			title: tr("Autofill", "自动填充"),
+			subtitle: tr("Passwords and codes, filled when Gaze sees you", "密码和验证码，Gaze 认出你后即可填充"),
+			keywords: ["autofill", "passwords", "password", "logins", "login", "keychain", "fill", "browser"],
+			pane: "autofill",
+			section: "autofillSection"
+		),
+		SettingsSearchItem(
+			id: "autofill-codes",
+			title: tr("Verification codes", "验证码"),
+			subtitle: tr("Two-factor codes, kept with your passwords", "双重验证码，与密码一起保存"),
+			keywords: ["codes", "code", "two-factor", "2fa", "totp", "authenticator", "otp", "verification"],
+			pane: "autofill",
+			section: "autofillSection"
+		),
+		SettingsSearchItem(
+			id: "autofill-import",
+			title: tr("Import passwords", "导入密码"),
+			subtitle: tr("From Apple Passwords, Chrome, 1Password, Bitwarden or Firefox", "来自 Apple 密码、Chrome、1Password、Bitwarden 或 Firefox"),
+			keywords: ["import", "passwords", "csv", "chrome", "1password", "bitwarden", "firefox", "export"],
+			pane: "autofill",
+			section: "autofillSection"
+		),
+		SettingsSearchItem(
+			id: "apple-password-prompts",
+			title: tr("Fill Apple’s password prompts", "填写 Apple 的密码提示"),
+			subtitle: tr("AutoFill, Touch ID and passkey prompts, filled after a face check", "自动填充、Touch ID 和通行密钥提示，面容验证后自动填入"),
+			keywords: ["autofill", "auto-fill", "apple passwords", "icloud keychain", "touch id", "use password", "passkey", "lid", "closed", "prompt", "sign in"],
+			pane: "autofill",
+			section: "autofillSection"
 		),
 		SettingsSearchItem(
 			id: "camera-permission",
@@ -285,7 +333,7 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			title: tr("Theme", "主题"),
 			subtitle: tr("Appearance of Settings and onboarding", "设置和引导流程的外观"),
 			keywords: ["appearance", "theme", "dark", "light", "glass", "system", "color", "colour"],
-			pane: "general",
+			pane: "notch",
 			section: "appearanceSection"
 		),
 		SettingsSearchItem(

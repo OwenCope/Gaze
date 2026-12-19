@@ -420,7 +420,8 @@ private struct AppLockShieldView: View {
 		return min(1, size.width / 364, size.height / 330)
 	}
 
-	private var ground: Color { colorScheme == .dark ? Color(red: 0.078, green: 0.078, blue: 0.082) : .white }
+	/// Pure black or pure white, as every Gaze page is.
+	private var ground: Color { colorScheme == .dark ? .black : .white }
 	private var primary: Color { colorScheme == .dark ? .white : Color(white: 0.11) }
 	private var secondary: Color { colorScheme == .dark ? .white.opacity(0.62) : .black.opacity(0.55) }
 
@@ -459,14 +460,20 @@ private struct AppLockShieldView: View {
 				// The face is the page; the app is named on it the way the App Lock
 				// header badges Gaze's icon with a lock.
 				shieldMark
+					.frame(width: 54, height: 54)
 					.frame(width: 96, height: 96)
-					// The clips are white ink on black and composite with `.screen`,
-					// which needs a dark ground — over the light page it would erase the
-					// mark instead of drawing it. This pad gives them the ground the notch
-					// panel has; on the dark page it is the page's own colour, so it is
-					// there for the blend and invisible as a shape.
+					// The mark is light on black and composites with `.screen`, which needs a dark
+					// ground: over the light page it would erase itself. The pad is the Face ID tile
+					// the rest of Gaze uses, black in both looks, with a hairline on the black page so
+					// it still holds its shape there.
 					.background {
-						if usesNativeMark { Circle().fill(colorScheme == .dark ? ground : .black) }
+						if usesNativeMark {
+							RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.black)
+								.overlay {
+									RoundedRectangle(cornerRadius: 26, style: .continuous)
+										.strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0), lineWidth: 0.5)
+								}
+						}
 					}
 					.overlay(alignment: .bottomTrailing) {
 						Image(nsImage: icon)

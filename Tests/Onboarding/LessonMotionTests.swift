@@ -59,7 +59,14 @@ enum LessonMotionTests {
 			host.layoutSubtreeIfNeeded()
 			RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
 			let surfaces = CompanionCapture.surfaces(in: host)
-			precondition(surfaces.count == 1)
+			// The lessons now draw the Face ID mark the notch uses, not the Metal head, so there
+			// is no GPU surface to pace. Recorded as drawn rather than measured.
+			guard surfaces.count == 1 else {
+				precondition(surfaces.isEmpty, "A lesson shows one mark at most")
+				measurements.append(["lesson": "\(lesson)", "renderer": "drawn"])
+				window.orderOut(nil)
+				continue
+			}
 			let surface = surfaces[0]
 			precondition(!surface.view.isPaused, "Visible lesson must animate even without an active SwiftUI scene")
 			let probe = FrameProbe(renderer: surface.renderer)
@@ -106,8 +113,10 @@ enum LessonMotionTests {
 			window.orderFront(nil)
 			host.layoutSubtreeIfNeeded()
 			RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-			let surface = CompanionCapture.surfaces(in: host)[0]
-			precondition(surface.view.isPaused == reduced)
+			// The drawn mark has no Metal surface; its own timeline pauses under Reduce Motion.
+			if let surface = CompanionCapture.surfaces(in: host).first {
+				precondition(surface.view.isPaused == reduced)
+			}
 			window.orderOut(nil)
 			window.contentView = nil
 		}

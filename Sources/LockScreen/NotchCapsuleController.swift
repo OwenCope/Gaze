@@ -23,24 +23,51 @@ final class NotchCapsuleController {
 		return locked
 	}
 
-	private var window: NSWindow?
-	private var host: NSHostingView<AnyView>?
+	/// One screen's panel. Every display gets its own, with its own model: each screen can
+	/// have a different notch, wallpaper and brightness behind it.
+	@MainActor
+	private final class HostedPanel {
+		let screenID: CGDirectDisplayID
+		/// One model for the panel's whole lifetime. Mutating it animates; replacing the
+		/// hosting view's root would reset the view's state and animate nothing.
+		let model = NotchCapsuleModel()
+		var window: NSWindow?
+		var host: NSHostingView<AnyView>?
+		var contentSize: CGSize = .zero
+		var builtChallengeRoom: CGFloat = 0
+		var builtCutoutWidth: CGFloat = 0
+		var builtHasNotch = false
+		/// Height of the region hidden behind the physical cutout, so the glyph can be
+		/// centred in the visible part rather than in the whole window.
+		var notchInset: CGFloat = 0
+		/// Which wallpaper and window frame the current backdrop was cut for.
+
+		init(screenID: CGDirectDisplayID) { self.screenID = screenID }
+	}
+
+	private var panels: [HostedPanel] = []
 	private var expansionTask: Task<Void, Never>?
 	private var dismissalTask: Task<Void, Never>?
-	private var contentSize: CGSize = .zero
-	private var builtChallengeRoom: CGFloat = 0
-	private var builtCutoutWidth: CGFloat = 0
-	private var builtHasNotch = false
 	private var screenObserver: NSObjectProtocol?
-	/// Height of the region hidden behind the physical cutout, so the glyph can be
-	/// centred in the visible part rather than in the whole window.
-	private var notchInset: CGFloat = 0
 	/// Last VoiceOver announcement, so the same challenge prompt is not read twice.
 	private var lastAnnouncedText: String?
 
-	/// One model for the panel's whole lifetime. Mutating it animates; replacing the
-	/// hosting view's root would reset the view's state and animate nothing.
-	private let model = NotchCapsuleModel()
+	private static func displayID(of screen: NSScreen) -> CGDirectDisplayID {
+		(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+	}
+
+	/// Each mounted panel with the screen it belongs to, for the screens still attached.
+	private var mounted: [(panel: HostedPanel, screen: NSScreen)] {
+		let screens = NSScreen.screens
+		return panels.compactMap { panel in
+			screens.first { Self.displayID(of: $0) == panel.screenID }.map { (panel, $0) }
+		}
+	}
+
+	/// True when the panels no longer match the screens: one was plugged in or taken away.
+	private var screensChanged: Bool {
+		Set(panels.map(\.screenID)) != Set(NSScreen.screens.map(Self.displayID(of:)))
+	}
 
 	/// False for the panel shown on an unlocked desktop (admin prompts): there is no
 	/// lock-screen space to move it into, and it should sit with ordinary windows.
@@ -66,40 +93,53 @@ final class NotchCapsuleController {
 
 	func show(phase: NotchCapsuleModel.Phase = .scanning) {
 		dismissalTask?.cancel()
-		model.phase = phase
 		Self.broadcast(phase)
 		announce(phase: phase)
-
-		if let screen = NSScreen.main {
-			model.lightBehind = WallpaperBrightness.isLight(on: screen)
-		}
-		model.style = Preferences.shared.notchStyle
-		model.shape = Preferences.shared.panelShape
-		model.glyphPlacement = Preferences.shared.glyphPlacement
-		model.usesNativeAnimation = Preferences.shared.nativeUnlockAnimation
-		model.animationColour = Preferences.shared.unlockAnimationColour
-		model.transparency = Preferences.shared.notchTransparency
-		model.showsCaptions = Preferences.shared.showNotchCaptions
-
-		let needsMount = window == nil
-		if needsMount {
-			model.isExpanded = false
-			build()
-		}
-
-		guard let window else { return }
-		if !needsMount, let screen = NSScreen.main {
-			refit(window, on: screen)
-		}
-		syncBackdrop(for: window)
-		window.alphaValue = 1
-		window.orderFrontRegardless()
-		Self.logger.notice(
-			"show: window \(window.windowNumber) level \(window.level.rawValue) visible \(window.isVisible) locked \(Self.screenIsLocked())"
-		)
-		// After ordering in, never before: the window number does not exist until then.
-		if usesLockScreenSpace { LockScreenSpace.shared.adopt(window) }
+		present(phase: phase)
 		syncLookTarget(for: phase)
+	}
+
+	/// Puts a panel on every screen, building the ones that are missing, and grows them out.
+	private func present(phase: NotchCapsuleModel.Phase) {
+		let needsMount = panels.isEmpty || screensChanged || panels.contains { $0.window == nil }
+		if needsMount {
+			expansionTask?.cancel()
+			expansionTask = nil
+			tearDownPanels()
+			for screen in NSScreen.screens {
+				let panel = HostedPanel(screenID: Self.displayID(of: screen))
+				configure(panel.model, on: screen, phase: phase)
+				panel.model.isExpanded = false
+				build(panel, on: screen)
+				panels.append(panel)
+			}
+			observeScreenChanges()
+			if !LockScreenSpace.shared.isAvailable {
+				Self.lastBuildOutcome = (
+					tr("No lock screen space; capsule will only show when unlocked.",
+						"没有可用的锁屏空间；胶囊只会在解锁后显示。"), Date())
+				Self.logger.notice("No lock screen space; capsule will only show when unlocked.")
+			} else {
+				Self.lastBuildOutcome = nil
+			}
+		} else {
+			for (panel, screen) in mounted {
+				configure(panel.model, on: screen, phase: phase)
+				refit(panel, on: screen)
+			}
+		}
+
+		for (panel, screen) in mounted {
+			guard let window = panel.window else { continue }
+			window.alphaValue = 1
+			window.orderFrontRegardless()
+			Self.logger.notice(
+				"show: window \(window.windowNumber) display \(panel.screenID) level \(window.level.rawValue) visible \(window.isVisible) locked \(Self.screenIsLocked())"
+			)
+			// After ordering in, never before: the window number does not exist until then.
+			if usesLockScreenSpace { LockScreenSpace.shared.adopt(window) }
+		}
+		guard !panels.isEmpty else { return }
 
 		// The window itself does not fade — the panel grows out of the notch instead.
 		// Fading the window would make the part behind the cutout briefly visible as a
@@ -110,29 +150,52 @@ final class NotchCapsuleController {
 		// change landed with nothing observing it and the panel stayed collapsed. The view
 		// needs to exist and be on screen first; a frame or two is enough.
 		if needsMount {
-			expansionTask = Task { [weak self, weak window] in
+			let built = panels.map(ObjectIdentifier.init)
+			expansionTask = Task { [weak self] in
 				do {
 					try await Task.sleep(for: .milliseconds(60))
 				} catch { return }
-				guard let self, let window, self.window === window else { return }
-				self.model.isExpanded = true
+				guard let self, self.panels.map(ObjectIdentifier.init) == built else { return }
+				for panel in self.panels { panel.model.isExpanded = true }
 				self.expansionTask = nil
 			}
 		} else if expansionTask == nil {
-			model.isExpanded = true
+			for panel in panels { panel.model.isExpanded = true }
 		}
 	}
 
-	func update(phase: NotchCapsuleModel.Phase) {
-		guard window != nil else { return }
-		let previous = model.phase
+	/// Everything the panel reads from settings and the screen it sits on.
+	private func configure(_ model: NotchCapsuleModel, on screen: NSScreen, phase: NotchCapsuleModel.Phase) {
 		model.phase = phase
-		model.showsCaptions = Preferences.shared.showNotchCaptions
-		// Re-read here as well as on show: the mark is what the animation setting
-		// changes, and a setting that only applied to the next lock screen would be
-		// one you had to lock twice to see.
+		// The window server's glass, drawn from what is really behind the panel: the lock screen
+		// while the Mac is locked, then the desktop coming in as it unlocks. The same glass
+		// throughout, so the unlock has nothing to swap.
+		model.isLiveWindow = true
+		model.lightBehind = WallpaperBrightness.isLight(on: screen)
+		model.style = Preferences.shared.notchStyle
+		model.shape = NotchMetrics.panelShape(for: screen)
+		model.glyphPlacement = Preferences.shared.glyphPlacement
 		model.usesNativeAnimation = Preferences.shared.nativeUnlockAnimation
 		model.animationColour = Preferences.shared.unlockAnimationColour
+		model.transparency = Preferences.shared.notchTransparency
+		model.tint = Preferences.shared.notchTint
+		model.tintStrength = Preferences.shared.notchTintStrength
+		model.blackReach = Preferences.shared.notchBlackReach
+		model.showsCaptions = Preferences.shared.showNotchCaptions
+	}
+
+	func update(phase: NotchCapsuleModel.Phase) {
+		guard let first = panels.first else { return }
+		let previous = first.model.phase
+		for panel in panels {
+			panel.model.phase = phase
+			panel.model.showsCaptions = Preferences.shared.showNotchCaptions
+			// Re-read here as well as on show: the mark is what the animation setting
+			// changes, and a setting that only applied to the next lock screen would be
+			// one you had to lock twice to see.
+			panel.model.usesNativeAnimation = Preferences.shared.nativeUnlockAnimation
+			panel.model.animationColour = Preferences.shared.unlockAnimationColour
+		}
 		if phase != previous {
 			announce(phase: phase)
 		}
@@ -144,7 +207,11 @@ final class NotchCapsuleController {
 	/// prompt's symbol and hint because the phase carries no other record of it.
 	private static func broadcast(_ phase: NotchCapsuleModel.Phase) {
 		switch phase {
-		case .locked, .unlocked:
+		case .locked:
+			// Back at rest: the scan has stopped even when nobody was found, so other islands
+			// showing it (DynamicLake, Atoll) close too.
+			GazeStatusBroadcast.scanStopped()
+		case .unlocked:
 			break
 		case .scanning:
 			GazeStatusBroadcast.scanStarted()
@@ -223,72 +290,80 @@ final class NotchCapsuleController {
 	}
 
 	var canPresentGuidance: Bool {
-		window?.isVisible == true && model.isExpanded && LockScreenSpace.shared.isAvailable
+		guard !panels.isEmpty, LockScreenSpace.shared.isAvailable else { return false }
+		return panels.allSatisfy { $0.window?.isVisible == true && $0.model.isExpanded }
+	}
+
+	/// Whether the pointer is on the panel at rest on the lock screen: the padlock in the
+	/// menu bar beside the notch, or the square under the notch or round the camera. The
+	/// window lets clicks through, so this reads where the pointer is rather than events.
+	func isPointerOverLockedIsland() -> Bool {
+		let pointer = NSEvent.mouseLocation
+		for (panel, screen) in mounted where panel.model.phase == .locked && panel.window?.isVisible == true {
+			let frame = screen.frame
+			let cutout = NotchMetrics.cutout(on: screen)
+			let band = NotchMetrics.height(on: screen)
+			let area: CGRect
+			switch panel.model.shape {
+			case .attached, .notch:
+				// The resting bar: the notch and the padlock beside it, in the menu bar.
+				let width = (cutout?.size.width ?? 180) + 2 * 70
+				area = CGRect(x: frame.midX - width / 2, y: frame.maxY - band - 6, width: width, height: band + 6)
+			case .island, .dynamicIsland:
+				// The square, from the top of the screen down past its foot.
+				let side = DynamicIslandMetrics.cameraSquare + 16
+				let depth = band + DynamicIslandMetrics.topGap + DynamicIslandMetrics.cameraSquare + 8
+				area = CGRect(x: frame.midX - side / 2, y: frame.maxY - depth, width: side, height: depth)
+			}
+			if area.contains(pointer) { return true }
+		}
+		return false
 	}
 
 	func hide(after delay: TimeInterval = 0) {
 		LookTargetOverlay.shared.hide()
 		GazeStatusBroadcast.scanStopped()
 		dismissalTask?.cancel()
-		guard let window else { return }
-		dismissalTask = Task { [weak self, weak window] in
+		guard !panels.isEmpty else { return }
+		let built = panels.map(ObjectIdentifier.init)
+		dismissalTask = Task { [weak self] in
 			do {
 				try await Task.sleep(for: .seconds(max(0, delay)))
 			} catch { return }
-			guard let self, let window, self.window === window else { return }
+			guard let self, self.panels.map(ObjectIdentifier.init) == built else { return }
 
 			self.expansionTask?.cancel()
 			self.expansionTask = nil
-			self.model.isExpanded = false
+			for panel in self.panels { panel.model.isExpanded = false }
 
 			let teardownDelay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 				? 0 : NotchAnimation.teardownDelay
 			do {
 				try await Task.sleep(for: .seconds(teardownDelay))
 			} catch { return }
-			guard self.window === window else { return }
-			LockScreenSpace.shared.release(window)
-			window.orderOut(nil)
+			guard self.panels.map(ObjectIdentifier.init) == built else { return }
+			self.tearDownPanels()
 			self.stopObservingScreenChanges()
-			self.window = nil
-			self.host = nil
 			self.dismissalTask = nil
 		}
 	}
 
-	/// Which wallpaper and window frame the current backdrop was cut for.
-	private var backdropKey: String?
-
-	/// Cuts the wallpaper behind the window for hand-drawn Liquid Glass, once per wallpaper,
-	/// screen and window frame rather than per show or per frame. Decoded off the main
-	/// thread: a 6K HEIC takes long enough to hold up the panel appearing.
-	private func syncBackdrop(for window: NSWindow) {
-		guard model.style == .liquidGlass, let screen = NSScreen.main else {
-			model.backdrop = nil
-			backdropKey = nil
-			return
+	/// Takes every panel off the screen at once, with no animation.
+	private func tearDownPanels() {
+		for panel in panels {
+			if let window = panel.window {
+				LockScreenSpace.shared.release(window)
+				// Cleared as well as ordered out: a window adopted into the lock-screen space
+				// could linger on another display when ordering it out was all it was asked.
+				window.alphaValue = 0
+				window.orderOut(nil)
+			}
+			panel.window = nil
+			panel.host = nil
 		}
-		let frame = window.frame
-		let url = NSWorkspace.shared.desktopImageURL(for: screen)
-		let key = "\(url?.path ?? "")|\(NSStringFromRect(frame))|\(NSStringFromRect(screen.frame))"
-		guard key != backdropKey else { return }
-		backdropKey = key
-		model.backdrop = nil
-		let screenFrame = screen.frame
-		Task.detached(priority: .userInitiated) { [weak self] in
-			guard let url, let image = GlassBackdrop.loadImage(url) else { return }
-			let rect = CGRect(
-				x: frame.minX - screenFrame.minX, y: screenFrame.maxY - frame.maxY,
-				width: frame.width, height: frame.height)
-			let backdrop = GlassBackdrop.make(from: image, canvas: screenFrame.size, rect: rect)
-			await self?.apply(backdrop, key: key)
-		}
+		panels.removeAll()
 	}
 
-	private func apply(_ backdrop: GlassBackdrop?, key: String) {
-		guard backdropKey == key else { return }
-		model.backdrop = backdrop
-	}
 
 	// MARK: - Construction
 
@@ -325,16 +400,21 @@ final class NotchCapsuleController {
 		//
 		// With the window ending exactly where the island ends, the shadow was clipped flat
 		// against the bottom edge and drew a straight line across the wallpaper. That line is
-		// precisely how you can tell a floating object is really a window. `islandSide` is
-		// capped on width, so the extra height stays empty margin rather than making the
-		// island taller.
+		// precisely how you can tell a floating object is really a window. The card has
+		// a fixed size, so the extra height stays empty margin.
 		let hasNotch = NotchMetrics.hasNotch(on: screen)
-		let isIsland = Preferences.shared.panelShape == .island
-		let isDynamicIsland = Preferences.shared.panelShape == .dynamicIsland
+		// This screen's own shape: with a notch, or without one.
+		let shape = NotchMetrics.panelShape(for: screen)
+		let isIsland = shape == .dynamicIsland
+		let isDynamicIsland = shape == .island
 		let isEarFlank =
-			Preferences.shared.panelShape == .attached
+			shape == .attached
 			&& Preferences.shared.glyphPlacement == .ear && hasNotch
 		let cutout = NotchMetrics.width(on: screen) ?? 180
+		// Notch: a tab exactly as wide as the housing and nearly square with it, as
+		// Benteltje drew it, rather than the wider slab.
+		let isNotchTab = shape == .notch
+		let tabSide = cutout + Preferences.shared.notchWidthAdjust
 		// Always reserved, captions or not. Tying this to the captions toggle made the
 		// panel a third shorter for anyone who turned captions off, and the owner's
 		// call is that the panel keeps its size — the toggle hides words, it does not
@@ -343,44 +423,52 @@ final class NotchCapsuleController {
 		// The island, the dynamic island and the ear flank carry their captions inline,
 		// so none reserves room below.
 		let challengeRoom: CGFloat = (isIsland || isDynamicIsland || isEarFlank) ? 0 : 30
-		// The dynamic island's expanded state is up to 340 x 44 below a 6pt gap, plus
-		// shadow room underneath — mirrors DynamicIslandMetrics in NotchCapsule,
-		// which this file cannot see (it is private to the view).
 		let dropHeight =
-			(isIsland ? IslandMetrics.dropHeight(cutoutWidth: cutout)
-				: isDynamicIsland ? (6 + 44 + IslandMetrics.shadowRoom)
-				: isEarFlank ? 8 : 66)
-			+ challengeRoom
+			(isIsland ? IslandMetrics.dropHeight + challengeRoom
+				// Floating with no notch sits high and is bigger: room for all of it and its shadow.
+				: isDynamicIsland ? (NotchMetrics.cutout(on: screen)?.isIsland == true
+					? DynamicIslandMetrics.dropHeight
+					: hasNotch
+					? max(DynamicIslandMetrics.dropHeight, DynamicIslandMetrics.topGap
+						+ DynamicIslandMetrics.notchedSquare(cutout) + DynamicIslandMetrics.shadowRoom)
+					: max(DynamicIslandMetrics.dropHeight, DynamicIslandMetrics.notchlessTop
+						+ DynamicIslandMetrics.notchlessSquare + DynamicIslandMetrics.shadowRoom - notchHeight)) + challengeRoom
+				: isEarFlank ? 8 + challengeRoom
+				: isNotchTab ? max(66 + challengeRoom, tabSide - notchHeight)
+				: 66 + challengeRoom)
 			+ Preferences.shared.notchHeightAdjust
 		// The ear flank widens its face side to fit a caption (EarFlankMetrics in
 		// NotchCapsule: 54pt flank, 6pt gap, up to 170pt of words, 4pt padding) and
 		// stays centred on the cutout, so the window holds that on both sides. The
-		// dynamic island morphs to a fixed 340pt when open.
+		// card and the dynamic island both grow to fit their words, up to a limit.
 		let contentWidth =
-			isDynamicIsland ? max(notchWidth, 340)
-			: isEarFlank ? max(notchWidth, cutout + 2 * (54 + 6 + 170 + 4)) : notchWidth
+			isDynamicIsland ? max(notchWidth, DynamicIslandMetrics.maxWidth + 8)
+			: isIsland ? max(notchWidth, IslandMetrics.windowWidth)
+			: isEarFlank ? max(notchWidth, cutout + 2 * (54 + 6 + 170 + 4))
+			: isNotchTab ? tabSide : notchWidth
 		let panelFrame = NotchMetrics.panelFrame(
 			size: CGSize(width: contentWidth, height: notchHeight + dropHeight),
 			screenFrame: screen.frame,
 			scale: screen.backingScaleFactor)
 		let size = panelFrame.size
-		let frame = panelFrame.insetBy(dx: -Self.horizontalInset, dy: 0)
+		// The Notch tab's resting bar reaches 36 points past the housing either side, with its
+		// flares, beyond the tab's own width.
+		let sideRoom = isNotchTab ? max(Self.horizontalInset, 36 + 12) : Self.horizontalInset
+		let frame = panelFrame.insetBy(dx: -sideRoom, dy: 0)
 		return (frame, size, notchHeight, challengeRoom)
 	}
 
-	private func build() {
-		guard let screen = NSScreen.main else { return }
-
+	private func build(_ panel: HostedPanel, on screen: NSScreen) {
 		let next = geometry(on: screen)
 		let notchHeight = next.notchInset
 		let size = next.contentSize
 		let frame = next.windowFrame
 		let windowSize = frame.size
-		self.contentSize = size
-		self.notchInset = notchHeight
-		self.builtChallengeRoom = next.challengeRoom
-		self.builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
-		self.builtHasNotch = NotchMetrics.hasNotch(on: screen)
+		panel.contentSize = size
+		panel.notchInset = notchHeight
+		panel.builtChallengeRoom = next.challengeRoom
+		panel.builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
+		panel.builtHasNotch = NotchMetrics.hasNotch(on: screen)
 
 		let window = UnfocusableWindow(
 			contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -407,44 +495,35 @@ final class NotchCapsuleController {
 		window.hidesOnDeactivate = false
 
 		let host = NSHostingView(rootView: capsuleView(
-			on: screen, size: size, windowSize: windowSize, notchHeight: notchHeight))
+			panel.model, on: screen, size: size, windowSize: windowSize, notchHeight: notchHeight))
 		host.frame = NSRect(origin: .zero, size: windowSize)
 		window.contentView = host
 
-		self.window = window
-		self.host = host
-		observeScreenChanges()
-
-		if !LockScreenSpace.shared.isAvailable {
-			Self.lastBuildOutcome = (
-				tr("No lock screen space; capsule will only show when unlocked.",
-					"没有可用的锁屏空间；胶囊只会在解锁后显示。"), Date())
-			Self.logger.notice("No lock screen space; capsule will only show when unlocked.")
-		} else {
-			Self.lastBuildOutcome = nil
-		}
+		panel.window = window
+		panel.host = host
 	}
 
-	/// Moves and resizes a mounted panel to the screen's current geometry.
-	private func refit(_ window: NSWindow, on screen: NSScreen) {
+	/// Moves and resizes a mounted panel to its screen's current geometry.
+	private func refit(_ panel: HostedPanel, on screen: NSScreen) {
+		guard let window = panel.window else { return }
 		let next = geometry(on: screen)
-		guard next.windowFrame != window.frame || next.contentSize != contentSize
-			|| next.notchInset != notchInset || next.challengeRoom != builtChallengeRoom
-			|| (NotchMetrics.width(on: screen) ?? 180) != builtCutoutWidth
-			|| NotchMetrics.hasNotch(on: screen) != builtHasNotch
+		guard next.windowFrame != window.frame || next.contentSize != panel.contentSize
+			|| next.notchInset != panel.notchInset || next.challengeRoom != panel.builtChallengeRoom
+			|| (NotchMetrics.width(on: screen) ?? 180) != panel.builtCutoutWidth
+			|| NotchMetrics.hasNotch(on: screen) != panel.builtHasNotch
 		else { return }
 		// Resizing the window alone leaves the capsule using the dimensions captured
 		// by its original root view. Refresh both, keeping the observable model.
-		host?.rootView = capsuleView(
-			on: screen, size: next.contentSize,
+		panel.host?.rootView = capsuleView(
+			panel.model, on: screen, size: next.contentSize,
 			windowSize: next.windowFrame.size, notchHeight: next.notchInset)
 		window.setFrame(next.windowFrame, display: true)
-		host?.frame = NSRect(origin: .zero, size: next.windowFrame.size)
-		contentSize = next.contentSize
-		notchInset = next.notchInset
-		builtChallengeRoom = next.challengeRoom
-		builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
-		builtHasNotch = NotchMetrics.hasNotch(on: screen)
+		panel.host?.frame = NSRect(origin: .zero, size: next.windowFrame.size)
+		panel.contentSize = next.contentSize
+		panel.notchInset = next.notchInset
+		panel.builtChallengeRoom = next.challengeRoom
+		panel.builtCutoutWidth = NotchMetrics.width(on: screen) ?? 180
+		panel.builtHasNotch = NotchMetrics.hasNotch(on: screen)
 	}
 
 	/// The panel is built when the screen locks, often while the display is asleep. On
@@ -465,19 +544,28 @@ final class NotchCapsuleController {
 		screenObserver = nil
 	}
 
+	/// A display plugged in or taken away while locked gets its panel, or loses it, at once;
+	/// otherwise each panel is refitted where it is.
 	private func screenParametersChanged() {
-		guard let window, let screen = NSScreen.main else { return }
-		refit(window, on: screen)
-		syncBackdrop(for: window)
+		guard let first = panels.first, dismissalTask == nil else { return }
+		if screensChanged {
+			present(phase: first.model.phase)
+			return
+		}
+		for (panel, screen) in mounted {
+			refit(panel, on: screen)
+		}
 	}
 
-	private func capsuleView(on screen: NSScreen, size: CGSize, windowSize: CGSize, notchHeight: CGFloat) -> AnyView {
+	private func capsuleView(_ model: NotchCapsuleModel, on screen: NSScreen, size: CGSize, windowSize: CGSize,
+		notchHeight: CGFloat) -> AnyView {
 		AnyView(
 			NotchCapsule(
 				model: model, width: size.width, height: size.height,
 				notchInset: notchHeight,
 				cutoutWidth: NotchMetrics.width(on: screen) ?? 180,
-				hasNotch: NotchMetrics.hasNotch(on: screen))
+				hasNotch: NotchMetrics.hasNotch(on: screen),
+				islandCutout: NotchMetrics.cutout(on: screen).flatMap { $0.isIsland ? $0 : nil })
 				.frame(width: windowSize.width, height: windowSize.height, alignment: .top))
 	}
 

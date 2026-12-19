@@ -17,30 +17,24 @@ struct GazeMovementTour: View {
 	var initialPageIndex: Int = 0
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: Self.pages(movementCount: movementCount),
-			width: GazeTourSizing.panelWidth,
 			initialPageIndex: initialPageIndex,
 			continueButtonTitle: LocalizedStringKey(tr("Next", "下一步")),
 			finishButtonTitle: LocalizedStringKey(tr("Done", "完成")),
 			onFinish: onClose,
 			onClose: onClose,
 			pageMedia: { index in
-				let lesson: GazeExpressionLesson? = index == 0 ? nil : Self.lessons[index - 1]
-				if lesson == .followLight {
-					return AnyView(ZStack {
-						GazeTourMovementPage(lesson: lesson)
-						GazeTourFollowLight()
-					})
-				}
-				return AnyView(GazeTourMovementPage(lesson: lesson))
+				guard index > 0 else { return AnyView(TourMovementsScene()) }
+				let lesson = Self.lessons[index - 1]
+				if lesson == .followLight { return AnyView(TourFollowLightScene()) }
+				return AnyView(TourTile(side: 220) { UnlockMark(motion: lesson.motion).frame(width: 132, height: 132) }
+					.padding(.top, 16))
 			}
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
-	/// Pro Black behind the animated face on every page. The face is drawn live by
-	/// `GazeTourMovementPage`, so the page image is only ever the backdrop.
+	/// Only a name `TourPage` has to have: the card draws this Mac's desktop instead.
 	private static let backdrop = "Art/tour-backdrop.png"
 
 	private static let lessons: [GazeExpressionLesson] = [.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight]
@@ -75,34 +69,37 @@ struct GazeMovementTour: View {
 	}
 }
 
-/// The gliding light on the follow-the-light page: the lock-screen light at tour
-/// scale, gliding out from the centre on the same clock the real challenge scores
-/// against, alternating sides each pass while the face stays still. Under Reduce
-/// Motion it holds still on one side.
-private struct GazeTourFollowLight: View {
+/// The light gliding out to one side, then the other, with the mark's eyes on it. On the same
+/// clock the real challenge scores against. Under Reduce Motion it holds still on one side.
+private struct TourFollowLightScene: View {
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	/// The lock-screen target's 44 pt glow and 18 pt core, scaled ~0.6.
-	private static let glowDiameter: CGFloat = 26
-	private static let coreDiameter: CGFloat = 11
-	private static let travel: CGFloat = 130
+	private static let travel: CGFloat = 190
 
 	var body: some View {
-		TimelineView(.animation) { timeline in
+		TimelineView(.animation(paused: reduceMotion)) { timeline in
+			let along = reduceMotion ? 1 : Self.side(at: timeline.date)
 			ZStack {
-				Circle()
-					.fill(RadialGradient(colors: [.white.opacity(0.55), .white.opacity(0)],
-						center: .center, startRadius: 0, endRadius: Self.glowDiameter / 2))
-					.frame(width: Self.glowDiameter, height: Self.glowDiameter)
-				Circle()
-					.fill(.white)
-					.frame(width: Self.coreDiameter, height: Self.coreDiameter)
+				TourTile(side: 220) {
+					NativeGlyph(face: Self.looking(along), tint: Preferences.UnlockAnimationColour.blue.glyphTint)
+						.frame(width: 132, height: 132)
+				}
+				Circle().fill(.white)
+					.frame(width: 18, height: 18)
+					.background { Circle().fill(.white.opacity(0.5)).frame(width: 44, height: 44).blur(radius: 10) }
+					.offset(x: Self.travel * along)
+					.opacity(min(1, abs(along) * 1.6))
 			}
-			.offset(x: reduceMotion ? Self.travel : Self.offset(at: timeline.date))
 		}
-		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.padding(.top, 16)
 		.allowsHitTesting(false)
 		.accessibilityHidden(true)
+	}
+
+	private static func looking(_ along: CGFloat) -> GazeFacePose {
+		var pose = GazeFacePose()
+		pose.gaze = along * 0.62
+		return pose
 	}
 
 	/// The lock screen's pass: rest, glide out, hold, glide back (as in
@@ -119,11 +116,9 @@ private struct GazeTourFollowLight: View {
 		}
 	}
 
-	private static func offset(at date: Date) -> CGFloat {
+	private static func side(at date: Date) -> CGFloat {
 		let elapsed = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period * 2)
 		let cycle = Int(elapsed / period)
-		let position = Self.position(elapsed - Double(cycle) * period)
-		let side: CGFloat = cycle % 2 == 0 ? -1 : 1
-		return side * travel * CGFloat(position)
+		return (cycle % 2 == 0 ? -1 : 1) * CGFloat(position(elapsed - Double(cycle) * period))
 	}
 }

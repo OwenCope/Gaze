@@ -39,6 +39,10 @@ struct NativeGlyph: View {
 
 	var face = GazeFacePose()
 	var tint: Color
+	/// 0 is the four brackets, 1 is the circle they bend into when the face is accepted.
+	var morph: CGFloat = 0
+	/// How much of the tick inside that circle is drawn.
+	var tick: CGFloat = 0
 
 	/// Stroke weight, as a fraction of the canvas. The clips are one weight throughout —
 	/// measured at 23pt on the 432pt canvas across brackets, smile and nose alike.
@@ -66,25 +70,39 @@ struct NativeGlyph: View {
 			// that is the direction a left turn and a nod unwind in. The frame is what
 			// says where the face is supposed to be; it has to stay where it was put for
 			// that to mean anything.
-			for bracket in Self.brackets {
-				context.stroke(bracket, with: .color(tint), style: stroke)
+			if morph <= 0 {
+				for bracket in Self.brackets {
+					context.stroke(bracket, with: .color(tint), style: stroke)
+				}
+			} else {
+				for corner in Self.corners {
+					context.stroke(Self.bend(corner, toward: min(1, morph)), with: .color(tint), style: stroke)
+				}
+			}
+			if tick > 0 {
+				var path = Path()
+				path.addLines([CGPoint(x: 0.352, y: 0.512), CGPoint(x: 0.452, y: 0.612), CGPoint(x: 0.652, y: 0.392)])
+				context.stroke(path.trimmedPath(from: 0, to: min(1, tick)), with: .color(tint), style: stroke)
 			}
 
-			// The face turns inside the frame: tipped and shifted sideways, which is
-			// what reads as a lean. No lateral squeeze: scaling x down with the turn
-			// foreshortened the mark into a squash rather than a head moving in space.
-			context.translateBy(x: 0.5, y: 0.5)
-			context.rotate(by: .degrees(face.nod * -2.5))
-			context.scaleBy(x: 1, y: 1 - face.nod * 0.10)
-			context.translateBy(x: -0.5, y: -0.5)
-			context.translateBy(x: face.turn * 0.02, y: face.nod * 0.06)
+			// The face goes as the circle closes: it shrinks toward the middle and fades.
+			let fade = max(0, 1 - morph * 1.6)
+			guard fade > 0 else { return }
+			context.opacity = fade
+			if morph > 0 {
+				let shrink = 1 - 0.35 * min(1, morph)
+				context.translateBy(x: 0.5, y: 0.5)
+				context.scaleBy(x: shrink, y: shrink)
+				context.translateBy(x: -0.5, y: -0.5)
+			}
 
-			// Features move further than the head does, and the gaze further again.
-			let featureShift = CGAffineTransform(translationX: face.turn * 0.055 + face.gaze * 0.012,
-				y: face.nod * 0.03)
-			drawNose(context: context, shift: featureShift, stroke: stroke)
-			drawMouth(context: context, shift: featureShift, stroke: stroke)
-			drawEyes(context: context, shift: featureShift)
+			// The face is a head inside the frame: its features sit on a rounded surface and turn
+			// with it, so the near side slides out and the far side tucks in. Sliding them flat
+			// moved a nose and nothing else, which read as the drawing twitching.
+			let head = Head(face: face)
+			drawNose(context: context, head: head, stroke: stroke)
+			drawMouth(context: context, head: head, stroke: stroke)
+			drawEyes(context: context, head: head)
 		}
 		.aspectRatio(1, contentMode: .fit)
 		.blendMode(.screen)
@@ -93,7 +111,63 @@ struct NativeGlyph: View {
 
 	// MARK: - Features
 
-	private func drawEyes(context: GraphicsContext, shift: CGAffineTransform) {
+	/// Where a point on the face ends up once the head has turned and nodded.
+	///
+	/// The face is treated as part of a ball: a point's depth comes from how far it is from the
+	/// middle, and the ball is rotated left or right, then down. Drawn straight on, without
+	/// perspective, which is how the mark itself is drawn.
+	private struct Head {
+		let yaw: CGFloat
+		let pitch: CGFloat
+		let gaze: CGFloat
+
+		/// The ball's radius, and how much of a ball the face is: less than one is a flatter face.
+		private static let radius: CGFloat = 0.42
+		private static let depth: CGFloat = 0.78
+		/// How much nearer a point looks bigger and further a point smaller. Measured from
+		/// where the point sits at rest, so the face straight on is exactly the drawing.
+		///
+		/// Without it every feature slid the same way at the same size, and a turn read as
+		/// the features drifting across a still face rather than a head turning.
+		private static let perspective: CGFloat = 0.6
+
+		init(face: GazeFacePose) {
+			yaw = CGFloat(face.turn) * .pi / 180 * 30
+			pitch = CGFloat(face.nod) * .pi / 180 * 32
+			gaze = CGFloat(face.gaze)
+		}
+
+		/// `lift` stands a point off the surface: the nose's tip, which swings further than
+		/// the eyes as the head turns, the plainest sign that it is turning.
+		func place(_ point: CGPoint, lift: CGFloat = 0) -> CGPoint {
+			let x = point.x - 0.5, y = point.y - 0.5
+			let z = sqrt(max(0.04, Self.radius * Self.radius - x * x - y * y)) * Self.depth + lift
+			let x1 = x * cos(yaw) + z * sin(yaw)
+			let z1 = -x * sin(yaw) + z * cos(yaw)
+			let y1 = y * cos(pitch) + z1 * sin(pitch)
+			let z2 = -y * sin(pitch) + z1 * cos(pitch)
+			let scale = 1 + (z2 - z) * Self.perspective
+			return CGPoint(x: 0.5 + x1 * scale, y: 0.5 + y1 * scale)
+		}
+
+		/// How wide something at this point now looks across, against straight on: under one
+		/// on the side turning away. The far eye narrows with it.
+		func breadth(at point: CGPoint) -> CGFloat {
+			let step: CGFloat = 0.01
+			let a = place(CGPoint(x: point.x - step, y: point.y)), b = place(CGPoint(x: point.x + step, y: point.y))
+			return min(1.25, max(0.3, hypot(b.x - a.x, b.y - a.y) / (2 * step)))
+		}
+
+		/// A line through the given points, each placed on the head.
+		func path(_ points: [CGPoint], lifts: [CGFloat]? = nil, closed: Bool = false) -> Path {
+			var path = Path()
+			path.addLines(points.enumerated().map { index, point in place(point, lift: lifts?[index] ?? 0) })
+			if closed { path.closeSubpath() }
+			return path
+		}
+	}
+
+	private func drawEyes(context: GraphicsContext, head: Head) {
 		// A capsule is a round-capped line, so closing the eye is shortening it — at zero
 		// it collapses to a dot and then, as the opacity goes with it, to nothing, which
 		// is a blink rather than a squint.
@@ -101,43 +175,93 @@ struct NativeGlyph: View {
 		let half = (0.145 - Self.eyeWidth) / 2
 		for centre in [CGFloat(0.3355), CGFloat(0.6795)] {
 			// The gaze moves the eyes further than anything else moves, because it is the
-			// only cue Follow the light has — the head is deliberately still for it.
-			let x = centre + face.gaze * 0.045
+			// only cue Follow the light has: the head is deliberately still for it. At 0.06
+			// it was a point or two at notch size, too little to see as a look.
+			let x = centre + head.gaze * 0.1
 			let reach = half * (1 - closed)
-			var path = Path()
-			path.move(to: CGPoint(x: x, y: 0.3715 - reach))
-			path.addLine(to: CGPoint(x: x, y: 0.3715 + reach))
-			context.stroke(path.applying(shift), with: .color(tint.opacity(1 - closed * 0.9)),
-				style: StrokeStyle(lineWidth: Self.eyeWidth, lineCap: .round))
+			let path = head.path([CGPoint(x: x, y: 0.3715 - reach), CGPoint(x: x, y: 0.3715 + reach)])
+			let width = Self.eyeWidth * head.breadth(at: CGPoint(x: x, y: 0.3715))
+			context.stroke(path, with: .color(tint.opacity(1 - closed * 0.9)),
+				style: StrokeStyle(lineWidth: width, lineCap: .round))
 		}
 	}
 
-	private func drawNose(context: GraphicsContext, shift: CGAffineTransform, stroke: StrokeStyle) {
-		var path = Path()
-		path.move(to: CGPoint(x: 0.528, y: 0.332))
-		path.addLine(to: CGPoint(x: 0.470, y: 0.500))
-		path.addLine(to: CGPoint(x: 0.527, y: 0.534))
-		context.stroke(path.applying(shift), with: .color(tint), style: stroke)
+	private func drawNose(context: GraphicsContext, head: Head, stroke: StrokeStyle) {
+		// The tip stands off the face and the bridge rises to it, so the nose points where the
+		// head turns.
+		let path = head.path([CGPoint(x: 0.528, y: 0.332), CGPoint(x: 0.470, y: 0.500), CGPoint(x: 0.527, y: 0.534)],
+			lifts: [0.0, 0.04, 0.02])
+		context.stroke(path, with: .color(tint), style: stroke)
 	}
 
-	private func drawMouth(context: GraphicsContext, shift: CGAffineTransform, stroke: StrokeStyle) {
-		let open = min(1, max(0, face.mouthOpen))
-		// Open is a separate shape crossfaded in rather than a deformed smile: an "O" and a
-		// curve are different shapes, and tweening between them passes through both.
-		if open < 1 {
-			var smile = Path()
-			smile.move(to: CGPoint(x: 0.325, y: 0.635))
-			smile.addQuadCurve(to: CGPoint(x: 0.675, y: 0.635), control: CGPoint(x: 0.5, y: 0.773))
-			context.stroke(smile.applying(shift), with: .color(tint.opacity(1 - open)), style: stroke)
+	private func drawMouth(context: GraphicsContext, head: Head, stroke: StrokeStyle) {
+		let open = CGFloat(min(1, max(0, face.mouthOpen)))
+		// The smile draws in to the width of a mouth first, then its lips part into a small
+		// oval. Morphing the wide smile straight into the "O" passed through a flat, filled
+		// half moon, and the O it ended on was big enough to hang onto the bottom corners.
+		let narrow = min(1, open / 0.45)
+		let narrowed = narrow * narrow * (3 - 2 * narrow)
+		let part = max(0, (open - 0.35) / 0.65)
+		let parted = sin(min(1, part) * .pi / 2)
+		let halfWidth = 0.175 + (0.088 - 0.175) * narrowed
+		// The shut smile: corners up, middle down. It flattens as it draws in.
+		let corner: CGFloat = 0.635 + 0.03 * narrowed, sag: CGFloat = 0.069 * (1 - 0.7 * narrowed)
+		let middle: CGFloat = 0.695, halfHeight: CGFloat = 0.078
+		let steps = 24
+		func lip(_ s: CGFloat, top: Bool) -> CGPoint {
+			let shut = corner + sag * (1 - s * s)
+			let round = sqrt(max(0, 1 - s * s))
+			let apart = middle + (top ? -1 : 1) * halfHeight * round
+			return CGPoint(x: 0.5 + halfWidth * s, y: shut + (apart - shut) * parted)
 		}
-		if open > 0.01 {
-			let mouth = CGRect(x: 0.400, y: 0.600, width: 0.215, height: 0.115 + 0.10 * open)
-			context.stroke(Ellipse().path(in: mouth).applying(shift),
-				with: .color(tint.opacity(open)), style: stroke)
+		var points: [CGPoint] = []
+		for i in 0...steps { points.append(lip(-1 + 2 * CGFloat(i) / CGFloat(steps), top: true)) }
+		if parted > 0.001 {
+			for i in 0...steps { points.append(lip(1 - 2 * CGFloat(i) / CGFloat(steps), top: false)) }
 		}
+		context.stroke(head.path(points, closed: parted > 0.001), with: .color(tint), style: stroke)
 	}
 
 	// MARK: - Geometry
+
+	/// One corner, as points from its top end round to its side end, before mirroring.
+	private static let corner: [CGPoint] = {
+		var points: [CGPoint] = []
+		for i in 0..<4 { let t = CGFloat(i) / 4; points.append(CGPoint(x: 0.279 + (0.232 - 0.279) * t, y: 0.146)) }
+		for i in 0...16 {
+			let t = CGFloat(i) / 16
+			let a = CGPoint(x: 0.232, y: 0.146), c = CGPoint(x: 0.133, y: 0.146), b = CGPoint(x: 0.133, y: 0.245)
+			points.append(CGPoint(x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+				y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y))
+		}
+		for i in 1...4 { let t = CGFloat(i) / 4; points.append(CGPoint(x: 0.133, y: 0.245 + (0.293 - 0.245) * t)) }
+		return points
+	}()
+
+	/// The same number of points round a quarter of the circle: from the top to the left side.
+	private static let quarter: [CGPoint] = {
+		let count = corner.count
+		return (0..<count).map { i in
+			let angle = (1.5 - 0.5 * CGFloat(i) / CGFloat(count - 1)) * .pi
+			return CGPoint(x: 0.5 + 0.355 * cos(angle), y: 0.5 + 0.355 * sin(angle))
+		}
+	}()
+
+	/// The four corners as point pairs, bracket and circle, mirrored into place.
+	private static let corners: [[(CGPoint, CGPoint)]] = [(false, false), (true, false), (false, true), (true, true)].map { mirrorX, mirrorY in
+		zip(corner, quarter).map { a, b in
+			func flip(_ p: CGPoint) -> CGPoint { CGPoint(x: mirrorX ? 1 - p.x : p.x, y: mirrorY ? 1 - p.y : p.y) }
+			return (flip(a), flip(b))
+		}
+	}
+
+	/// A corner part of the way from bracket to arc. Point by point, so it bends rather than fades.
+	private static func bend(_ pairs: [(CGPoint, CGPoint)], toward amount: CGFloat) -> Path {
+		let eased = amount * amount * (3 - 2 * amount)
+		var path = Path()
+		path.addLines(pairs.map { a, b in CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased) })
+		return path
+	}
 
 	/// The four viewfinder brackets, in unit space, before mirroring.
 	///

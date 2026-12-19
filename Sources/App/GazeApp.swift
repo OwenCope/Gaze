@@ -131,8 +131,13 @@ struct GazeApp: App {
 		Window(tr("Test Recognition", "测试识别"), id: "test") {
 			RecognitionTestView(store: store)
 		}
+		// No title: the camera is the window, with its buttons floating on the picture. A toolbar
+		// all the same, as Settings has, so the window's buttons sit in from its big corners and
+		// the details button lines up with them.
+		.windowStyle(.hiddenTitleBar)
+		.windowToolbarStyle(.unified(showsTitle: false))
 		.windowResizability(.contentMinSize)
-		.defaultSize(width: 600, height: 700)
+		.defaultSize(width: 560, height: 640)
 
 		// Behind a launch flag, and deliberately not in any menu. Collecting an
 		// anti-spoof dataset is a job for whoever is building the model, not a
@@ -189,9 +194,7 @@ private struct GazeMovementGuideWindow: View {
 			onClose: { dismissWindow(id: "movement-guide") },
 			movementCount: Preferences.shared.unlockMovementCount.rawValue
 		)
-		// The tour card is dark-only; without this a light system turned the
-		// panel pale while its text stayed white.
-		.preferredColorScheme(.dark)
+		.ignoresSafeArea()
 		.containerBackground(.clear, for: .window)
 		// Recreated on reopening so the tour starts on page one.
 		.id(tourRevision)
@@ -337,11 +340,51 @@ final class AppServices {
 	private var lockScreenShoot: LockScreenShoot?
 	private var appLockPreview: AppLockShield?
 	private var browserApprovals: GazeBrowserApproval?
+	private var autofillBridge: AutofillBridge?
 	private var adminPrompts: AdminPromptApproval?
+	private var autoFillPrompts: AutoFillPromptApproval?
 	private var sudoApprovals: SudoApproval?
 	/// One face check for admin prompts, sudo and Shortcuts, so two can never overlap.
 	private var faceApprovals: FaceApprovalCheck?
 	private var appLockMachine: AppLockStateMachine?
+
+	private var pendingAppLockLinks: [URL] = []
+	private var pendingAppLockTask: Task<Void, Never>?
+
+	/// Finder's "Lock with Gaze" links, gathered so a whole selection is one request.
+	func queueAppLockLinks(_ urls: [URL]) {
+		pendingAppLockLinks += urls
+		pendingAppLockTask?.cancel()
+		pendingAppLockTask = Task { @MainActor in
+			try? await Task.sleep(for: .milliseconds(350))
+			guard !Task.isCancelled else { return }
+			let links = pendingAppLockLinks
+			pendingAppLockLinks = []
+			pendingAppLockTask = nil
+			let store = AppLockStore()
+			let ids = Set(links.compactMap(AppLockURLAction.bundleID(from:))).filter { !AppLockStore.isNeverLockable($0) }
+			if ids.count == 1, let link = links.first(where: { AppLockURLAction.bundleID(from: $0) != nil }) {
+				_ = await AppLockURLAction.perform(url: link, store: store)
+				return
+			}
+			guard !ids.isEmpty, await BiometricGate.require(.toggleAppLock), !Task.isCancelled else { return }
+			for id in ids where !store.isLocked(id) { _ = store.add(id) }
+		}
+	}
+
+	/// Drops Finder requests not yet acted on: turning App Lock off or removing every app must
+	/// not be undone a moment later by a selection still on its way.
+	func cancelAppLockLinks() {
+		pendingAppLockTask?.cancel()
+		pendingAppLockTask = nil
+		pendingAppLockLinks = []
+	}
+
+	/// Whether an app App Lock guards is open right now, for its page in Settings.
+	func isAppUnlocked(_ bundleID: String) -> Bool { appLockMachine?.isUnlocked(bundleID) ?? false }
+
+	/// Locks an open app again now: the next time it comes forward it asks for the face.
+	func lockAppNow(_ bundleID: String) { appLockMachine?.appDidQuit(bundleID) }
 	private var appLockWatcher: AppLockWatcher?
 	private var appLockShield: AppLockShield?
 	private var appLockRecognizer: AppLockRecognizer?
@@ -434,9 +477,33 @@ final class AppServices {
 		} else {
 			appLockWatcher?.stop()
 			appLockWatcher = nil
+			// A shield up when App Lock goes off would otherwise stay, covering the app with nothing
+			// behind it to take it down.
+			appLockShield?.dismiss(hidingApp: false)
 			appLockShield = nil
 			appLockRecognizer = nil
 			appLockMachine = nil
+		}
+	}
+
+	/// Lets browsers and the Mac's AutoFill ask for saved passwords while Autofill is on, and
+	/// takes every way in away again when it is turned off.
+	func syncAutofill() {
+		let shouldRun = Self.executionPolicy == .normal && Preferences.shared.autofillEnabled
+		if shouldRun {
+			AutofillBrowserSetup.installHosts()
+			guard autofillBridge == nil else { return }
+			// The same face check as every browser approval: one instance, so two can never run
+			// at once. Its own listener is started elsewhere, or not at all.
+			let approvals = browserApprovals ?? GazeBrowserApproval(store: store, lockout: lockout)
+			browserApprovals = approvals
+			let bridge = AutofillBridge(vault: AutofillVault.shared, approvals: approvals)
+			bridge.start()
+			autofillBridge = bridge
+		} else {
+			autofillBridge?.stop()
+			autofillBridge = nil
+			AutofillBrowserSetup.removeHosts()
 		}
 	}
 
@@ -460,6 +527,7 @@ final class AppServices {
 		let check = faceApprovals ?? FaceApprovalCheck(store: store, lockout: lockout)
 		faceApprovals = check
 		FaceApprovalCenter.check = check
+		syncAutoFillPromptApproval(check: check)
 		if adminPrompts == nil {
 			let service = AdminPromptApproval(store: store, lockout: lockout, check: check)
 			service.start()
@@ -529,6 +597,23 @@ final class AppServices {
 			break
 		}
 	}
+
+	/// Starts or stops the Apple password prompt watcher.
+	///
+	/// Only the normal launch policy runs it. It checks `approveAutoFillPrompts` on each
+	/// tick, so turning the setting on or off needs no restart.
+	private func syncAutoFillPromptApproval(check: FaceApprovalCheck) {
+		guard Self.executionPolicy == .normal else {
+			autoFillPrompts?.stop()
+			autoFillPrompts = nil
+			return
+		}
+		if autoFillPrompts == nil {
+			let service = AutoFillPromptApproval(store: store, lockout: lockout, check: check)
+			service.start()
+			autoFillPrompts = service
+		}
+	}
 }
 
 // MARK: - Lifecycle
@@ -544,10 +629,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		MainActor.assumeIsolated {
 			guard urls.contains(where: { AppLockURLAction.bundleID(from: $0) != nil }) else { return }
 			AppActivation.bringToFront(userInitiated: true)
-			Task { @MainActor in
-				let store = AppLockStore()
-				for url in urls { _ = await AppLockURLAction.perform(url: url, store: store) }
-			}
+			// One app is the Finder's toggle, as before. A selection (Select All in Applications sends
+			// one link per app, sometimes in several deliveries) is gathered for a moment, asks once,
+			// and locks every app in it; it never toggles some of them back off.
+			AppServices.shared.queueAppLockLinks(urls)
 		}
 	}
 
@@ -575,6 +660,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		MainActor.assumeIsolated {
 			let totalStart = StartupTiming.start()
+			// The icons wear Gaze's own colour when one is picked (never the sidebar's wash of
+			// it), read as they draw, so a new colour shows at once.
+			DockIconStyle.shared.appTintSource = {
+				let colour = Preferences.shared.appColour
+				return colour.isEmpty ? nil : AppColour.color(for: colour)
+			}
+			// The intro takes the same colour, so it matches the window it opens in.
+			WallpaperTint.accentSource = DockIconStyle.shared.appTintSource
+			// The walkthrough's App Lock scene draws icons in the Mac's own style, as App Lock does.
+			TourAppsScene.iconStyle = { icon, dark in MainActor.assumeIsolated { DockIconStyle.shared.styled(icon, dark: dark) } }
+			// One anonymous heartbeat a day, if Settings › General allows it.
+			Telemetry.start()
+			// Places: face unlock only where you trust, when it is on.
+			PlacesGuard.shared.start()
+			LockWatcher.placesAllowUnlock = { PlacesGuard.shared.allowsUnlock }
 			// Created now rather than at the first dark scan, so a brightness boost left
 			// behind by a quit mid-scan is put back as soon as Gaze opens again.
 			_ = LockScreenLight.shared
@@ -589,6 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			StartupTiming.measure(label: "tamper-guard") { TamperGuard.shared.start() }
 			StartupTiming.measure(label: "unlock-triggers") { AppServices.shared.startUnlockTrigger() }
 			StartupTiming.measure(label: "app-lock") { AppServices.shared.syncAppLock() }
+			StartupTiming.measure(label: "autofill") { AppServices.shared.syncAutofill() }
 			GazeStatusBroadcast.start { Preferences.shared.broadcastStatus }
 			AtollBridge.shared.start()
 			// Looks for a new release shortly after launch, then daily. See
@@ -826,12 +927,12 @@ struct MenuBarContent: View {
 
 	private var menuStatus: String {
 		switch AppServices.executionPolicy {
-		case .uiReview: return tr("UI review — unlocking is off", "UI 审阅 — 解锁已关闭")
-		case .scanOnly: return tr("Scan-only mode — unlocking is off", "仅扫描模式 — 解锁已关闭")
+		case .uiReview: return tr("UI review: unlocking is off", "UI 审阅：解锁已关闭")
+		case .scanOnly: return tr("Scan-only mode: unlocking is off", "仅扫描模式：解锁已关闭")
 		case .browserOnly: return tr("Browser approvals only", "仅浏览器审批")
 		case .normal: break
 		}
-		if lockout.isLockedOut { return tr("Locked out — password required", "已锁定 — 需要密码") }
+		if lockout.isLockedOut { return tr("Locked out. Your password is needed", "已锁定，需要输入密码") }
 		if !store.isEnrolled { return tr("No face enrolled", "未录入面容") }
 		if preferences.isPaused {
 			return tr(
@@ -848,7 +949,7 @@ struct MenuBarContent: View {
 		}
 		switch backend.readiness() {
 		case .ready: return tr("Gaze is ready", "Gaze 已就绪")
-		case .needsSetup, .unavailable: return tr("Unlock needs attention — open Settings", "解锁需要处理 — 打开设置")
+		case .needsSetup, .unavailable: return tr("Unlock needs attention. Open Settings", "解锁需要处理，请打开设置")
 		}
 	}
 
@@ -886,10 +987,10 @@ struct MenuBarContent: View {
 				AppActivation.bringToFront(userInitiated: true)
 				openWindow(id: "settings")
 			} label: {
-				Text(menuStatus)
+				Label(menuStatus, systemImage: "exclamationmark.triangle")
 			}
 		} else {
-			Text(menuStatus)
+			Label(menuStatus, systemImage: preferences.isPaused ? "pause.circle" : "faceid")
 		}
 
 		Divider()
@@ -898,15 +999,15 @@ struct MenuBarContent: View {
 		// to do; the rest is configuration.
 		if store.isEnrolled {
 			if preferences.isPaused {
-				Button(tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
+				Button(tr("Resume Gaze", "恢复 Gaze"), systemImage: "play.circle") { preferences.resume() }
 			} else {
-				Menu(tr("Pause Gaze", "暂停 Gaze")) {
+				Menu(tr("Pause Gaze", "暂停 Gaze"), systemImage: "pause.circle") {
 					ForEach(Preferences.PauseSpan.allCases) { span in
 						Button(span.title) { preferences.pause(for: span.seconds) }
 					}
 				}
 			}
-			Button(tr("Lock Screen Now", "立即锁定屏幕")) { ScreenLock.now() }
+			Button(tr("Lock Screen Now", "立即锁定屏幕"), systemImage: "lock") { ScreenLock.now() }
 				.keyboardShortcut("l")
 
 			Divider()
@@ -915,19 +1016,20 @@ struct MenuBarContent: View {
 		// Shown whether or not a face is enrolled — there can be more than one now,
 		// and the menu was the only way in for anyone who never opens Settings.
 		if store.canAddFace {
-			Button(store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…")) {
+			Button(store.isEnrolled ? tr("Add a Face…", "添加面容…") : tr("Set Up Gaze…", "设置 Gaze…"),
+				systemImage: store.isEnrolled ? "person.crop.circle.badge.plus" : "faceid") {
 				if store.isEnrolled { SetupRequest.begin() } else { SetupRequest.beginOnboarding() }
 				AppActivation.bringToFront()
 				openWindow(id: "enrollment")
 			}
 		}
 		if store.isEnrolled {
-			Button(tr("Test Recognition…", "测试识别…")) {
+			Button(tr("Test Recognition…", "测试识别…"), systemImage: "viewfinder") {
 				AppActivation.bringToFront()
 				openWindow(id: "test")
 			}
 		}
-		Button(tr("Settings…", "设置…")) {
+		Button(tr("Settings…", "设置…"), systemImage: "gearshape") {
 			AppActivation.bringToFront(userInitiated: true)
 			openWindow(id: "settings")
 		}
@@ -938,7 +1040,7 @@ struct MenuBarContent: View {
 
 		Divider()
 
-		Button(tr("Quit Gaze", "退出 Gaze")) { NSApp.terminate(nil) }
+		Button(tr("Quit Gaze", "退出 Gaze"), systemImage: "power") { NSApp.terminate(nil) }
 			.keyboardShortcut("q")
 	}
 }
@@ -953,7 +1055,7 @@ private struct LanguageMenu: View {
 	@State private var localization = Localization.shared
 
 	var body: some View {
-		Menu(tr("Language", "语言")) {
+		Menu(tr("Language", "语言"), systemImage: "globe") {
 			ForEach(AppLanguage.allCases) { language in
 				Button {
 					localization.language = language
@@ -987,6 +1089,9 @@ struct EnrollmentWindow: View {
 		SetupFlow(store: store) {
 			dismissWindow(id: "enrollment")
 		}
+		// The walkthrough on its own: Settings steps out while it is open and comes back after.
+		.onAppear { SettingsWindowStash.hide() }
+		.onDisappear { SettingsWindowStash.restore() }
 		.task {
 			// Settings has no way in but the menu bar, which makes it the one window that
 			// cannot be opened from a script — so checking a change to it meant clicking
@@ -1051,5 +1156,42 @@ struct EnrollmentWindow: View {
 			AppActivation.bringToFront(userInitiated: SetupRequest.isDeliberateOpen)
 		}
 		.onDisappear { AppActivation.returnToBackgroundIfIdle() }
+	}
+}
+
+/// Settings, put away while the walkthrough is open, so the walkthrough is the only thing on
+/// screen, then brought back where it was when the walkthrough closes.
+@MainActor enum SettingsWindowStash {
+	private static var hidden: [NSWindow] = []
+
+	static func hide() {
+		let windows = NSApp.windows.filter { $0.isVisible && $0.identifier?.rawValue.hasPrefix("settings") == true }
+		guard !windows.isEmpty else { return }
+		hidden = windows
+		NSAnimationContext.runAnimationGroup({ context in
+			context.duration = 0.2
+			for window in windows { window.animator().alphaValue = 0 }
+		}, completionHandler: {
+			MainActor.assumeIsolated {
+				for window in windows where hidden.contains(window) {
+					window.orderOut(nil)
+					window.alphaValue = 1
+				}
+			}
+		})
+	}
+
+	static func restore() {
+		let windows = hidden
+		hidden = []
+		for window in windows {
+			window.alphaValue = 0
+			window.orderFront(nil)
+		}
+		windows.last?.makeKey()
+		NSAnimationContext.runAnimationGroup { context in
+			context.duration = 0.25
+			for window in windows { window.animator().alphaValue = 1 }
+		}
 	}
 }

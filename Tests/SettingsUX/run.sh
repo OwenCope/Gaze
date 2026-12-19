@@ -32,7 +32,7 @@ forbid() { # forbid <fixed-string> <why>
 echo "-- parse --"
 DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer xcrun swiftc \
 	"$ROOT/Sources/App/Localization.swift" \
-	-parse "$VIEW" -o /dev/null
+	-parse "$VIEW"
 echo "ok   - SettingsView.swift parses"
 
 echo "-- recognition-only mode --"
@@ -52,11 +52,9 @@ forbid 'PasswordVault.password' \
 echo "-- enrolled-face actions --"
 forbid 'if hovering {' \
 	"no overlay action is hover-gated any more"
-need 'hovering || isEditing || portraitFocused || removeFocused' \
-	"reveal condition joins hover with name-field and action focus"
-need 'accessibilityLabel(tr("Remove \(face.name)"' \
-	"remove announces per-face to VoiceOver"
-need 'accessibilityLabel(tr("Choose a photo for \(face.name)"' \
+need 'GlassMenuButton(title: tr("More for \(face.name)"' \
+	"rename, photo and removal sit in an always-visible menu that names the face"
+need 'accessibilityAction(named: Text(tr("Choose a photo for \(face.name)"' \
 	"portrait action announces per-face to VoiceOver"
 need 'BiometricGate.authorize(.removeEnrollment)' \
 	"existing removal authorization path intact"
@@ -74,17 +72,18 @@ need 'isOn: bind(\.touchIDFallback))' \
 	"same preference binding (policy untouched)"
 
 echo "-- deliberately unchanged --"
-need 'Movements to unlock this Mac' \
+need 'Movements to unlock' \
 	"movement-count row untouched"
 need 'Lock when I walk away' \
 	"walk-away row untouched"
-need 'if !SpoofDetector.isAvailable { notes.append(' \
+need 'footer: SpoofDetector.isAvailable ? nil : tr(' "check for the anti-spoof model"
+need "The anti-spoof model is missing, so Gaze won't unlock this Mac." \
 	"a missing anti-spoof model is reported, since photo rejection is always on"
 need 'Button { settings.resume() } label: {' \
 	"paused Settings offers the existing resume action"
 need 'accessibilityAction(named: Text(tr("Remove \(face.name)"' \
 	"face removal remains an accessibility action before hover"
 forbid 'if controlsVisible {' \
-	"focusable overlay buttons remain in the hierarchy"
+	"face actions are never removed from the hierarchy"
 
 exit "$fail"

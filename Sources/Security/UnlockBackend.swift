@@ -81,8 +81,8 @@ enum UnlockGuard {
 		let identifier = Embedders.best().identifier
 		guard !trustedPrefixes.contains(where: identifier.hasPrefix) else { return nil }
 		return .unavailable(tr(
-			"The installed face matcher can't reliably tell people apart, so it isn't allowed to unlock your Mac. Install a recognition model at Resources/FaceEmbedding.mlpackage.",
-			"已安装的面容匹配器无法可靠区分不同的人，因此不允许用于解锁你的 Mac。请在 Resources/FaceEmbedding.mlpackage 安装识别模型。"))
+			"This copy of Gaze is missing its face recognition model, so it can't unlock your Mac. Download Gaze again from gazeunlock.com.",
+			"这份 Gaze 缺少面容识别模型，因此无法解锁你的 Mac。请从 gazeunlock.com 重新下载 Gaze。"))
 	}
 }
 
@@ -224,8 +224,8 @@ enum UnlockError: LocalizedError {
 				"无法发送键盘事件。请检查辅助功能权限。")
 		case .pluginNotBuilt:
 			return tr(
-				"The authorization plugin isn't built yet — see Plugin/README.md.",
-				"授权插件尚未构建——请参阅 Plugin/README.md。")
+				"The authorization plugin isn't built yet. See Plugin/README.md.",
+				"授权插件尚未构建。请参阅 Plugin/README.md。")
 		}
 	}
 }

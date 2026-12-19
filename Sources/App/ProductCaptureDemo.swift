@@ -28,6 +28,9 @@ extension SettingsView {
 		   let icon = NSImage(contentsOf: url) {
 			return icon
 		}
+		if let icon = NSApplication.shared.applicationIconImage {
+			return icon
+		}
 		return NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
 	}
 }

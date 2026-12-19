@@ -150,8 +150,8 @@ final class TamperGuard {
 		alert.alertStyle = .critical
 		alert.messageText = tr("Gaze was modified", "Gaze 已被修改")
 		alert.informativeText = tr(
-			"The Gaze application bundle changed while it was running. If you didn't update or move it, your enrolled face may no longer be trustworthy — remove the enrolment and set it up again.",
-			"Gaze 应用在运行时发生了变化。如果你没有更新或移动它，已录入的面容可能不再可信——请移除录入并重新设置。")
+			"The Gaze application bundle changed while it was running. If you didn't update or move it, your enrolled face may no longer be trustworthy. Remove the enrolment and set it up again.",
+			"Gaze 应用在运行时发生了变化。如果你没有更新或移动它，已录入的面容可能不再可信，请移除录入并重新设置。")
 		alert.addButton(withTitle: tr("OK", "好"))
 		// Deferred, so the event handler returns immediately and the source is free to be
 		// cancelled while the alert is up.

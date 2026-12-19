@@ -34,6 +34,8 @@ struct RecognitionTestView: View {
 	@State private var lastProblem: String?
 	@State private var testRevision = UUID()
 	@State private var showsDetail = false
+	@State private var cameraOptions: [SetupCameraOption] = []
+	@State private var selectedCameraID: String?
 
 	/// Object-detector anti-spoof (`SpoofDetector`): how confidently the Roboflow-trained
 	/// detector sees a held phone/screen/photo in the frame. nil when no model is installed.
@@ -95,29 +97,34 @@ struct RecognitionTestView: View {
 		var lastProblem: String?
 		var lockVerdict = tr("Not recognised", "未识别")
 		var lockWillUnlock = false
+		/// While set, a spoof verdict stays on screen, like the lock screen's retry pause.
+		var verdictHoldUntil: ContinuousClock.Instant?
 	}
 
 	var body: some View {
 		RecognitionTestPanel(readout: readout, showsDetail: $showsDetail, next: { challenge.next() }, reset: reset,
-			onSetup: store.isEnrolled ? nil : handleSetup) {
+			onSetup: store.isEnrolled ? nil : handleSetup,
+			cameraControls: showsCameraPicker ? AnyView(cameraPicker) : nil) {
 			cameraPreview
 		} companion: {
-			GazeCompanionView(motion: companionMotion)
+			PracticeMark(motion: companionMotion)
 		}
 		.onChange(of: challenge.isComplete) { _, complete in
 			if complete { AccessibilityNotification.Announcement(tr("Movement complete", "动作完成")).post() }
 		}
-		.padding(.top, 18)
-		.background(WindowGlass(keepsTitle: true))
-		.preferredColorScheme(.dark)
+		.ignoresSafeArea()
+		.background { Color.black.ignoresSafeArea() }
+		// The same corners as Settings' window.
+		.background { WindowCorners(radius: Theme.windowRadius) }
 		.task {
 			AppActivation.bringToFront()
 			IrisLocator.warmUp()
 			// No enrollment means no capture: opening this test must not prompt for
 			// camera access. The setup button owns the path forward instead.
 			guard store.isEnrolled else { return }
+			refreshCameraOptions()
 			guard !ForegroundCameraClaim.shared.appLockIsScanning else { return }
-			await camera.start(pinnedDeviceID: store.pinnedCameraID)
+			await camera.start(pinnedDeviceID: selectedCameraID ?? store.pinnedCameraID)
 			await runRecognition()
 		}
 		.onDisappear {
@@ -131,7 +138,8 @@ struct RecognitionTestView: View {
 			} else {
 				Task {
 					guard store.isEnrolled else { return }
-					await camera.start(pinnedDeviceID: store.pinnedCameraID)
+					refreshCameraOptions(restartIfChanged: false)
+					await camera.start(pinnedDeviceID: selectedCameraID ?? store.pinnedCameraID)
 					await runRecognition()
 				}
 			}
@@ -152,6 +160,83 @@ struct RecognitionTestView: View {
 		}
 		.onChange(of: store.faces.map(\.id)) { _, _ in
 			if let worker { Task { await worker.reset() } }
+		}
+		.onChange(of: Preferences.shared.allowExternalCamera) { _, _ in
+			refreshCameraOptions()
+		}
+		.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+			guard store.isEnrolled else { return }
+			refreshCameraOptions()
+		}
+	}
+
+	private var showsCameraPicker: Bool {
+		Preferences.shared.allowExternalCamera && !cameraOptions.isEmpty
+	}
+
+	private var selectedCameraName: String? {
+		(cameraOptions.first { $0.id == selectedCameraID } ?? cameraOptions.first)?.name
+	}
+
+	private var cameraPicker: some View {
+		Menu {
+			ForEach(cameraOptions) { option in
+				Button {
+					selectCamera(option.id)
+				} label: {
+					if option.id == selectedCameraID {
+						Label(option.name, systemImage: "checkmark")
+					} else {
+						Text(option.name)
+					}
+				}
+			}
+		} label: {
+			// Plain: the toolbar draws the glass round it.
+			Label(selectedCameraName ?? tr("Choose Camera", "选择摄像头"), systemImage: "video.fill")
+				.labelStyle(.titleAndIcon)
+				.lineLimit(1)
+		}
+		.menuIndicator(.visible)
+		.fixedSize()
+		.accessibilityLabel(tr("Camera", "摄像头"))
+		.accessibilityValue(selectedCameraName ?? tr("No camera selected", "未选择摄像头"))
+		.help(tr("Choose the camera this test uses", "选择此测试使用的摄像头"))
+	}
+
+	/// Cameras Test Recognition may use. USB cameras are added only when Settings
+	/// allows them; the built-in camera always comes first.
+	private func refreshCameraOptions(restartIfChanged: Bool = true) {
+		let options = CameraDevice.candidates(allowExternal: Preferences.shared.allowExternalCamera).map {
+			SetupCameraOption(id: $0.uniqueID, name: $0.localizedName)
+		}
+		cameraOptions = options
+		let previous = selectedCameraID
+		if let selectedCameraID, options.contains(where: { $0.id == selectedCameraID }) { return }
+		if let pinned = store.pinnedCameraID, options.contains(where: { $0.id == pinned }) {
+			selectedCameraID = pinned
+		} else {
+			selectedCameraID = options.first?.id
+		}
+		if restartIfChanged, previous != selectedCameraID, camera.state == .running {
+			restartCamera()
+		}
+	}
+
+	/// Switches the camera and starts the test again from zero.
+	private func selectCamera(_ id: String) {
+		guard id != selectedCameraID else { return }
+		selectedCameraID = id
+		restartCamera()
+	}
+
+	private func restartCamera() {
+		camera.stop()
+		reset()
+		Task {
+			guard store.isEnrolled, !ForegroundCameraClaim.shared.appLockIsScanning else { return }
+			await camera.start(pinnedDeviceID: selectedCameraID ?? store.pinnedCameraID)
+			await runRecognition()
 		}
 	}
 
@@ -222,25 +307,26 @@ struct RecognitionTestView: View {
 			threshold: store.embedder.matchThreshold, instruction: instruction,
 			complete: canChallenge && challenge.isComplete, canChallenge: canChallenge, diagnosticRows: rows,
 			yaw: currentYaw, pitch: currentPitch,
-			isCollectingBaseline: canChallenge && !challenge.isBaselineReady)
+			isCollectingBaseline: canChallenge && !challenge.isBaselineReady,
+			hasPicture: store.isEnrolled && camera.state == .running && !ForegroundCameraClaim.shared.appLockIsScanning)
 	}
 
 	@ViewBuilder private var cameraPreview: some View {
 		if !store.isEnrolled {
 			ZStack {
-				Theme.surface
+				Color.black
 				VStack(spacing: 12) {
 					Image(systemName: "person.crop.rectangle").font(.title2)
 					Text(tr("Enroll your face before testing recognition.", "请先录入面容再测试识别。"))
 						.multilineTextAlignment(.center)
-				}.font(.callout).foregroundStyle(Theme.secondaryLabel).padding(24)
+				}.font(.callout).foregroundStyle(.white.opacity(0.7)).padding(24)
 			}
 		} else if ForegroundCameraClaim.shared.appLockIsScanning {
 			ZStack {
-				Theme.surface
+				Color.black
 				Text(tr("Paused while App Lock checks your face", "App Lock 正在检查你的面部，已暂停"))
 					.multilineTextAlignment(.center)
-			}.font(.callout).foregroundStyle(Theme.secondaryLabel).padding(24)
+			}.font(.callout).foregroundStyle(.white.opacity(0.7)).padding(24)
 		} else if camera.state == .running {
 			CameraPreview(controller: camera)
 				.overlay { faceBoxOverlay }
@@ -249,7 +335,7 @@ struct RecognitionTestView: View {
 				.overlay(alignment: .bottomTrailing) { if Self.showsEyeReadout { eyesRow.padding(14) } }
 		} else {
 			ZStack {
-				Theme.surface
+				Color.black
 				VStack(spacing: 12) {
 					if camera.state == .idle {
 						ProgressView().controlSize(.small)
@@ -262,7 +348,7 @@ struct RecognitionTestView: View {
 								.font(.caption).multilineTextAlignment(.center)
 						}
 					}
-				}.font(.callout).foregroundStyle(Theme.secondaryLabel).padding(24)
+				}.font(.callout).foregroundStyle(.white.opacity(0.7)).padding(24)
 			}
 		}
 	}
@@ -283,6 +369,7 @@ struct RecognitionTestView: View {
 		pending.lastProblem = nil
 		pending.lockVerdict = tr("Not recognised", "未识别")
 		pending.lockWillUnlock = false
+		pending.verdictHoldUntil = nil
 		blinked = false
 		eyesShut = false
 		challenge.next()
@@ -473,12 +560,14 @@ struct RecognitionTestView: View {
 	/// One inference at a time, at most 10Hz. The actor keeps both neural passes off
 	/// the UI thread, and the loop reads the latest frame instead of queueing old ones.
 	private func runRecognition() async {
+		let boundCameraID = camera.boundDeviceID
 		let enrolledIDs = store.faces.map(\.id)
 		// Faces switched off in Settings are left out, as on the lock screen.
 		let testWorker = RecognitionTestWorker(embedder: store.embedder, faces: store.faces.filter(\.isEnabled), spoof: spoof)
 		worker = testWorker
 		var frames = RecognitionFrameGate()
-		while !Task.isCancelled, camera.state == .running, store.faces.map(\.id) == enrolledIDs {
+		while !Task.isCancelled, camera.state == .running, camera.boundDeviceID == boundCameraID,
+			store.faces.map(\.id) == enrolledIDs {
 			let start = ContinuousClock.now
 			let observation = frames.observe(id: camera.frameID, capturedAt: camera.lastFrameCapturedAt, now: start)
 			if observation == .stalled { clearMatch(); return }
@@ -490,7 +579,7 @@ struct RecognitionTestView: View {
 				let faces = [sample] + sample.bystanders.filter(FrameQuality.isUsable)
 				let (results, chosen, confidence) = await testWorker.evaluate(faces)
 				let result = results[chosen]
-				guard !Task.isCancelled, camera.state == .running else { clearMatch(); return }
+				guard !Task.isCancelled, camera.state == .running, camera.boundDeviceID == boundCameraID else { clearMatch(); return }
 				if revision == testRevision, store.faces.map(\.id) == enrolledIDs,
 					capturedAt.duration(to: .now) <= CameraFrameLease.maximumAge,
 					camera.evidenceContinuity.permits(continuity, at: .now), result.failure == nil {
@@ -499,7 +588,26 @@ struct RecognitionTestView: View {
 					pending.samples += 1
 					pending.matched = result.matched
 					pending.score = result.score
-					(pending.lockVerdict, pending.lockWillUnlock) = Self.lockScreenVerdict(matched: result.matched, decision: result.spoofDecision)
+					if result.matched {
+						let now = ContinuousClock.now
+						if case .some(.suspect) = result.spoofDecision {
+							// The lock screen skips a suspect frame. Showing it here flashed
+							// "looks like a photo" between live frames every tick.
+						} else if case .some(.spoof) = result.spoofDecision {
+							(pending.lockVerdict, pending.lockWillUnlock) = Self.lockScreenVerdict(
+								matched: true, decision: result.spoofDecision)
+							pending.verdictHoldUntil = now.advanced(by: .seconds(1))
+							// Best-effort clean slate for the next frames, matching the lock screen.
+							Task { await testWorker.reset() }
+						} else if !(pending.verdictHoldUntil.map { now < $0 } ?? false) {
+							(pending.lockVerdict, pending.lockWillUnlock) = Self.lockScreenVerdict(
+								matched: true, decision: result.spoofDecision)
+						}
+					} else {
+						pending.lockVerdict = tr("Not recognised", "未识别")
+						pending.lockWillUnlock = false
+						pending.verdictHoldUntil = nil
+					}
 					spoofConf = confidence
 					faceLabels = zip(faces, results).map { face, verdict in
 						FaceLabel(box: face.boundingBox,
@@ -536,6 +644,7 @@ struct RecognitionTestView: View {
 		lockWillUnlock = false
 		pending.lockVerdict = tr("Not recognised", "未识别")
 		pending.lockWillUnlock = false
+		pending.verdictHoldUntil = nil
 	}
 
 	private static func labelText(score: Float, matched: Bool) -> String {

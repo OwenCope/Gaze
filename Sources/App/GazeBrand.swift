@@ -40,22 +40,39 @@ enum GazeBrand {
 
 	static let menuBarIcon: NSImage = {
 		let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-			let outline = NSBezierPath()
-			outline.move(to: NSPoint(x: 9, y: 16.25))
-			outline.curve(to: NSPoint(x: 16.25, y: 9), controlPoint1: NSPoint(x: 14.5, y: 16.25), controlPoint2: NSPoint(x: 16.25, y: 14))
-			outline.curve(to: NSPoint(x: 9, y: 1.75), controlPoint1: NSPoint(x: 16.25, y: 4), controlPoint2: NSPoint(x: 14.5, y: 1.75))
-			outline.curve(to: NSPoint(x: 1.75, y: 9), controlPoint1: NSPoint(x: 3.5, y: 1.75), controlPoint2: NSPoint(x: 1.75, y: 4))
-			outline.curve(to: NSPoint(x: 9, y: 16.25), controlPoint1: NSPoint(x: 1.75, y: 14), controlPoint2: NSPoint(x: 3.5, y: 16.25))
-			outline.close()
-			outline.append(NSBezierPath(roundedRect: NSRect(x: 5.25, y: 5.75, width: 2.5, height: 4.25), xRadius: 1.25, yRadius: 1.25))
-			outline.append(NSBezierPath(roundedRect: NSRect(x: 10.25, y: 5.75, width: 2.5, height: 4.25), xRadius: 1.25, yRadius: 1.25))
-			var tilt = AffineTransform(translationByX: 9, byY: 9)
-			tilt.rotate(byDegrees: -4)
-			tilt.translate(x: -9, y: -9)
-			outline.transform(using: tilt)
-			outline.windingRule = .evenOdd
-			NSColor.black.setFill()
-			outline.fill()
+			// The unlock mark, in the same proportions as `NativeGlyph`, a little heavier for its size.
+			let side: CGFloat = 19, inset: CGFloat = -0.5
+			func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: inset + x * side, y: inset + (1 - y) * side) }
+			func line(_ points: [NSPoint]) {
+				let path = NSBezierPath()
+				path.move(to: points[0])
+				points.dropFirst().forEach { path.line(to: $0) }
+				path.lineWidth = 0.074 * side
+				path.lineCapStyle = .round
+				path.lineJoinStyle = .round
+				path.stroke()
+			}
+			NSColor.black.setStroke()
+			for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+				func corner(_ x: CGFloat, _ y: CGFloat) -> NSPoint { at(right ? 1 - x : x, bottom ? 1 - y : y) }
+				let path = NSBezierPath()
+				path.move(to: corner(0.279, 0.146))
+				path.line(to: corner(0.232, 0.146))
+				path.curve(to: corner(0.133, 0.245), controlPoint: corner(0.133, 0.146))
+				path.line(to: corner(0.133, 0.293))
+				path.lineWidth = 0.074 * side
+				path.lineCapStyle = .round
+				path.lineJoinStyle = .round
+				path.stroke()
+			}
+			for x in [CGFloat(0.3355), 0.6795] { line([at(x, 0.326), at(x, 0.417)]) }
+			line([at(0.528, 0.332), at(0.470, 0.500), at(0.527, 0.534)])
+			let smile = NSBezierPath()
+			smile.move(to: at(0.325, 0.635))
+			smile.curve(to: at(0.675, 0.635), controlPoint: at(0.5, 0.773))
+			smile.lineWidth = 0.074 * side
+			smile.lineCapStyle = .round
+			smile.stroke()
 			return true
 		}
 		image.isTemplate = true

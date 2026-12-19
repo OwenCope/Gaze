@@ -154,6 +154,31 @@ enum AppLockTests {
 		machine.appDidQuit(app)
 		check(machine.state(for: app, now: t0) == .locked, "A fresh launch is never unlocked")
 
+		// An app's own Lock again: it overrides the rule the others follow, for that app only.
+		store = makeStore()
+		store.relockPolicy = .afterQuit
+		let other = "com.example.other"
+		store.add(app)
+		store.add(other)
+		store.setRelockOverride(.everyTime, for: app)
+		check(store.relockPolicy(for: app) == .everyTime, "An app's own rule is the one it follows")
+		check(store.relockPolicy(for: other) == .afterQuit, "Apps without one follow the shared rule")
+		machine = AppLockStateMachine(store: store)
+		machine.unlock(app, now: t0)
+		machine.unlock(other, now: t0)
+		machine.appDidResign(app, now: t0)
+		machine.appDidResign(other, now: t0)
+		check(machine.state(for: app, now: t0) == .locked, "Its own Every time it opens locks it on leaving the front")
+		check(machine.state(for: other, now: t0) == .unlocked, "The shared After quitting keeps the other app open")
+		// Lock now is the same reset a quit is: the next activation needs the face.
+		machine.appDidQuit(other)
+		check(machine.state(for: other, now: t0) == .locked, "Lock now locks an open app")
+		// Taking an app out of App Lock drops its rule, so adding it back starts from the shared one.
+		store.remove(app)
+		check(store.relockOverride(for: app) == nil, "Removing an app clears its own rule")
+		store.setRelockOverride(nil, for: other)
+		check(store.relockPolicy(for: other) == .afterQuit, "Clearing an app's rule puts it back on the shared one")
+
 		// Sleep and screen lock relock under every Lock again option.
 		for policy in AppLockRelockPolicy.allCases {
 			store = makeStore()

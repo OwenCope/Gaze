@@ -22,7 +22,7 @@ enum GazeExpressionLesson: String, CaseIterable, Identifiable {
 			? tr("one short movement", "一个短动作")
 			: tr("two short movements", "两个短动作")
 		switch self {
-		case .waiting: return tr("Gaze is ready. Its eyes may wander—you don’t need to follow them.",
+		case .waiting: return tr("Gaze is ready. Its eyes may wander. You don’t need to follow them.",
 			"Gaze 准备好了。它的目光可能会到处看，你不用跟着它。")
 		case .scanning: return tr("Look toward the camera and hold still. Before unlocking, Gaze asks for \(movement). Follow along, then return to your starting position.",
 			"看向摄像头，保持不动。解锁前，Gaze 会要求做\(movement)。跟着做，然后回到起始姿势。")
@@ -38,7 +38,7 @@ enum GazeExpressionLesson: String, CaseIterable, Identifiable {
 			"稍微张开嘴再放松，脸保持朝向摄像头。")
 		case .followLight: return tr("A light glides out from the middle of the screen. Follow it with your eyes and keep your head still.",
 			"一个光点会从屏幕中央滑出。用眼睛跟随它，头部保持不动。")
-		case .success: return tr("Gaze recognised you. The smile means your face check passed—there’s no movement to copy.",
+		case .success: return tr("Gaze recognised you. The smile means your face check passed. There’s no movement to copy.",
 			"Gaze 认出了你。微笑表示人脸检查已通过，不用再跟着做动作。")
 		case .retry: return tr("Gaze couldn’t confirm it’s you. Use your password or Touch ID, if available.",
 			"Gaze 无法确认是你。你可以使用密码或 Touch ID（如果可用）。")
@@ -95,9 +95,12 @@ struct GazeExpressionGuide: View {
 				lessonMenu
 			}
 			HStack(spacing: compact ? 20 : 28) {
-				GazeLessonAnimation(motion: lesson.motion, paused: paused,
-					material: colorScheme == .dark ? .ink : .charcoal)
-					.frame(width: compact ? 132 : 180, height: compact ? 132 : 180)
+				// The Face ID mark the notch draws, on its black tile, acting out each lesson:
+				// the same face people will meet at the lock screen, not a second character.
+				TourTile(side: compact ? 132 : 180) {
+					UnlockMark(motion: lesson.motion, paused: paused)
+						.frame(width: (compact ? 132 : 180) * 0.56, height: (compact ? 132 : 180) * 0.56)
+				}
 				VStack(alignment: .leading, spacing: 10) {
 					Text(lesson.title)
 						.font(.system(size: compact ? 20 : 23, weight: .semibold))
@@ -150,7 +153,7 @@ struct GazeExpressionGuide: View {
 					: tr("Just a demonstration · Camera off", "仅为演示 · 摄像头关闭"))
 					.font(.caption).foregroundStyle(.secondary)
 				InfoButton(title: tr("A preview, not a face check", "这是预览，不是人脸验证")) {
-					Text(tr("Your camera stays off here. During a real check, only copy the movement Gaze asks for—not its idle glances or the nod after a smile.",
+					Text(tr("Your camera stays off here. During a real check, only copy the movement Gaze asks for, not its idle glances or the nod after a smile.",
 						"这里不会开启摄像头。真正验证时，只需模仿 Gaze 要求的动作，不用学它随意的目光，也不用学微笑后的点头。"))
 					Text(tr("These use Gaze’s real animations. Results repeat at a gentler pace here so you can learn them. macOS still handles unlocking; a preview never unlocks anything.",
 						"这些是 Gaze 的真实动画。这里的表情会以更慢的节奏循环，方便你熟悉。解锁仍由 macOS 处理；预览不会解锁任何东西。"))
@@ -160,18 +163,24 @@ struct GazeExpressionGuide: View {
 		.frame(maxWidth: 480)
 	}
 
+	/// The same clear glass menu as every other dropdown, its three kinds split by hairlines:
+	/// waiting, the movement prompts, the results.
 	private var lessonMenu: some View {
-		Menu {
-			Section(header: Text(tr("Waiting", "等待"))) { choices([.waiting, .scanning]) }
-			Section(header: Text(tr("Movement prompts", "动作提示"))) { choices([.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight]) }
-			Section(header: Text(tr("Results", "结果"))) { choices([.success, .retry]) }
+		GlassMenuButton(title: tr("Choose an expression", "选择表情"), value: lesson.title) {
+			let groups: [[GazeExpressionLesson]] = [[.waiting, .scanning],
+				[.turnLeft, .turnRight, .nod, .blink, .openMouth, .followLight], [.success, .retry]]
+			return groups.enumerated().flatMap { group, items in
+				items.enumerated().map { index, item in
+					GlassMenuItem(id: item.index, title: item.title, isChosen: item == lesson,
+						startsGroup: group > 0 && index == 0) { select(item) }
+				}
+			}
 		} label: {
 			Text(tr("\(lesson.index + 1) of \(GazeExpressionLesson.allCases.count)",
 				"第 \(lesson.index + 1) 个，共 \(GazeExpressionLesson.allCases.count) 个"))
 				.font(.system(size: 12, weight: .medium)).monospacedDigit()
 				.padding(.horizontal, 6)
 		}
-		.menuStyle(.button)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.capsule)
 		.controlSize(.large)
@@ -225,19 +234,17 @@ struct SetupMeetGazeStep: View {
 	}
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: LocalizedStringKey(tr("Continue Setup", "继续设置")),
 			finishButtonTitle: LocalizedStringKey(tr("Continue Setup", "继续设置")),
 			onFinish: onContinue,
 			onClose: onClose,
-			pageMedia: { _ in AnyView(lessonMedia) },
-			mediaHeight: 400,
+			sceneHeight: 400,
+			pageMedia: { _ in AnyView(lessonMedia.padding(.horizontal, 48)) },
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 
 	private var lessonMedia: some View {

@@ -17,7 +17,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.12</string>
+	<string>0.1.13</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -30,11 +30,15 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>13</string>
+	<string>14</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocationUsageDescription</key>
+	<string>Places uses your location, and the name of your Wi-Fi network, so Gaze unlocks only where you trust. Your location never leaves this Mac.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Places uses your location, and the name of your Wi-Fi network, so Gaze unlocks only where you trust. Your location never leaves this Mac.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Gaze uses the camera to enroll your face and to recognize you when your Mac is locked. Images are matched on-device and never leave this Mac.</string>
 	<key>NSHighResolutionCapable</key>

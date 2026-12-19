@@ -44,11 +44,9 @@ actor UnlockFrameEvaluator {
 	/// reset per unlock attempt (fresh evaluator) or on an explicit `resetSpoofCues`.
 	private var bezelCue = DeviceBezelGate()
 	private var glareCue = GlareCue()
-	/// Frames in this scan the classifier called a spoof. Its score swings from frame to
-	/// frame on a real face (Owen's rejected lock-screen photos scored 0.00 to 0.65 while
-	/// a single spiking frame rejected the attempt), so like the cues it needs several
-	/// frames before it rejects. A frame it flags is still never used for a match.
-	private var classifierSpoofFrames = 0
+	/// Frames in this scan the classifier called a spoof. Counted for the log; it no longer
+	/// decides anything (see `denyChecked`).
+	private(set) var classifierSpoofFrames = 0
 	static let classifierFireFrames = 3
 	private let matcher: FaceTemplateMatcher
 
@@ -114,19 +112,19 @@ actor UnlockFrameEvaluator {
 		return Result(matched: false, score: best.score, face: nil, spoofDecision: nil)
 	}
 
-	/// The classifier verdict plus the passive deny cues. The cues run only on frames
-	/// the classifier already calls live, with anti-spoof always on, and can only turn
-	/// a live frame into a spoof rejection — never the reverse.
+	/// The passive deny cues, on every frame. The classifier still has to run (a missing model
+	/// or failed inference fails closed, as before) but its verdict no longer refuses anyone:
+	/// against a plain wall it called the owner a photo within a few frames, every time, and on
+	/// his camera it caught about one fake in nine. A photo is caught by the movement instead,
+	/// where the background beside the head has to stay put (`BackgroundMotionCheck`). Its
+	/// doubts are counted, for the log only.
+	///
+	/// The cues can only turn a live frame into a refusal, never the reverse.
 	private func denyChecked(_ sample: FaceSample) -> AntiSpoofGate.Decision? {
-		guard let decision = antiSpoof?.evaluate(sample) else { return nil }
-		if case .spoof(_, let score) = decision {
-			classifierSpoofFrames += 1
-			return classifierSpoofFrames >= Self.classifierFireFrames ? decision : .suspect(score: score)
-		}
-		guard case .live = decision else { return decision }
-		// An isolated suspect between live frames decays, so only a cluster of
-		// suspect frames reaches `classifierFireFrames` and rejects.
-		classifierSpoofFrames = max(0, classifierSpoofFrames - 1)
+		guard let verdict = antiSpoof?.evaluate(sample) else { return nil }
+		if case .unavailable = verdict { return verdict }
+		if case .spoof = verdict { classifierSpoofFrames += 1 }
+		let decision = AntiSpoofGate.Decision.live
 		// Same 2.7x context crop the learned detector sees (224 px, the Spoof
 		// model's input side); the face box is mapped from the same geometry.
 		let side = 224

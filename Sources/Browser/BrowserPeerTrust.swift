@@ -41,7 +41,9 @@ enum BrowserPeerTrust {
 			("com.browseros.BrowserClaw", "8YMKWU47S5"),
 			("com.google.Chrome", "EQHXZ8M8AV"),
 			("com.microsoft.edgemac", "UBF8T346G9"),
-			("com.brave.Browser", "KL8N8XSYF4")
+			("com.brave.Browser", "KL8N8XSYF4"),
+			("at.studio.AsideBrowser", "8CPD4K4TBB"),
+			("studio.lustral.browser", "HC9H2R7Z77")
 		]
 		let alternatives = browsers.map { identifier, team in
 			"((identifier \"\(identifier)\" or identifier \"\(identifier).helper\") and certificate leaf[subject.OU] = \"\(team)\")"

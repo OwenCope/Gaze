@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Compact visual choices for the Appearance theme row.
+/// The theme choices, each shown as the settings window wearing it.
 ///
-/// Each option is a schematic miniature of the same simplified settings window
-/// (a top bar and two rows), not a screenshot. The parent owns the value through
-/// `selection`; this view only assigns it on button activation.
+/// Auto is the light and the dark one together, split along a 45° line. The parent owns the
+/// value through `selection`; this view only assigns it on button activation.
 struct ThemePreviewPicker: View {
 	@Binding var selection: Preferences.AppTheme
 
@@ -12,21 +11,23 @@ struct ThemePreviewPicker: View {
 		_selection = selection
 	}
 
-	private let columns = [GridItem(.adaptive(minimum: 112), spacing: 12)]
+	private static let order: [Preferences.AppTheme] = [.light, .dark, .system]
 
 	var body: some View {
-		LazyVGrid(columns: columns, spacing: 12) {
-			ForEach(Preferences.AppTheme.allCases, id: \.self) { theme in
+		HStack(spacing: 14) {
+			ForEach(Self.order, id: \.self) { theme in
 				let isSelected = theme == selection
 				Button { selection = theme } label: {
-					VStack(spacing: 5) {
+					VStack(spacing: 7) {
 						ThemePreviewThumbnail(theme: theme, isSelected: isSelected)
 						Text(theme.title)
-							.font(Typography.control)
+							.font(Typography.control.weight(isSelected ? .semibold : .regular))
 							.foregroundStyle(isSelected ? Theme.label : Theme.secondaryLabel)
-							.multilineTextAlignment(.center)
+							.lineLimit(1)
+							.minimumScaleFactor(0.85)
 					}
-					.frame(minWidth: 104)
+					.frame(maxWidth: .infinity)
+					.contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
 				.accessibilityLabel(theme.title)
@@ -36,71 +37,96 @@ struct ThemePreviewPicker: View {
 	}
 }
 
-/// A schematic settings-window miniature in fixed colours, so each preview shows
-/// its own theme regardless of the appearance the Settings window is drawn in.
+/// The real Settings window, photographed in each theme.
 private struct ThemePreviewThumbnail: View {
 	let theme: Preferences.AppTheme
 	let isSelected: Bool
+	@Environment(\.concentricCorners) private var concentric
+
+	private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.thumbnailRadius(concentric), style: .continuous) }
 
 	var body: some View {
 		preview
-			.frame(width: 104, height: 56)
-			.clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+			.aspectRatio(8 / 5, contentMode: .fit)
+			.clipShape(shape)
+			.padding(4)
 			.overlay {
-				RoundedRectangle(cornerRadius: 8, style: .continuous)
-					.strokeBorder(
-						isSelected ? Color.accentColor : Theme.separator,
-						lineWidth: isSelected ? 2 : 1)
+				RoundedRectangle(cornerRadius: Theme.thumbnailRingRadius(concentric), style: .continuous)
+					.strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2.5)
 			}
 			.accessibilityHidden(true)
 	}
 
-	@ViewBuilder
-	private var preview: some View {
+	@ViewBuilder private var preview: some View {
 		switch theme {
+		case .light: ThemePicture(dark: false)
+		case .dark: ThemePicture(dark: true)
 		case .system:
-			HStack(spacing: 0) {
-				miniWindow(
-					ground: Color(white: 0.92), bar: .white,
-					row: .white, label: .black.opacity(0.65))
-				miniWindow(
-					ground: Color(white: 0.07), bar: Color(white: 0.10),
-					row: Color(white: 0.14), label: .white.opacity(0.75))
+			ThemePicture(dark: false).overlay { ThemePicture(dark: true).mask { DiagonalHalf() } }
+		}
+	}
+}
+
+///
+/// The window is a photograph with its glass left clear. The desktop under it is the one on this
+/// Mac: sharp around the window, blurred where the sidebar's glass lies over it.
+private struct ThemePicture: View {
+	let dark: Bool
+	@State private var desktop = DesktopWallpaper.shared
+
+	private static let windows: [Bool: NSImage] = Dictionary(uniqueKeysWithValues: [false, true].compactMap { dark in
+		Bundle.main.url(forResource: dark ? "theme-dark" : "theme-light", withExtension: "png", subdirectory: "Art")
+			.flatMap(NSImage.init(contentsOf:)).map { (dark, $0) }
+	})
+
+	/// The picture is 640 by 400. Its window starts at 70, 58 and runs off the other two sides.
+	private static let width: CGFloat = 640
+	private static let corner = CGPoint(x: 70, y: 58)
+	/// The window's corner in the picture, drawn here as the edge of the glass over the desk, so
+	/// it follows Concentric corners with the real window: its 32 points, or the plain 18.
+	private static var radius: CGFloat { 42 * Theme.windowRadius / 32 }
+
+	var body: some View {
+		GeometryReader { proxy in
+			let k = proxy.size.width / Self.width
+			ZStack(alignment: .topLeading) {
+				desk(proxy.size)
+				desk(proxy.size)
+					.blur(radius: 26 * k, opaque: true)
+					.mask(alignment: .topLeading) {
+						RoundedRectangle(cornerRadius: Self.radius * k, style: .continuous)
+							.frame(width: proxy.size.width * 1.5, height: proxy.size.height * 1.5)
+							.offset(x: Self.corner.x * k, y: Self.corner.y * k)
+					}
+				if let window = Self.windows[dark] {
+					Image(nsImage: window).resizable().interpolation(.high)
+				}
 			}
-		case .light:
-			miniWindow(
-				ground: Color(white: 0.92), bar: .white,
-				row: .white, label: .black.opacity(0.65))
-		case .dark:
-			miniWindow(
-				ground: Color(white: 0.07), bar: Color(white: 0.10),
-				row: Color(white: 0.14), label: .white.opacity(0.75))
-		case .glass:
-			miniWindow(
-				ground: Color(white: 0.28), bar: .white.opacity(0.35),
-				row: Color(white: 0.22).opacity(0.82), label: .white.opacity(0.8))
+			.frame(width: proxy.size.width, height: proxy.size.height)
+			.clipped()
 		}
 	}
 
-	private func miniWindow(ground: Color, bar: Color, row: Color, label: Color) -> some View {
-		VStack(spacing: 4) {
-			RoundedRectangle(cornerRadius: 2, style: .continuous)
-				.fill(bar)
-				.frame(height: 8)
-			ForEach(0..<2, id: \.self) { _ in
-				RoundedRectangle(cornerRadius: 3, style: .continuous)
-					.fill(row)
-					.frame(height: 12)
-					.overlay(alignment: .leading) {
-						RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-							.fill(label)
-							.frame(width: 30, height: 4)
-							.padding(.leading, 6)
-					}
-			}
+	@ViewBuilder private func desk(_ size: CGSize) -> some View {
+		if let tile = dark ? desktop.darkTile : desktop.lightTile {
+			Image(nsImage: tile).resizable().interpolation(.high).scaledToFill()
+				.frame(width: size.width, height: size.height).clipped()
+		} else {
+			Color(white: dark ? 0.16 : 0.82)
 		}
-		.padding(6)
-		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.background(ground)
+	}
+}
+
+/// Everything below and right of a 45° line through the middle.
+private struct DiagonalHalf: Shape {
+	func path(in rect: CGRect) -> Path {
+		let reach = rect.height / 2
+		return Path { path in
+			path.move(to: CGPoint(x: rect.midX + reach, y: rect.minY))
+			path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+			path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+			path.addLine(to: CGPoint(x: rect.midX - reach, y: rect.maxY))
+			path.closeSubpath()
+		}
 	}
 }

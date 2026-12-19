@@ -55,6 +55,12 @@ final class AppLockWatcher {
 		return shield
 	}
 
+	/// An app stopped being frontmost, so a time-based or per-switch lock starts now.
+	/// A shield that was covering it is removed by the shield itself.
+	func appDidDeactivate(bundleID: String, now: Date = Date()) {
+		machine.appDidResign(bundleID, now: now)
+	}
+
 	// MARK: - Watching
 
 	func start() {
@@ -68,6 +74,14 @@ final class AppLockWatcher {
 			) { [weak self] note in
 				guard let bundleID = Self.bundleID(from: note) else { return }
 				_ = self?.appDidActivate(bundleID: bundleID)
+			})
+		observers.append(
+			workspace.addObserver(
+				forName: NSWorkspace.didDeactivateApplicationNotification, object: nil,
+				queue: .main
+			) { [weak self] note in
+				guard let bundleID = Self.bundleID(from: note) else { return }
+				self?.appDidDeactivate(bundleID: bundleID)
 			})
 		observers.append(
 			workspace.addObserver(
@@ -110,6 +124,11 @@ final class AppLockWatcher {
 			) { [weak self] _ in
 				self?.machine.screenDidLock()
 			})
+		// App Lock may be turned on while a locked app is already in front. Cover it
+		// now instead of waiting for it to be activated again.
+		if let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
+			_ = appDidActivate(bundleID: frontmost)
+		}
 	}
 
 	func stop() {

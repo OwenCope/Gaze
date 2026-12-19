@@ -4,7 +4,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="$(mktemp -d "$ROOT/build/onboarding-checks.XXXXXX")"
 source "$ROOT/Tools/Scripts/toolchain.sh"
 require_toolchain
-SDK="$(oldest_usable_sdk | awk '{print $1}')"
+SDK="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 APP="$BUILD/Gaze Onboarding Review.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
@@ -13,11 +13,14 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Tests/Onboarding/OnboardingTests.swift" \
 	"$ROOT/Tests/Onboarding/LessonMotionTests.swift" \
 	"$ROOT/Tests/Support/PreviewPreferences.swift" \
+	"$ROOT/Sources/App/GlassMenu.swift" \
 	"$ROOT/Sources/App/Theme.swift" \
 	"$ROOT/Sources/App/DesktopWallpaper.swift" \
 	"$ROOT/Sources/LockScreen/GazeFaceMark.swift" \
 	"$ROOT/Sources/LockScreen/NotchCapsule.swift" \
+	"$ROOT/Sources/LockScreen/NotchMetrics.swift" \
 	"$ROOT/Sources/LockScreen/WallpaperGlass.swift" \
+	"$ROOT/Sources/LockScreen/LiveGlass.swift" \
 	"$ROOT/Sources/LockScreen/NativeUnlockAnimation.swift" \
 	"$ROOT/Sources/LockScreen/NativeMovementMark.swift" \
 	"$ROOT/Sources/LockScreen/LockPanelPreview.swift" \
@@ -29,7 +32,6 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Sources/Setup/SetupRequest.swift" \
 	"$ROOT/Sources/Setup/SetupMeetGazeStep.swift" \
 	"$ROOT/Sources/Setup/GazeLessonAnimation.swift" \
-	"$ROOT/Sources/Setup/GazePeekingCompanion.swift" \
 	"$ROOT/Sources/Setup/SetupBackdrop.swift" \
 	"$ROOT/Sources/Setup/SetupScaffold.swift" \
 "$ROOT/Sources/Setup/SetupAccessibilityDemo.swift" \
@@ -38,14 +40,16 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Sources/Setup/SetupMark.swift" \
 	"$ROOT/Sources/Setup/SetupWelcomeStep.swift" \
 	"$ROOT/Sources/Setup/GazeWelcomeTour.swift" \
+	"$ROOT/Sources/Setup/GazeIntro.swift" \
+	"$ROOT/Sources/Recognition/MacAccount.swift" \
 	"$ROOT/Sources/Setup/GazeTourSizing.swift" \
 	"$ROOT/Sources/Setup/GazeMovementTour.swift" \
-	"$ROOT/Sources/Setup/GazeTourMovementPage.swift" \
-	"$ROOT/Sources/Setup/GazeTourUnlockDemo.swift" \
-	"$ROOT/Sources/Setup/GazeTourPrivacyDemo.swift" \
-	"$ROOT/Sources/Setup/GazeTourChoiceDemo.swift" \
-	"$ROOT/Sources/Setup/GazeTourAppLockDemo.swift" \
-	"$ROOT/Sources/Setup/GazeLookingCompanion.swift" \
+	"$ROOT/Sources/Setup/GazeTourCard.swift" \
+	"$ROOT/Sources/Setup/GazeTourScenes.swift" \
+	"$ROOT/Sources/App/PlaceMapArt.swift" \
+	"$ROOT/Sources/Setup/GazeDevice.swift" \
+	"$ROOT/Sources/App/GazeTile.swift" \
+	"$ROOT/Sources/LockScreen/NotchPreviewCanvas.swift" \
 	"$ROOT/ThirdParty/TourKit/TourKit.swift" \
 	"$ROOT/Sources/Setup/SetupHowStep.swift" \
 	"$ROOT/Sources/Setup/SetupCaptureStep.swift" \
@@ -55,7 +59,9 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Sources/Setup/SetupDoneStep.swift" \
 	"$ROOT/Tests/Support/CompanionCapture.swift" \
 	-o "$APP/Contents/MacOS/OnboardingReview"
-cp "$ROOT/build/Gaze.app/Contents/Resources/AppIcon.icns" "$APP/Contents/Resources/"
+# Whichever build is here. The icon is only for looking at; a checkout with none still tests.
+ICON="$(ls -t "$ROOT"/build/Gaze.app/Contents/Resources/AppIcon.icns "$ROOT"/build/*/Gaze.app/Contents/Resources/AppIcon.icns 2>/dev/null | head -1 || true)"
+if [ -n "$ICON" ]; then cp "$ICON" "$APP/Contents/Resources/"; fi
 mkdir -p "$APP/Contents/Resources/Art"
 for artwork in tour-recognition tour-privacy how-unlock tour-practice how-keychain tour-rounded-recognition tour-rounded-privacy tour-rounded-unlock tour-rounded-practice tour-rounded-keychain onboarding-recognition onboarding-local onboarding-unlock onboarding-choice onboarding-success onboarding-failure movement-left movement-right movement-nod movement-blink movement-mouth; do
 	cp "$ROOT/Resources/Art/$artwork.png" "$APP/Contents/Resources/Art/"

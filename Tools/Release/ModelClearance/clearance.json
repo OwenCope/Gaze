@@ -293,6 +293,136 @@
             "sha256": "ac28024feb941fe1d845ffc40cff432c8813ead4c7583592ce56cc69ac769968"
           },
           {
+            "path": "Resources/Art/settings-about-dark.png",
+            "bytes": 11018,
+            "sha256": "ed5909129134bd77b835b863a9b263e7ff89ebcbac57c8b9d3ba10fbb9e91ae9"
+          },
+          {
+            "path": "Resources/Art/settings-about-clear-dark.png",
+            "bytes": 7705,
+            "sha256": "725ae929664781c09ef1952eb0e93f992dc84b4be9ee191405e761e6ae104ed0"
+          },
+          {
+            "path": "Resources/Art/settings-about-clear-light.png",
+            "bytes": 7669,
+            "sha256": "4900566e931b17dcb457a32c4c4448b17f2afa691fa18a68e264c8353608f805"
+          },
+          {
+            "path": "Resources/Art/settings-about-default.png",
+            "bytes": 11130,
+            "sha256": "7e99ef062f6040da1fcf097325199423b1581d81360496981df87084559c2aa0"
+          },
+          {
+            "path": "Resources/Art/settings-apps-dark.png",
+            "bytes": 12019,
+            "sha256": "667a98ddc5b4fe967990b7e1506b7ae4d2600c47b8a86979a67e9297aabd693c"
+          },
+          {
+            "path": "Resources/Art/settings-apps-clear-dark.png",
+            "bytes": 8246,
+            "sha256": "777ff3f63a215649968e7d28afd551ea22a5dea68993387369ba853bbf7d3f9b"
+          },
+          {
+            "path": "Resources/Art/settings-apps-clear-light.png",
+            "bytes": 7895,
+            "sha256": "2930fcf0fe5f87b9e5756132b9a14be14b554a388139cf9bc2df1f19077d0710"
+          },
+          {
+            "path": "Resources/Art/settings-apps-default.png",
+            "bytes": 10678,
+            "sha256": "348ad7772bbd2c61cf7a359827413a44f2aaf0cd313854d4e5426eb4c4820148"
+          },
+          {
+            "path": "Resources/Art/settings-face-dark.png",
+            "bytes": 11539,
+            "sha256": "1703376e5e6ad18da4f0509b13a0344956b13308fa0f6a5e9c2b3ebfe84d6228"
+          },
+          {
+            "path": "Resources/Art/settings-face-clear-dark.png",
+            "bytes": 9454,
+            "sha256": "6c84de45a9d0c432b7928d017ada1f05680b8aa2e2b898f7bf5c92c71b9ee0e6"
+          },
+          {
+            "path": "Resources/Art/settings-face-clear-light.png",
+            "bytes": 8954,
+            "sha256": "faaa1125647331536b6dbc82bc0280f71155658f7b847417681464d2e5e558cd"
+          },
+          {
+            "path": "Resources/Art/settings-face-default.png",
+            "bytes": 10553,
+            "sha256": "f3aef951710f2b1c0e7237e47b7b836925a4223d9c3f93366aee34f2c393ed5a"
+          },
+          {
+            "path": "Resources/Art/settings-general-dark.png",
+            "bytes": 11538,
+            "sha256": "23853bbcf24da5effa8e318e850eef9b5d0721653ebd611a3f9b5926e4d0f461"
+          },
+          {
+            "path": "Resources/Art/settings-general-clear-dark.png",
+            "bytes": 8909,
+            "sha256": "2c9d23de656d4acc82f9383ea3b7ed187014ba6699fc8be5db16689f71b370de"
+          },
+          {
+            "path": "Resources/Art/settings-general-clear-light.png",
+            "bytes": 8525,
+            "sha256": "6614c797489e1c2f71edacd5714aee80c069360e3c39263105c9a0302d64f4e8"
+          },
+          {
+            "path": "Resources/Art/settings-general-default.png",
+            "bytes": 11738,
+            "sha256": "636ce0b9b9c70568aa3c4d53473c3b9c71eb87951e352d00ba35680b4b8fbeee"
+          },
+          {
+            "path": "Resources/Art/settings-notch-dark.png",
+            "bytes": 10085,
+            "sha256": "cf5b73207298ce53c8b24926ec151e10fb1303fcc8effd3aa4daaa96a2eac68f"
+          },
+          {
+            "path": "Resources/Art/settings-notch-clear-dark.png",
+            "bytes": 7949,
+            "sha256": "e261c501cdede67d92da8a463914ddc18c4d02068d15a47287f95b0b24328dc7"
+          },
+          {
+            "path": "Resources/Art/settings-notch-clear-light.png",
+            "bytes": 7672,
+            "sha256": "a554bc81194867ca19a8e4dc4360ba6ba2956676500d990ac4d57d116040c3a0"
+          },
+          {
+            "path": "Resources/Art/settings-notch-default.png",
+            "bytes": 10045,
+            "sha256": "df257b9fc687bf8bb888739fe4d5dca985ec4ffd6c9cfc9ff8544e92a80da544"
+          },
+          {
+            "path": "Resources/Art/settings-security-dark.png",
+            "bytes": 10391,
+            "sha256": "b512b996e5958bea2e07523de0f4e450f3f3a471ab5ad234efb8c324bdc5da67"
+          },
+          {
+            "path": "Resources/Art/theme-dark.png",
+            "bytes": 82264,
+            "sha256": "0d0a7d24356f6cb7407b38e77b720b04c58b708593d580ea44b8e8d3b0eac9c6"
+          },
+          {
+            "path": "Resources/Art/theme-light.png",
+            "bytes": 83025,
+            "sha256": "15895ca9068cbb0f219e201919725474f26df618a916e4c59b1bab99febe7a17"
+          },
+          {
+            "path": "Resources/Art/settings-security-clear-dark.png",
+            "bytes": 6856,
+            "sha256": "85bcd5fd19a3f3fecf634b2bd0a1c726eb10a0cf859d67bcdd9df2fd9ce4114f"
+          },
+          {
+            "path": "Resources/Art/settings-security-clear-light.png",
+            "bytes": 6763,
+            "sha256": "7d5960bd60ca17603dad1af16872b2606767a31e3226524c15c1311c9e41af1f"
+          },
+          {
+            "path": "Resources/Art/settings-security-default.png",
+            "bytes": 9823,
+            "sha256": "9872828b7b5c99c5709a741c5c056e69849e3891dd922cc389605e9603cd0022"
+          },
+          {
             "path": "Resources/Art/tour-backdrop.png",
             "bytes": 364274,
             "sha256": "28533475edd797ac805190f3158ab0bccc6bc6393bd9a830fce058b25cf01a15"
@@ -405,7 +535,7 @@
         ]
       },
       "provenance": {
-        "summary": "Existing screenshots and derivative rounded assets are documented in the referenced provenance manifests. tour-general/notch/unlock/security.png are cropped photographs of the app's own Settings views produced by Tools/ProductCapture/export-tour-shots.py; the manifest's nativeSHA256 values match the bytes recorded here. tour-how-unlock.png is rendered from app code and lockscreen-base.png by Tools/OnboardingArt/render-unlock-tour.sh. These records identify sources and bytes; they do not establish redistribution grants. Owner confirms (2026-09-20, release-clearance session) first-party authorship of five files — tour-general.png, tour-how-unlock.png, tour-notch.png, tour-security.png, tour-unlock.png — as screenshots/renders of their own machine and app with no third-party content; owner confirms (2026-09-21, release-clearance session) they created 28 of the 30 files themselves, screenshots and renders of their own machine and app with no third-party content. The two exceptions are NOT first-party and NOT cleared: Resources/Art/backdrop.png and Resources/Art/lockscreen-base.png are a widely-used wallpaper the owner did not create, of unestablished provenance; the owner knowingly accepts the risk of redistributing them, including in a public repository, carried in the owner's name. Owner decision (2026-09-27, 0.1.1 release): tour images re-encoded at smaller sizes and re-recorded by bytes; Resources/Art/tour-backdrop.png, the backdrop behind the setup and tour cards, is recorded like backdrop.png as a wallpaper the owner did not create, of unestablished provenance, shipped as a known accepted risk carried in the owner's name. Resources/Art/setup-camera-prompt.png (2026-09-27) is a screenshot taken by the owner on their own Mac of macOS's camera permission prompt for Gaze, shown in setup so the page matches what the user will see. Resources/Art/setup-accessibility.png (2026-09-27) is the owner's own screenshot of System Settings on their Mac, with the list of other apps removed. Resources/Art/setup-password.png (2026-09-27) is the owner's screenshot of Gaze's own Settings Unlocking section.",
+        "summary": "The settings-*.png sidebar icons are original geometric artwork rendered in light and dark with Icon Composer on 2026-12-14. Existing screenshots and derivative rounded assets are documented in the referenced provenance manifests. tour-general/notch/unlock/security.png are cropped photographs of the app's own Settings views produced by Tools/ProductCapture/export-tour-shots.py; the manifest's nativeSHA256 values match the bytes recorded here. tour-how-unlock.png is rendered from app code and lockscreen-base.png by Tools/OnboardingArt/render-unlock-tour.sh. These records identify sources and bytes; they do not establish redistribution grants. Owner confirms (2026-09-20, release-clearance session) first-party authorship of five files — tour-general.png, tour-how-unlock.png, tour-notch.png, tour-security.png, tour-unlock.png — as screenshots/renders of their own machine and app with no third-party content; owner confirms (2026-09-21, release-clearance session) they created 28 of the 30 files themselves, screenshots and renders of their own machine and app with no third-party content. The two exceptions are NOT first-party and NOT cleared: Resources/Art/backdrop.png and Resources/Art/lockscreen-base.png are a widely-used wallpaper the owner did not create, of unestablished provenance; the owner knowingly accepts the risk of redistributing them, including in a public repository, carried in the owner's name. Owner decision (2026-09-27, 0.1.1 release): tour images re-encoded at smaller sizes and re-recorded by bytes; Resources/Art/tour-backdrop.png, the backdrop behind the setup and tour cards, is recorded like backdrop.png as a wallpaper the owner did not create, of unestablished provenance, shipped as a known accepted risk carried in the owner's name. Resources/Art/setup-camera-prompt.png (2026-09-27) is a screenshot taken by the owner on their own Mac of macOS's camera permission prompt for Gaze, shown in setup so the page matches what the user will see. Resources/Art/setup-accessibility.png (2026-09-27) is the owner's own screenshot of System Settings on their Mac, with the list of other apps removed. Resources/Art/setup-password.png (2026-09-27) is the owner's screenshot of Gaze's own Settings Unlocking section.",
         "evidenceRefs": [
           "build.sh:131-134",
           "Tools/OnboardingArt/manifest.json",

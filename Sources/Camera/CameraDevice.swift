@@ -37,10 +37,12 @@ enum CameraDevice {
 				return tr(
 					"“\(name)” is not the built-in camera. Gaze only trusts the camera built into this Mac.",
 					"“\(name)”不是内置摄像头。Gaze 只信任这台 Mac 内置的摄像头。")
-			case .deviceChanged(let expected, let found):
+			case .deviceChanged:
+				// Shown on the camera in the test window and in Settings: what to do, not the
+				// two device IDs, which mean nothing to anyone reading them there.
 				return tr(
-					"The camera changed since you enrolled (expected \(expected), found \(found)).",
-					"自录入以来摄像头已发生变化（预期 \(expected)，实际 \(found)）。")
+					"This isn't the camera your face was set up with. Add your face again with this one.",
+					"这不是录入面容时使用的摄像头。请用这个摄像头重新添加面容。")
 			}
 		}
 	}

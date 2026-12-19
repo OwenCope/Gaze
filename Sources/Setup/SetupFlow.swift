@@ -170,15 +170,12 @@ struct SetupFlow: View {
 		// while the transition and the `step`-keyed animation below still slide with the flow.
 		.frame(minWidth: preferredWidth, idealWidth: preferredWidth, maxWidth: preferredWidth,
 			minHeight: preferredHeight, idealHeight: preferredHeight, maxHeight: preferredHeight)
+		// A plain window still keeps a title bar's height free at the top, which pushed the card
+		// down and cut its bottom corners off square.
+		.ignoresSafeArea()
 		.animation(.easeInOut(duration: 0.25), value: step)
-		.overlay {
-			if purpose == .addFace && step == .capture {
-				GazePeekingCompanion(isActive: model == nil || model?.phase == .positioning)
-			}
-		}
-		// Setup is designed dark only. Following a light system turned its text black
-		// on its own black ground.
-		.preferredColorScheme(.dark)
+		// Follows the app's theme: the picture at the top is dark either way, and the page under it
+		// is white or black to match.
 		.opacity(isReady ? 1 : 0)
 		// Back to the beginning every time the window is shown.
 		//

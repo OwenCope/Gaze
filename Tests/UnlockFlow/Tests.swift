@@ -246,6 +246,30 @@ enum UnlockFlowTests {
 		check(narrow.isReturningToRest, "narrow resting eyes closing counts as blink movement")
 		sample(narrow, eyes: 0.13)
 		check(narrow.isComplete, "narrow-eyed blink completes on reopening")
+		// A smile narrows the eyes. One wide frame must not lift the rest out of reach, and
+		// after a full blink, eyes back open in a smile are open.
+		let smiling = LivenessChallenge(action: .blink)
+		for _ in 0..<3 { sample(smiling, eyes: 0.3) }
+		sample(smiling, eyes: 0.46)
+		sample(smiling, eyes: 0.04)
+		check(smiling.isReturningToRest, "a full blink closes")
+		sample(smiling, eyes: 0.2)
+		check(smiling.isComplete, "reopening into a smile completes a full blink")
+		// A still face's jitter is no blink; a shallow close needs a real reopening.
+		let shallow = LivenessChallenge(action: .blink)
+		for _ in 0..<3 { sample(shallow, eyes: 0.3) }
+		for e: Float in [0.31, 0.29, 0.3, 0.32, 0.28, 0.3] { sample(shallow, eyes: e) }
+		check(!shallow.isReturningToRest && !shallow.isComplete, "jitter on open eyes is not a blink")
+		sample(shallow, eyes: 0.16)
+		check(shallow.isReturningToRest, "a close below 55% of rest counts as the blink's close")
+		sample(shallow, eyes: 0.2)
+		check(!shallow.isComplete, "barely parting after a shallow close is not reopening")
+		sample(shallow, eyes: 0.26)
+		check(shallow.isComplete, "reopening most of the way after a shallow close completes")
+		// A photograph: eyes that never close never blink, however long it is shown.
+		let photo = LivenessChallenge(action: .blink)
+		for i in 0..<60 { sample(photo, eyes: 0.3 + Float(i % 5) * 0.004) }
+		check(!photo.isReturningToRest && !photo.isComplete, "steady eyes never pass the blink")
 		nodAcceptance()
 		movementInterruptionGrace()
 		lookLeadIn()

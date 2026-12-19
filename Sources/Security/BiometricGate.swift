@@ -23,7 +23,10 @@ enum BiometricGate {
 		case replaceAutofillIdentity = "trust the selected application with a saved autofill password"
 		case toggleAppLock = "lock or unlock an app"
 		case changeAppLock = "change App Lock"
+		case openPasswords = "show your saved passwords"
+		case turnOnAutofill = "let your browser and apps ask for saved passwords"
 		case approveAdminPrompts = "fill administrator password prompts with your face"
+		case approveAutoFillPrompts = "approve Apple's password prompts with your face"
 		case approveSudo = "approve sudo in Terminal with your face"
 	}
 

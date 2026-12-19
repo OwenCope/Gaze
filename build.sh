@@ -405,6 +405,30 @@ xcrun clang -bundle -O2 -Wall -Werror "${PAM_ARCH_FLAGS[@]}" -isysroot "$SDK" \
 gaze_codesign --force --sign "$IDENTITY" "$STAGE/Contents/Resources/pam_gaze.so"
 echo "  ✓ pam_gaze.so"
 
+# Autofill's messenger, which a browser starts for Gaze's extension and nothing else, and
+# the extension itself, loaded into the browser from Gaze's resources. The messenger carries
+# one request to Gaze and back; Gaze checks its signature, so it is signed with its own
+# identifier below, before the app.
+echo "→ Building the Autofill messenger"
+HOST_DIR="$STAGE/Contents/Helpers"
+mkdir -p "$HOST_DIR"
+HOST_SOURCES=("$ROOT"/Sources/AutofillHost/*.swift "$ROOT/Sources/Browser/BrowserSocket.swift" "$ROOT/Sources/Browser/BrowserPeerTrust.swift"
+	"$ROOT/Sources/Browser/BrowserProtocol.swift" "$ROOT/Sources/Autofill/AutofillProtocol.swift" "$ROOT/Sources/Autofill/AutofillSite.swift"
+	"$ROOT/Sources/App/Localization.swift")
+host_slices=()
+for arch in $GAZE_ARCHS; do
+	slice="$STAGE_ROOT/GazeAutofillHost-$arch"
+	xcrun swiftc -O -module-name GazeAutofillHost \
+		-target "$arch-apple-macos${MIN_SDK_MAJOR}.0" -sdk "$SDK" \
+		${SDK_FLAGS[@]+"${SDK_FLAGS[@]}"} \
+		"${HOST_SOURCES[@]}" -o "$slice"
+	host_slices+=("$slice")
+done
+lipo -create -output "$HOST_DIR/GazeAutofillHost" "${host_slices[@]}"
+rm -rf "$STAGE/Contents/Resources/Autofill Extension"
+cp -R "$ROOT/Extension/Chromium" "$STAGE/Contents/Resources/Autofill Extension"
+echo "  ✓ GazeAutofillHost and the browser extension"
+
 # Shortcuts metadata, normally made by Xcode. Optional: a failure here only costs
 # the Shortcuts action, never the build.
 if [ -f "$STAGE_ROOT/Gaze.swiftconstvalues" ] && xcrun -f appintentsmetadataprocessor >/dev/null 2>&1; then
@@ -443,6 +467,10 @@ gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
 	--identifier com.gazeunlock.Gaze.Finder "$APPEX"
 
 codesign --verify --strict "$APPEX"
+
+gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
+	--identifier com.gazeunlock.Gaze.AutofillHost "$HOST_DIR/GazeAutofillHost"
+codesign --verify --strict "$HOST_DIR/GazeAutofillHost"
 
 gaze_codesign --force "${SIGNING_FLAGS[@]}" --sign "$IDENTITY" \
 	--entitlements "$ROOT/Resources/Gaze.entitlements" \

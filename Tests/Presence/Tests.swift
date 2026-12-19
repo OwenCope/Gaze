@@ -224,15 +224,27 @@ enum PresenceRegression {
 		try expect(!schedule.permits(idleSeconds: 19.999, at: start), "active input never opens the camera")
 		try expect(schedule.permits(idleSeconds: 20, at: start), "twenty seconds idle arms the first check")
 		schedule.finished(at: start)
-		for elapsed in [0, 5, 10, 20, 29] {
+		for elapsed in [0, 5, 10, 19] {
 			try expect(!schedule.permits(idleSeconds: 100, at: start.advanced(by: .seconds(elapsed))),
-				"idle reading does not restart camera within thirty seconds")
+				"idle reading does not restart camera within the wait interval")
 		}
-		try expect(schedule.permits(idleSeconds: 100, at: start.advanced(by: .seconds(30))), "retry opens after thirty seconds")
-		schedule.finished(at: start.advanced(by: .seconds(30)))
-		try expect(!schedule.permits(idleSeconds: 0, at: start.advanced(by: .seconds(31))), "new input suppresses and resets retry")
+		try expect(schedule.permits(idleSeconds: 100, at: start.advanced(by: .seconds(20))), "retry opens after the wait interval")
+		schedule.finished(at: start.advanced(by: .seconds(20)))
+		try expect(!schedule.permits(idleSeconds: 0, at: start.advanced(by: .seconds(21))), "new input suppresses and resets retry")
 		try expect(!schedule.permits(idleSeconds: 19, at: start.advanced(by: .seconds(50))), "new input gets the full idle wait")
 		try expect(schedule.permits(idleSeconds: 20, at: start.advanced(by: .seconds(51))), "fresh input restores normal arming after twenty seconds")
+
+		// A 120s wait loops every 120s while input stays idle.
+		var long = PresenceCheckSchedule()
+		try expect(long.permits(idleSeconds: 120, requiredIdle: 120, at: start), "120s idle arms the first check")
+		long.finished(at: start)
+		try expect(!long.permits(idleSeconds: 239, requiredIdle: 120, at: start.advanced(by: .seconds(119))),
+			"no retry before another 120s")
+		try expect(long.permits(idleSeconds: 240, requiredIdle: 120, at: start.advanced(by: .seconds(120))),
+			"retry opens after another 120s")
+		long.finished(at: start.advanced(by: .seconds(120)))
+		try expect(long.permits(idleSeconds: 360, requiredIdle: 120, at: start.advanced(by: .seconds(240))),
+			"the check keeps looping every 120s")
 		for invalid in [Double.nan, .infinity, -1] {
 			try expect(!schedule.permits(idleSeconds: invalid, at: start), "unknown input state refuses a camera check")
 		}

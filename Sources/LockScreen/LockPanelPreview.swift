@@ -32,7 +32,6 @@ enum LockPanelPreview {
 
 		let model = NotchCapsuleModel()
 		model.style = switch value(for: "--preview-style=") {
-		case "semi": .semiLiquidGlass
 		case "normal": .normal
 		default: .liquidGlass
 		}
@@ -45,7 +44,7 @@ enum LockPanelPreview {
 
 		let panelWidth = cutout * 1.56
 		let panelHeight = notchHeight
-			+ (model.shape == .island ? IslandMetrics.dropHeight(cutoutWidth: cutout) : 96)
+			+ (model.shape == .island ? DynamicIslandMetrics.dropHeight : 96)
 		let view = ZStack(alignment: .top) {
 			Image(decorative: wallpaper, scale: 1)
 				.resizable()

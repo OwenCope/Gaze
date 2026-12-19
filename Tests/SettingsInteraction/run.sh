@@ -11,6 +11,8 @@ mkdir -p "$APP/Contents/MacOS"
 python3 "$ROOT/Tests/SettingsInteraction/generate.py" "$OUTPUT/SettingsFixture.swift"
 xcrun swiftc -parse-as-library -target "$(host_target)" \
 	"$ROOT/Sources/App/Localization.swift" \
+    "$ROOT/Sources/App/GlassMenu.swift" \
+    "$ROOT/Sources/App/AppLockRing.swift" \
     "$ROOT/Sources/App/Theme.swift" \
     "$ROOT/Sources/Setup/SetupScaffold.swift" \
     "$ROOT/Sources/App/ReleaseNotesView.swift" \
@@ -19,6 +21,11 @@ xcrun swiftc -parse-as-library -target "$(host_target)" \
     "$ROOT/Sources/Setup/SetupControls.swift" \
     "$ROOT/ThirdParty/TourKit/TourKit.swift" \
     "$ROOT/Sources/Setup/GazeTourSizing.swift" \
+    "$ROOT/Sources/Setup/GazeTourCard.swift" \
+    "$ROOT/Sources/Setup/GazeIntro.swift" \
+    "$ROOT/Sources/Setup/SetupBackdrop.swift" \
+    "$ROOT/Sources/App/DesktopWallpaper.swift" \
+    "$ROOT/Sources/App/UpdatesCard.swift" \
     "$ROOT/Sources/Enrollment/EnrollmentRing.swift" \
     "$ROOT/Tests/Onboarding/Stubs.swift" \
     "$ROOT/Tests/SettingsInteraction/ServiceStubs.swift" \

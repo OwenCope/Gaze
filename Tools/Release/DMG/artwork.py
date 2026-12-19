@@ -1,4 +1,10 @@
-"""Gaze installer artwork, rendered at 1x and 2x.
+"""Gaze installer artwork, at 1x and 2x.
+
+Since 0.1.13 the window is the dune picture in `background-dunes@2x.png` (1440 x 920): the
+title and its Beta tag, a copy of Gaze's icon being dragged with the hand on it, a loop arrow
+towards Applications, pills under the two names, and the Open Anyway line at the foot. Finder
+draws the two real icons over it at `ICON_LOCATIONS`. The Pro Black field below is no longer
+used for the window; it is kept for `volume_icon` and as the earlier design.
 
 The top of a Mac screen on the Pro Black wallpaper, with Gaze's real panel
 hanging from the top edge. Below, the two icons are joined by a curved white
@@ -16,9 +22,10 @@ from pathlib import Path
 from typing import Optional
 import sys
 
-WINDOW_SIZE = (660, 420)
-ICON_LOCATIONS = {"Gaze.app": (178, 250), "Applications": (482, 250)}
+WINDOW_SIZE = (720, 460)
+ICON_LOCATIONS = {"Gaze.app": (194, 274), "Applications": (526, 274)}
 ICON_SIZE = 128
+DUNES = Path(__file__).resolve().parent / "background-dunes@2x.png"
 
 FONT = "/System/Library/Fonts/SFNS.ttf"
 CAPTION = "Drag Gaze to Applications"
@@ -212,7 +219,10 @@ def render(directory: Path):
     Image, ImageDraw, ImageFont = _pil()
     directory.mkdir(parents=True, exist_ok=True)
     width, height = WINDOW_SIZE
-    field = _field(Image, ImageDraw, ImageFont)
+    # The dune design; macOS does not switch DMG backgrounds by appearance, so dark is the same.
+    field = Image.open(DUNES).convert("RGB")
+    if field.size != (width * 2, height * 2):
+        raise RuntimeError(f"{DUNES.name} must be {width * 2} x {height * 2}, not {field.size}")
     for stem in ("background", "background-dark"):
         field.resize((width * 2, height * 2), Image.Resampling.LANCZOS).save(
             directory / f"{stem}@2x.png", dpi=(144, 144))

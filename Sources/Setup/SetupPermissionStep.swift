@@ -183,14 +183,13 @@ struct SetupPermissionContent: View {
 	}
 
 	var body: some View {
-		TourSlideshowView(
+		GazeTourCard(
 			pages: [page],
-			width: GazeTourSizing.panelWidth,
 			continueButtonTitle: "\(primaryTitle)",
 			finishButtonTitle: "\(primaryTitle)",
 			onFinish: primaryAction,
 			onClose: onClose ?? onSkip,
-			pageMedia: { _ in AnyView(SetupAccessibilityDemo(isReady: status.isReady)) },
+			pageMedia: { _ in AnyView(SetupAccessibilityDemo(isReady: status.isReady).padding(.horizontal, 60).padding(.top, 24)) },
 			pageAccessory: { _ in AnyView(statusBlock) },
 			secondaryButtonTitle: status.isReady ? nil
 				: LocalizedStringKey(showRelaunch
@@ -200,7 +199,6 @@ struct SetupPermissionContent: View {
 			footer: position.map { AnyView(SetupProgress(position: $0)) },
 			onBack: onBack
 		)
-		.frame(width: GazeTourSizing.panelWidth, height: GazeTourSizing.panelHeight)
 	}
 }
 

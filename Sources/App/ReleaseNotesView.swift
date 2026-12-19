@@ -5,7 +5,7 @@ struct ReleaseNotesView: View {
 	let markdown: String
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 7) {
 			ForEach(blocks.indices, id: \.self) { index in
 				blockView(blocks[index])
 			}
@@ -41,6 +41,12 @@ struct ReleaseNotesView: View {
 				continue
 			}
 			if line.isEmpty { continue }
+			// The page's own heading: its icon and download button are GitHub's, and the card
+			// already has both. The picture of what changed is worth keeping.
+			if let tag = Self.layoutTag(line) {
+				if tag == "img" || tag == "p", let picture = releasePicture(line) { result.append(picture) }
+				continue
+			}
 			if line == "## Install" || line.hasPrefix("## Install ") { break }
 			if line.hasPrefix("### ") {
 				result.append(.subhead(String(line.dropFirst(4))))
@@ -56,6 +62,20 @@ struct ReleaseNotesView: View {
 		}
 		if inCode, !code.isEmpty { result.append(.code(code.joined(separator: "\n"))) }
 		return result
+	}
+
+	/// The HTML element a line starts with, for the few that only lay out a release page.
+	private static func layoutTag(_ line: String) -> String? {
+		guard let match = line.wholeMatch(of: #/</?(div|p|img|h1|br|a)\b.*/#) else { return nil }
+		return String(match.1)
+	}
+
+	private func releasePicture(_ line: String) -> Block? {
+		guard let source = line.firstMatch(of: #/<img[^>]*src="([^"]+)"/#), source.1.hasPrefix("https://raw.githubusercontent.com/OwenCope/Gaze/"),
+			source.1.contains("/release-"), let url = URL(string: String(source.1))
+		else { return nil }
+		let alt = line.firstMatch(of: #/alt="([^"]*)"/#).map { String($0.1) } ?? ""
+		return .image(alt: alt, url: url)
 	}
 
 	private func parseImage(_ line: String) -> Block? {
@@ -74,19 +94,24 @@ struct ReleaseNotesView: View {
 		switch block {
 		case .headline(let text):
 			styledLine(text)
-				.font(.headline)
+				.font(.title3.weight(.bold))
+				.foregroundStyle(Theme.label)
 		case .subhead(let text):
 			styledLine(text)
-				.font(.subheadline.weight(.semibold))
-				.padding(.top, 4)
+				.font(Typography.row.weight(.semibold))
+				.foregroundStyle(Theme.label)
+				.padding(.top, 8)
 		case .bullet(let text):
-			HStack(alignment: .top, spacing: 6) {
-				Text("•")
-					.font(Typography.detail)
-					.foregroundStyle(Theme.secondaryLabel)
+			HStack(alignment: .firstTextBaseline, spacing: 9) {
+				Circle()
+					.fill(Theme.secondaryLabel)
+					.frame(width: 4, height: 4)
+					.offset(y: -3)
+					.accessibilityHidden(true)
 				styledLine(text)
-					.font(Typography.detail)
+					.font(Typography.row)
 					.foregroundStyle(Theme.secondaryLabel)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 		case .code(let text):
 			Text(text)
@@ -96,16 +121,21 @@ struct ReleaseNotesView: View {
 				.background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)))
 		case .image(let alt, let url):
 			if let url {
-				AsyncImage(url: url) { image in
-					image.resizable().scaledToFit()
-				} placeholder: {
-					RoundedRectangle(cornerRadius: 10)
-						.fill(Color.secondary.opacity(0.12))
-						.frame(height: 120)
+				AsyncImage(url: url) { phase in
+					switch phase {
+					case .success(let image):
+						image.resizable().scaledToFit()
+							.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+							.padding(.bottom, 10)
+					// Offline, or the picture has gone: the words are enough without a grey box.
+					case .failure: EmptyView()
+					default:
+						RoundedRectangle(cornerRadius: 14, style: .continuous)
+							.fill(Color.secondary.opacity(0.12))
+							.frame(height: 120)
+					}
 				}
-				.scaledToFit()
 				.frame(maxWidth: .infinity)
-				.cornerRadius(10)
 				.accessibilityLabel(alt)
 			}
 		case .paragraph(let text):

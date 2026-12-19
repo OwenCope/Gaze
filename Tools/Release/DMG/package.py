@@ -2,9 +2,8 @@
 """Package an existing signed Gaze app with a Retina Finder background.
 
 Staged root shows exactly two icons -- Gaze.app left, Applications symlink
-right -- over the Pro Black supreme drag background (top dotted-pill motif
-with blue glow, bold double-chevron arrow + white "Drag Gaze to
-Applications" caption, graphite label lifts, cf. Glance/Aside/Atoll). LICENSE/README never ship
+right -- over the dune background from artwork.py (title with a Beta tag, a
+dragged copy of the icon under a hand, a loop arrow, pills under the names). LICENSE/README never ship
 at the root; if ever added they belong in a docs subfolder so the root
 still shows two icons."""
 
@@ -72,7 +71,7 @@ def verify_image(image, executable_hash):
                         raise RuntimeError(f"Wrong Finder position for {name}")
             background_image = mount / ".background.tiff"
             if not background_image.is_file() or background_image.stat().st_size == 0:
-                raise RuntimeError("Pro Black Retina background missing; refusing white fallback")
+                raise RuntimeError("Retina background missing; refusing white fallback")
         finally:
             if mounted:
                 run("/usr/bin/hdiutil", "detach", str(mount))
@@ -124,12 +123,11 @@ def main():
         parser.error(f"Output already exists; choose a fresh --output-dir: {image}")
     artwork_dir = output_dir / "artwork"
     render(artwork_dir)
-    # Retina source carries the Pro Black supreme art (motif + bold arrow +
-    # white caption); fail rather than shipping a white/empty fallback.
+    # The Retina dune art; fail rather than shipping a white/empty fallback.
     background = artwork_dir / "background.png"
     for candidate in (background, artwork_dir / "background.png"):
         if not candidate.is_file() or candidate.stat().st_size == 0:
-            raise RuntimeError(f"Pro Black background missing: {candidate}; refusing fallback")
+            raise RuntimeError(f"Background missing: {candidate}; refusing fallback")
     executable_hash = digest(binary)
 
     def check_copied_app(mount_point, _options):

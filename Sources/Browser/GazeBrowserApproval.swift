@@ -34,6 +34,28 @@ final class GazeBrowserApproval {
 			return request.response(operation: "status", error: readinessIssue)
 		}
 		try request.validateRequest(operation: "verify")
+		approvedIDs = approvedIDs.filter { $0.value.duration(to: .now) < BrowserRequestLease.lifetime }
+		guard approvedIDs[request.requestID] == nil else { throw BrowserBridgeError.cancelled }
+		var requestLease = BrowserRequestLease(request)
+		_ = try await faceCheck(origin: request.origin, title: tr("Approve with Gaze", "使用 Gaze 批准"),
+			stillWanted: { requestLease.permits(request) },
+			commit: {
+				guard requestLease.consume(request) else { return false }
+				approvedIDs[request.requestID] = .now
+				return true
+			})
+		return request.response(operation: "verified", approved: true)
+	}
+
+	/// The whole face check behind every browser request: the enrolled face held for two
+	/// seconds on the pinned camera, the photo check on every frame, then a movement. Any
+	/// gap, a changed face list, a lockout or a closed panel starts it over or ends it.
+	///
+	/// With `choices`, the person first picks which one (an account, for a site with several)
+	/// in Gaze's own panel; the index comes back. `commit` runs on success, before the lockout
+	/// is told: returning false refuses at the last moment.
+	func faceCheck(origin: BrowserOrigin, title: String, choices: [String] = [], alwaysAsk: Bool = false,
+		stillWanted: () -> Bool = { true }, commit: () -> Bool = { true }) async throws -> Int? {
 		guard !busy else { throw BrowserBridgeError.unavailable }
 		guard readinessIssue == nil, policyPermitsApproval,
 			UnlockGuard.embedderBlocker() == nil, store.isEnrolled, !store.isCorrupted,
@@ -45,23 +67,34 @@ final class GazeBrowserApproval {
 		guard detector.isActive else { throw BrowserBridgeError.unavailable }
 		busy = true
 		defer { busy = false; session.invalidate() }
-		lockout.recordFailure()
-		guard !lockout.isLockedOut else { throw BrowserBridgeError.unavailable }
 		let faceIDs = store.faces.filter(\.isEnabled).map(\.id)
-		approvedIDs = approvedIDs.filter { $0.value.duration(to: .now) < BrowserRequestLease.lifetime }
-		guard approvedIDs[request.requestID] == nil else { throw BrowserBridgeError.cancelled }
-		var requestLease = BrowserRequestLease(request)
 		let camera = CameraController()
-		let panel = BrowserGuidancePanel(origin: request.origin)
+		let panel = BrowserGuidancePanel(origin: origin, title: title, choices: choices)
 		session.onInvalidation = { camera.stop(); panel.close() }
 		defer { session.onInvalidation = nil; camera.stop(); panel.close() }
 		func current() -> Bool {
-			!Task.isCancelled && policyPermitsApproval && !Preferences.shared.isPaused && !captureWindowIsOpen && session.isValid && requestLease.permits(request)
+			!Task.isCancelled && policyPermitsApproval && !Preferences.shared.isPaused && !captureWindowIsOpen && session.isValid && stillWanted()
 				&& !store.isCorrupted && store.faces.filter(\.isEnabled).map(\.id) == faceIDs && store.pinnedCameraID == pinnedCamera
 				&& !lockout.isLockedOut
 		}
 		guard current() else { throw BrowserBridgeError.cancelled }
 		panel.show()
+		// Several accounts for the site: the person picks one in Gaze's panel, out of the page's
+		// reach, before the camera starts. No names ever go back to the page.
+		if choices.count > 1 || (alwaysAsk && !choices.isEmpty) {
+			panel.asks = true
+			let pickBy = ContinuousClock.now.advanced(by: .seconds(60))
+			while panel.chosen == nil {
+				try await Task.sleep(for: .milliseconds(50))
+				guard current(), !panel.cancelled, panel.isVisible, ContinuousClock.now < pickBy else { throw BrowserBridgeError.cancelled }
+			}
+		} else if !choices.isEmpty {
+			panel.chosen = 0
+		}
+		// Charged before the camera starts and paid back only on success, so walking away from
+		// a check part-way can never be a free try. Picking an account is not a try.
+		lockout.recordFailure()
+		guard !lockout.isLockedOut else { throw BrowserBridgeError.unavailable }
 		await camera.start(pinnedDeviceID: pinnedCamera)
 		guard current(), camera.state == .running, camera.boundDeviceID == pinnedCamera else { throw BrowserBridgeError.unavailable }
 		let evaluator = UnlockFrameEvaluator(embedder: store.embedder, faces: store.faces.filter(\.isEnabled), antiSpoof: detector)
@@ -130,11 +163,10 @@ final class GazeBrowserApproval {
 			guard held, gate.isVerified, current(), panel.isVisible, !panel.cancelled,
 				camera.evidenceContinuity.permits(continuity, at: .now),
 				capturedAt.duration(to: .now) <= CameraFrameLease.maximumAge else { throw BrowserBridgeError.cancelled }
-			guard requestLease.consume(request) else { throw BrowserBridgeError.cancelled }
-			approvedIDs[request.requestID] = .now
+			guard commit() else { throw BrowserBridgeError.cancelled }
 			lockout.recordSuccess()
 			guard !lockout.isLockedOut else { throw BrowserBridgeError.unavailable }
-			return request.response(operation: "verified", approved: true)
+			return panel.chosen
 		}
 		throw BrowserBridgeError.cancelled
 	}
@@ -164,12 +196,23 @@ final class GazeBrowserApproval {
 private final class BrowserGuidancePanel: ObservableObject {
 	@Published var motion: GazeFaceMotion = .scanning
 	@Published var cancelled = false
+	@Published var chosen: Int?
+	/// Shows the choices even when there is only one: a login saved for a related address is
+	/// never used without the person saying so.
+	var asks = false
 	let origin: BrowserOrigin
+	let title: String
+	let choices: [String]
 	private var window: NSPanel?
 	var isVisible: Bool { window?.isVisible == true && window?.occlusionState.contains(.visible) == true }
-	init(origin: BrowserOrigin) { self.origin = origin }
+	var height: CGFloat { choices.count > 1 || asks ? min(250 + CGFloat(choices.count) * 34, 430) : 250 }
+	init(origin: BrowserOrigin, title: String, choices: [String]) {
+		self.origin = origin
+		self.title = title
+		self.choices = choices
+	}
 	func show() {
-		let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: 250),
+		let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 330, height: height),
 			styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
 		panel.isOpaque = false
 		panel.backgroundColor = .clear
@@ -178,7 +221,7 @@ private final class BrowserGuidancePanel: ObservableObject {
 		panel.hasShadow = true
 		panel.contentView = NSHostingView(rootView: BrowserGuidanceView(model: self))
 		if let screen = NSScreen.main {
-			panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 165, y: screen.visibleFrame.maxY - 264))
+			panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 165, y: screen.visibleFrame.maxY - height - 14))
 		}
 		window = panel
 		panel.orderFrontRegardless()
@@ -188,14 +231,29 @@ private final class BrowserGuidancePanel: ObservableObject {
 
 private struct BrowserGuidanceView: View {
 	@ObservedObject var model: BrowserGuidancePanel
-	@Environment(\.colorScheme) private var colorScheme
 	var body: some View {
 		VStack(spacing: 12) {
-			Text(tr("Approve with Gaze", "使用 Gaze 批准")).font(.headline)
+			Text(model.title).font(.headline)
 			Text(model.origin.value).font(.caption).lineLimit(2).textSelection(.enabled)
-			GazeLessonAnimation(motion: model.motion, paused: false, material: colorScheme == .dark ? .ink : .charcoal).frame(width: 108, height: 108)
-			Text(model.motion == .scanning ? tr("Look at Gaze", "看向 Gaze") : tr("Follow this movement", "跟随这个动作")).font(.callout).foregroundStyle(.secondary)
+			if (model.choices.count > 1 || model.asks) && model.chosen == nil {
+				// Which account: picked here, in Gaze's own window, never in the page.
+				VStack(spacing: 6) {
+					ForEach(Array(model.choices.enumerated()), id: \.offset) { index, name in
+						Button { model.chosen = index } label: {
+							Text(name).lineLimit(1).frame(maxWidth: .infinity)
+						}
+						.gazeButton()
+					}
+				}
+				.frame(maxHeight: .infinity)
+			} else {
+				if let chosen = model.chosen, model.choices.indices.contains(chosen) {
+					Text(model.choices[chosen]).font(.callout.weight(.medium)).lineLimit(1)
+				}
+				UnlockMark(motion: model.motion).frame(width: 96, height: 96)
+				Text(model.motion == .scanning ? tr("Look at Gaze", "看向 Gaze") : tr("Follow this movement", "跟随这个动作")).font(.callout).foregroundStyle(.secondary)
+			}
 			Button(tr("Cancel", "取消")) { model.cancelled = true }.gazeButton().keyboardShortcut(.cancelAction)
-		}.padding(20).frame(width: 330, height: 250).gazeGlassPanel(cornerRadius: 28, castsShadow: false)
+		}.padding(20).frame(width: 330, height: model.height).gazeGlassPanel(cornerRadius: 28, castsShadow: false)
 	}
 }

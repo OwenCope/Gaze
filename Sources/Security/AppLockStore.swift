@@ -55,6 +55,7 @@ final class AppLockStore {
 	private enum Key {
 		static let lockedApps = "appLockLockedApps"
 		static let relockPolicy = "appLockRelockPolicy"
+		static let relockOverrides = "appLockRelockOverrides"
 		static let isEnabled = "appLockEnabled"
 	}
 
@@ -131,8 +132,28 @@ final class AppLockStore {
 	}
 
 	func remove(_ bundleID: String) {
+		setRelockOverride(nil, for: bundleID)
 		var current = lockedBundleIDs
 		current.remove(bundleID)
 		lockedBundleIDs = current
 	}
+	/// An app's own "Lock again", where it has been given one; every other app follows
+	/// `relockPolicy`.
+	func relockPolicy(for bundleID: String) -> AppLockRelockPolicy {
+		relockOverride(for: bundleID) ?? relockPolicy
+	}
+
+	func relockOverride(for bundleID: String) -> AppLockRelockPolicy? {
+		(defaults.dictionary(forKey: Key.relockOverrides) as? [String: String])?[bundleID]
+			.flatMap(AppLockRelockPolicy.init(rawValue:))
+	}
+
+	/// Nil puts the app back on the rule the others follow.
+	func setRelockOverride(_ policy: AppLockRelockPolicy?, for bundleID: String) {
+		var overrides = (defaults.dictionary(forKey: Key.relockOverrides) as? [String: String]) ?? [:]
+		overrides[bundleID] = policy?.rawValue
+		defaults.set(overrides, forKey: Key.relockOverrides)
+		groupDefaults?.set(overrides, forKey: Key.relockOverrides)
+	}
+
 }
