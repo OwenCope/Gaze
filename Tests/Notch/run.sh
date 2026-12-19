@@ -12,7 +12,7 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(uname -m)-apple-macos26.0"
 	"$ROOT/Sources/App/Theme.swift" "$ROOT/Sources/App/WindowChrome.swift" "$ROOT/Sources/App/SettingsRows.swift" "$ROOT/Sources/App/GazeButton.swift" "$ROOT/Sources/App/GazeGlassPanel.swift" \
 	"$ROOT/Sources/LockScreen/GazeFaceMark.swift" \
 	"$ROOT/Sources/Companion/"*.swift \
-	"$ROOT/Sources/LockScreen/NotchCapsule.swift" \
+	"$ROOT/Sources/LockScreen/NotchCapsule.swift" "$ROOT/Sources/LockScreen/NotchCapsule+Island.swift" "$ROOT/Sources/LockScreen/NotchCapsule+EarFlank.swift" "$ROOT/Sources/LockScreen/NotchCapsule+Floating.swift" "$ROOT/Sources/LockScreen/NotchCapsuleModel.swift" "$ROOT/Sources/LockScreen/NotchPanelMetrics.swift" \
 	"$ROOT/Sources/LockScreen/WallpaperGlass.swift" \
 	"$ROOT/Sources/LockScreen/LiveGlass.swift" \
 	"$ROOT/Sources/LockScreen/LockPanelPreview.swift" \
