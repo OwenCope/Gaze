@@ -14,7 +14,7 @@ xcrun swiftc -parse-as-library -sdk "$SDK" -target "$(host_target)" \
 	"$ROOT/Tests/Onboarding/LessonMotionTests.swift" \
 	"$ROOT/Tests/Support/PreviewPreferences.swift" \
 	"$ROOT/Sources/App/GlassMenu.swift" \
-	"$ROOT/Sources/App/Theme.swift" \
+	"$ROOT/Sources/App/Theme.swift" "$ROOT/Sources/App/WindowChrome.swift" "$ROOT/Sources/App/SettingsRows.swift" "$ROOT/Sources/App/GazeButton.swift" "$ROOT/Sources/App/GazeGlassPanel.swift" \
 	"$ROOT/Sources/App/DesktopWallpaper.swift" \
 	"$ROOT/Sources/LockScreen/GazeFaceMark.swift" \
 	"$ROOT/Sources/LockScreen/NotchCapsule.swift" \

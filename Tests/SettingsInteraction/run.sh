@@ -13,7 +13,7 @@ xcrun swiftc -parse-as-library -target "$(host_target)" \
 	"$ROOT/Sources/App/Localization.swift" \
     "$ROOT/Sources/App/GlassMenu.swift" \
     "$ROOT/Sources/App/AppLockRing.swift" \
-    "$ROOT/Sources/App/Theme.swift" \
+    "$ROOT/Sources/App/Theme.swift" "$ROOT/Sources/App/WindowChrome.swift" "$ROOT/Sources/App/SettingsRows.swift" "$ROOT/Sources/App/GazeButton.swift" "$ROOT/Sources/App/GazeGlassPanel.swift" \
     "$ROOT/Sources/Setup/SetupScaffold.swift" \
     "$ROOT/Sources/App/ReleaseNotesView.swift" \
     "$ROOT/Sources/Setup/SetupAccessibilityDemo.swift" \

@@ -14,6 +14,6 @@ xcrun swiftc -parse-as-library -warnings-as-errors -sdk "$SDK" -target "$(uname 
 	"$ROOT/Sources/App/Localization.swift" \
 	"$BUILD/SettingsPane.swift" "$ROOT/Sources/App/GazeBrand.swift" "$ROOT/Sources/App/GazeSettingsPicker.swift" \
 	"$ROOT/Sources/App/GlassMenu.swift" \
-	"$ROOT/Sources/App/Theme.swift" "$ROOT/Tests/Support/PreviewPreferences.swift" \
+	"$ROOT/Sources/App/Theme.swift" "$ROOT/Sources/App/WindowChrome.swift" "$ROOT/Sources/App/SettingsRows.swift" "$ROOT/Sources/App/GazeButton.swift" "$ROOT/Sources/App/GazeGlassPanel.swift" "$ROOT/Tests/Support/PreviewPreferences.swift" \
 	"$ROOT/Tests/Toolbar/ToolbarTests.swift" -o "$APP/Contents/MacOS/ToolbarChecks"
 "$APP/Contents/MacOS/ToolbarChecks" "${1:-$BUILD/renders}" -appLanguage english
