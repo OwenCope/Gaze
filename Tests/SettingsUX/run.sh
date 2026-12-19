@@ -9,7 +9,13 @@
 # and Touch ID copy that names only what its switch gates.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-VIEW="$ROOT/Sources/App/SettingsView.swift"
+# Settings is split into one file per page; the checks read them together.
+SETTINGS_FILES=("$ROOT"/Sources/App/SettingsView.swift "$ROOT"/Sources/App/SettingsView+*.swift \
+	"$ROOT"/Sources/App/AppLockStage.swift "$ROOT"/Sources/App/AboutSettings.swift \
+	"$ROOT"/Sources/App/SettingsDesk.swift "$ROOT"/Sources/App/SettingsPaging.swift)
+VIEW="$(mktemp -t gaze-settings-view).swift"
+cat "${SETTINGS_FILES[@]}" > "$VIEW"
+trap 'rm -f "$VIEW"' EXIT
 
 fail=0
 need() { # need <fixed-string> <why>
@@ -32,8 +38,8 @@ forbid() { # forbid <fixed-string> <why>
 echo "-- parse --"
 DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer xcrun swiftc \
 	"$ROOT/Sources/App/Localization.swift" \
-	-parse "$VIEW"
-echo "ok   - SettingsView.swift parses"
+	-parse "${SETTINGS_FILES[@]}"
+echo "ok   - Settings files parse"
 
 echo "-- recognition-only mode --"
 need 'Try Test Recognition below. Nothing runs on the lock screen in this mode.' \
@@ -44,7 +50,7 @@ need 'if settings.unlockBackend == .none, hasStoredPassword {' \
 	"retained-password note gated on .none with an existing stored password"
 need "Gaze doesn’t use it to unlock in this mode." \
 	"retained note states unlock stays off"
-need 'private var retainedPasswordRow: some View {' \
+need 'var retainedPasswordRow: some View {' \
 	"retained row reuses the existing Change / Revoke actions"
 forbid 'PasswordVault.password' \
 	"no password value is ever read (rendering or actions)"

@@ -7,7 +7,15 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 destination = Path(sys.argv[1])
-source = (root / "Sources/App/SettingsView.swift").read_text()
+# Settings is split into one file per page, and members other files use are no longer
+# `private`: read the files together, and give the fixture its `private` back.
+settings_files = ["SettingsView.swift", "SettingsView+Unlock.swift", "SettingsView+Security.swift",
+    "SettingsView+General.swift", "SettingsView+Appearance.swift", "AppLockStage.swift",
+    "AboutSettings.swift", "SettingsDesk.swift", "SettingsPaging.swift"]
+source = "\n".join((root / "Sources/App" / name).read_text() for name in settings_files)
+import re as _re
+source = _re.sub(r"(?m)^\t((?:@\w+(?:\([^)]*\))? )*)(var|func|let) ", lambda m: "\t" + m.group(1) + "private " + m.group(2) + " ", source)
+source = source.replace("\nstruct SettingsAboutPane:", "\nprivate struct SettingsAboutPane:")
 members = [
     "@ViewBuilder private var behaviourSection:", "private func setLoginItemEnabled(", "private func refreshLoginItemState(",
     "private var behaviourFooter:", "private var updatesSection:",
