@@ -143,7 +143,9 @@ final class AtollBridge {
 		case .challenge:
 			let line = AtollDescriptor.movement(info["movement"] as? String)
 			activity(Self.unlockID, line, priority: "high")
-			showWidget(line)
+			// Off the lock screen while a movement is asked for: Atoll draws the line in the
+			// middle, where Follow the light's dot travels, and it covered the dot.
+			dismissWidget()
 		case .recognised:
 			showResult(AtollDescriptor.unlocked, for: 1.5)
 			showWidget(AtollDescriptor.unlocking)

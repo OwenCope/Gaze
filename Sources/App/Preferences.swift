@@ -855,7 +855,9 @@ final class Preferences {
 		broadcastStatus = defaults.bool(forKey: Key.broadcastStatus)
 		showInAtoll = defaults.bool(forKey: Key.showInAtoll)
 		atollActivities = defaults.object(forKey: Key.atollActivities) as? Bool ?? true
-		atollLockScreen = defaults.object(forKey: Key.atollLockScreen) as? Bool ?? true
+		// Off until chosen: it repeats what Gaze's own panel already shows, in the middle of the
+		// lock screen.
+		atollLockScreen = defaults.object(forKey: Key.atollLockScreen) as? Bool ?? false
 		atollNotchTab = defaults.bool(forKey: Key.atollNotchTab)
 		developerMode = defaults.bool(forKey: Key.developerMode)
 	}
