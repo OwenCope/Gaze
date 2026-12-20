@@ -155,14 +155,11 @@ struct MenuBarContent: View {
 				if preferences.isPaused {
 					MenuRow(id: "pause", symbol: "play.fill", title: tr("Resume Gaze", "恢复 Gaze")) { preferences.resume() }
 				} else {
-					Menu {
-						ForEach(Preferences.PauseSpan.allCases) { span in
-							Button(span.title) { preferences.pause(for: span.seconds) }
+					MenuSubmenuRow(id: "pause", symbol: "pause.fill", title: tr("Pause Gaze", "暂停 Gaze")) {
+						Preferences.PauseSpan.allCases.enumerated().map { index, span in
+							GlassMenuItem(id: index, title: span.title, symbol: "timer") { preferences.pause(for: span.seconds) }
 						}
-					} label: {
-						MenuRowLabel(id: "pause", symbol: "pause.fill", title: tr("Pause Gaze", "暂停 Gaze"), submenu: true)
 					}
-					.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
 				}
 				MenuRow(id: "lock", symbol: "lock.fill", title: tr("Lock Screen Now", "立即锁定屏幕"), keys: ["⌘", "L"]) { ScreenLock.now() }
 					.keyboardShortcut("l")
@@ -423,21 +420,97 @@ private struct LanguageMenu: View {
 	@State private var localization = Localization.shared
 
 	var body: some View {
-		Menu {
-			ForEach(AppLanguage.allCases) { language in
-				Button {
+		MenuSubmenuRow(id: "language", symbol: "globe", title: tr("Language", "语言")) {
+			AppLanguage.allCases.enumerated().map { index, language in
+				GlassMenuItem(id: index, title: language.title, isChosen: localization.language == language) {
 					localization.language = language
-				} label: {
-					if localization.language == language {
-						Label(language.title, systemImage: "checkmark")
-					} else {
-						Text(language.title)
-					}
 				}
 			}
-		} label: {
-			MenuRowLabel(id: "language", symbol: "globe", title: tr("Language", "语言"), submenu: true)
 		}
-		.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+	}
+}
+
+/// A row whose choices open in glass beside the menu, the way Droppy's menus cascade, instead
+/// of in macOS's own submenu: pointing at it opens them level with the row (a choice already
+/// made sits right beside it), and pointing at another row closes them.
+private struct MenuSubmenuRow: View {
+	let id: String
+	let symbol: String
+	let title: String
+	let items: () -> [GlassMenuItem]
+
+	@Environment(\.menuRows) private var rows
+	/// Marks this row's panel as the one open, for the presenter.
+	@State private var source = UUID()
+	/// The row in its window, y down, and that window.
+	@State private var frame = CGRect.zero
+	@State private var window: NSWindow?
+	@State private var opening: Task<Void, Never>?
+
+	private var presenter: GlassMenuPresenter { GlassMenuPresenter.shared }
+
+	var body: some View {
+		Button(action: open) {
+			MenuRowLabel(id: id, symbol: symbol, title: title, submenu: true)
+		}
+		.buttonStyle(.plain)
+		.background {
+			GeometryReader { proxy in
+				Color.clear
+					.onAppear { frame = proxy.frame(in: .global) }
+					.onChange(of: proxy.frame(in: .global)) { _, now in frame = now }
+			}
+		}
+		.background(MenuWindowReader { window = $0 })
+		.onHover { inside in
+			opening?.cancel()
+			guard inside else { return }
+			// A short pause, so passing over the row on the way to another doesn't open it.
+			opening = Task { @MainActor in
+				try? await Task.sleep(for: .milliseconds(120))
+				if !Task.isCancelled { open() }
+			}
+		}
+		.onChange(of: rows.hot?.wrappedValue) { _, hot in
+			if let hot, hot != id, presenter.source == source { presenter.dismiss() }
+		}
+		.onDisappear {
+			opening?.cancel()
+			if presenter.source == source { presenter.dismiss(animated: false) }
+		}
+	}
+
+	private func open() {
+		guard let window, presenter.source != source else { return }
+		let list = items()
+		// The row in screen space, y up. The glass opens out of the menu's left edge.
+		let rowTop = window.frame.maxY - frame.minY
+		let rowMiddle = rowTop - frame.height / 2
+		let edge = window.frame.minX - 6
+		let anchor = list.contains(where: \.isChosen)
+			? CGRect(x: edge, y: rowMiddle, width: 0, height: 0)
+			: CGRect(x: edge, y: rowTop + 6 - GlassMenuStyle.inset, width: 0, height: 0)
+		presenter.show(list, from: source, anchor: anchor, in: window)
+	}
+}
+
+/// Hands over the window a view is in.
+private struct MenuWindowReader: NSViewRepresentable {
+	let found: (NSWindow) -> Void
+
+	func makeNSView(context: Context) -> Probe { Probe(found: found) }
+	func updateNSView(_ view: Probe, context: Context) {}
+
+	final class Probe: NSView {
+		let found: (NSWindow) -> Void
+		init(found: @escaping (NSWindow) -> Void) {
+			self.found = found
+			super.init(frame: .zero)
+		}
+		@available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			if let window { found(window) }
+		}
 	}
 }
