@@ -1,0 +1,883 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ after too many tries": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@，尝试次数过多后"
+          }
+        }
+      }
+    },
+    "%@ another way": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@，其他方式"
+          }
+        }
+      }
+    },
+    "%@ is locked": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已锁定"
+          }
+        }
+      }
+    },
+    "%@ is open": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已解锁"
+          }
+        }
+      }
+    },
+    "%@ unlocks today": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天解锁 %@ 次"
+          }
+        }
+      }
+    },
+    "%@ while paused": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@，暂停期间"
+          }
+        }
+      }
+    },
+    "%@ with Gaze": {
+      "comment": "%@ is a time of day, a number or an app's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@，使用 Gaze"
+          }
+        }
+      }
+    },
+    "1 unlock today": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天解锁 1 次"
+          }
+        }
+      }
+    },
+    "A green check for a moment after Gaze unlocks your Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 解锁 Mac 后，短暂显示一个绿色对勾。"
+          }
+        }
+      }
+    },
+    "An app is locked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有个应用已锁定"
+          }
+        }
+      }
+    },
+    "App Lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用锁定"
+          }
+        }
+      }
+    },
+    "App Lock settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用锁定设置"
+          }
+        }
+      }
+    },
+    "Asking Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在询问 Gaze"
+          }
+        }
+      }
+    },
+    "Blink": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "眨眼"
+          }
+        }
+      }
+    },
+    "Camera not responding": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机没有响应"
+          }
+        }
+      }
+    },
+    "Can’t check faces now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在无法检查面容"
+          }
+        }
+      }
+    },
+    "Can’t check now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在无法检查"
+          }
+        }
+      }
+    },
+    "Checking": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查"
+          }
+        }
+      }
+    },
+    "Checking Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查 Gaze"
+          }
+        }
+      }
+    },
+    "Click to get Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按以获取 Gaze"
+          }
+        }
+      }
+    },
+    "Click to open Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按以打开 Gaze"
+          }
+        }
+      }
+    },
+    "Couldn’t type your password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法输入密码"
+          }
+        }
+      }
+    },
+    "Face rejected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "面容被拒绝"
+          }
+        }
+      }
+    },
+    "Follow light": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随光点"
+          }
+        }
+      }
+    },
+    "Follow the light": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随光点"
+          }
+        }
+      }
+    },
+    "Gaze can’t check faces right now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 现在无法检查面容"
+          }
+        }
+      }
+    },
+    "Gaze can’t check right now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 现在无法检查"
+          }
+        }
+      }
+    },
+    "Gaze isn’t installed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装 Gaze"
+          }
+        }
+      }
+    },
+    "Gaze isn’t running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 未运行"
+          }
+        }
+      }
+    },
+    "Gaze options": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 选项"
+          }
+        }
+      }
+    },
+    "Gaze settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 设置"
+          }
+        }
+      }
+    },
+    "Gaze unlocks your Mac when it sees your face.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 看到你的面容时就会解锁 Mac。"
+          }
+        }
+      }
+    },
+    "Gaze unlocks your Mac when it sees your face. This droplet shows what it is doing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 看到你的面容时就会解锁 Mac。这个 Droplet 会显示它正在做什么。"
+          }
+        }
+      }
+    },
+    "Gaze version": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 版本"
+          }
+        }
+      }
+    },
+    "Get Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Gaze"
+          }
+        }
+      }
+    },
+    "In Gaze, turn on Share status with other apps.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Gaze 中开启“与其他应用共享状态”。"
+          }
+        }
+      }
+    },
+    "In Gaze, turn on Share status with other apps. It sends only what is on screen: never your face, your name or a password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Gaze 中开启“与其他应用共享状态”。它只发送屏幕上能看到的内容，绝不包括你的面容、姓名或密码。"
+          }
+        }
+      }
+    },
+    "In the notch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在刘海中"
+          }
+        }
+      }
+    },
+    "Last unlock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次解锁"
+          }
+        }
+      }
+    },
+    "Locked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
+          }
+        }
+      }
+    },
+    "Locked out": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试过多"
+          }
+        }
+      }
+    },
+    "Looking for you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在寻找你"
+          }
+        }
+      }
+    },
+    "Movement prompts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动作提示"
+          }
+        }
+      }
+    },
+    "Nod": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点头"
+          }
+        }
+      }
+    },
+    "Nod your head": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点点头"
+          }
+        }
+      }
+    },
+    "Not installed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装"
+          }
+        }
+      }
+    },
+    "Not recognised": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能识别"
+          }
+        }
+      }
+    },
+    "Not running": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未运行"
+          }
+        }
+      }
+    },
+    "Not sharing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未共享"
+          }
+        }
+      }
+    },
+    "Not yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无"
+          }
+        }
+      }
+    },
+    "Notch settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刘海设置"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启"
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        }
+      }
+    },
+    "Open Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Gaze"
+          }
+        }
+      }
+    },
+    "Open Gaze settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Gaze 设置"
+          }
+        }
+      }
+    },
+    "Open Gaze to see it here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Gaze 即可在这里看到它。"
+          }
+        }
+      }
+    },
+    "Open Gaze, then turn on Share status with other apps if it is off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Gaze；如果“与其他应用共享状态”是关闭的，请将它开启。"
+          }
+        }
+      }
+    },
+    "Open mouth": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "张嘴"
+          }
+        }
+      }
+    },
+    "Open your mouth": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "张开嘴"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停"
+          }
+        }
+      }
+    },
+    "Ready to unlock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以解锁"
+          }
+        }
+      }
+    },
+    "Recognised": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已识别"
+          }
+        }
+      }
+    },
+    "Share status with other apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与其他应用共享状态"
+          }
+        }
+      }
+    },
+    "Shown while you’re using your Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在你使用 Mac 时显示。"
+          }
+        }
+      }
+    },
+    "Status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
+          }
+        }
+      }
+    },
+    "The app App Lock is holding, until Gaze lets you in.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用锁定正在保护的应用，直到 Gaze 让你进入。"
+          }
+        }
+      }
+    },
+    "The camera isn’t responding": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机没有响应"
+          }
+        }
+      }
+    },
+    "The movement Gaze asks for, like a nod or a blink.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaze 要求的动作，比如点头或眨眼。"
+          }
+        }
+      }
+    },
+    "This app": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此应用"
+          }
+        }
+      }
+    },
+    "Too many tries. Use your password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试次数过多。请输入密码"
+          }
+        }
+      }
+    },
+    "Turn it on in Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Gaze 中开启"
+          }
+        }
+      }
+    },
+    "Turn left": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向左转"
+          }
+        }
+      }
+    },
+    "Turn on status sharing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启状态共享"
+          }
+        }
+      }
+    },
+    "Turn on status sharing in Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Gaze 中开启状态共享"
+          }
+        }
+      }
+    },
+    "Turn right": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向右转"
+          }
+        }
+      }
+    },
+    "Turn your head left": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把头转向左边"
+          }
+        }
+      }
+    },
+    "Turn your head right": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把头转向右边"
+          }
+        }
+      }
+    },
+    "Type your password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入密码"
+          }
+        }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用"
+          }
+        }
+      }
+    },
+    "Unlock settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁设置"
+          }
+        }
+      }
+    },
+    "Unlocked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已解锁"
+          }
+        }
+      }
+    },
+    "Unlocked with Gaze": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 Gaze 解锁"
+          }
+        }
+      }
+    },
+    "Unlocks today": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天解锁"
+          }
+        }
+      }
+    },
+    "Use your new password once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用新密码解锁一次"
+          }
+        }
+      }
+    },
+    "Use your password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入密码"
+          }
+        }
+      }
+    },
+    "Use your password for now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时请输入密码"
+          }
+        }
+      }
+    },
+    "Your password changed. Use it once to unlock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码已更改。请用它解锁一次"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

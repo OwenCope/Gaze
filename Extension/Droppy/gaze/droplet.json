@@ -1,0 +1,48 @@
+{
+  "id": "gaze",
+  "name": "Gaze",
+  "version": "1.0.0",
+  "summary": "Face unlock for your Mac, in the notch",
+  "description": "Gaze unlocks your Mac when it sees your face. This droplet shows what Gaze is doing while you are at your Mac. A green check appears in the notch right after Gaze unlocks it. When App Lock covers an app, the notch shows which app is locked until you are let in, along with any movement Gaze asks for, like a nod or a blink.\n\nThe shelf widget shows Gaze at a glance: on, paused, locked out or unavailable, how many times it unlocked your Mac today and when it last did. Its buttons open Gaze's own settings.\n\nThe droplet reads Gaze's status feed, which you turn on in Gaze's settings with Share status with other apps. The feed only says what someone looking at your screen could see: never your face, your name, a match score or a password. The droplet can't change a Gaze setting and never turns protection off. Each part can be turned off on this page.",
+  "category": "System",
+  "kit": {
+    "abi": 1,
+    "minAPI": "1.36.0"
+  },
+  "minAppVersion": "17.0.0",
+  "capabilities": [
+    "hud"
+  ],
+  "capabilityReasons": {
+    "hud": "Shows a green check in the notch for a moment after Gaze unlocks your Mac."
+  },
+  "surfaces": [
+    "shelf-widget",
+    "live-activity",
+    "hud",
+    "settings-pane"
+  ],
+  "icon": "Gaze.icon",
+  "creator": {
+    "name": "Owen Cope",
+    "kind": "community",
+    "url": "https://gazeunlock.com",
+    "avatar": "Creator.png",
+    "gitlab": "owen.o.cope"
+  },
+  "source": {
+    "repository": "https://gitlab.com/droppyformac1/droplets/-/tree/main/droplets/gaze",
+    "license": "MIT"
+  },
+  "screenshots": [],
+  "keywords": [
+    "gaze",
+    "face unlock",
+    "face id",
+    "unlock",
+    "lock screen",
+    "app lock",
+    "security",
+    "camera"
+  ]
+}
