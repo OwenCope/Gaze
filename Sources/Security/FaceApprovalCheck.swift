@@ -5,8 +5,9 @@ import os
 /// One face check for approving something while the Mac is unlocked: an admin
 /// prompt, `sudo`, a Shortcut. Shared so every one of them has the same rules.
 ///
-/// The rules, in order: an enrolled face held for two seconds, anti-spoof, then the
-/// same movements the lock screen asks for, as many as it asks for. The panel names
+/// The rules: an enrolled face held unbroken for two seconds, anti-spoof, and the same
+/// movements the lock screen asks for, as many as it asks for. The movement is asked for
+/// early in the hold and done during it; all of them have to pass. The panel names
 /// what is being approved under each movement, so doing it is the consent. With
 /// movements turned off for the lock screen, the face held and the photo check are the
 /// whole approval here too.
@@ -305,8 +306,14 @@ final class FaceApprovalCheck {
 			guard result.permitsMatchHold(requiresAntiSpoof: true), let face = result.face else { restart(); continue }
 			if hold.faceID != face.id { challenge.reset(); gate.reset() }
 			let held = hold.consume(faceID: face.id, now: capturedAt, required: .seconds(2))
+			// The movement is asked for once the face has matched briefly, as at the lock screen,
+			// and the hold keeps counting while the person moves. Nothing is easier to pass: the
+			// end still needs the whole unbroken hold, the photo check and every movement; the two
+			// waits overlap instead of adding up. With no movements, the hold alone is the wait.
+			let readyToAsk = gate.requiredActions > 0
+				&& hold.consume(faceID: face.id, now: capturedAt, required: LockWatcher.challengeLead)
 			if !gate.isPresented && !gate.isVerified { challenge.prepareBaseline(sample) }
-			guard held || gate.isPresented else { continue }
+			guard held || readyToAsk || gate.isPresented else { continue }
 			if !gate.isVerified {
 				if !gate.isPresented {
 					guard challenge.isBaselineReady else { continue }
@@ -345,7 +352,9 @@ final class FaceApprovalCheck {
 					continue
 				}
 			}
-			guard held, gate.isVerified, current(),
+			// The movements can be done before the hold is: keep looking until it is whole.
+			guard held else { continue }
+			guard gate.isVerified, current(),
 				camera.evidenceContinuity.permits(continuity, at: .now),
 				capturedAt.duration(to: .now) <= CameraFrameLease.maximumAge else {
 				Self.logger.notice("Face approval cancelled: the last frame went stale.")

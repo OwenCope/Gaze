@@ -139,7 +139,7 @@ final class LockWatcher {
 	/// How long a face must match before the movement is asked for. The full hold above
 	/// still has to complete before the password goes in; this only starts the movement
 	/// sooner, so the hold and the movement run at the same time.
-	private static let challengeLead: Duration = .milliseconds(200)
+	static let challengeLead: Duration = .milliseconds(200)
 
 	/// How long the opened padlock stays before the panel goes home.
 	///
