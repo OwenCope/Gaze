@@ -265,6 +265,9 @@ final class Preferences {
 		static let notchWidthAdjust = "notchWidthAdjust"
 		static let broadcastStatus = "broadcastStatus"
 		static let showInAtoll = "showInAtoll"
+		static let atollActivities = "atollActivities"
+		static let atollLockScreen = "atollLockScreen"
+		static let atollNotchTab = "atollNotchTab"
 		static let developerMode = "developerMode"
 		static let touchIDFallback = "touchIDFallback"
 		static let tamperProtection = "tamperProtection"
@@ -352,8 +355,14 @@ final class Preferences {
 	/// still in the future or it has expired, and both answers are correct without anyone
 	/// having to keep a timer alive.
 	var pausedUntil: Date? {
-		didSet { defaults.set(pausedUntil, forKey: Key.pausedUntil) }
+		didSet {
+			defaults.set(pausedUntil, forKey: Key.pausedUntil)
+			// For what shows Gaze's state outside Settings, such as its tab in Atoll.
+			NotificationCenter.default.post(name: Self.pauseChanged, object: nil)
+		}
 	}
+
+	static let pauseChanged = Notification.Name("com.gazeunlock.Gaze.pauseChanged")
 
 	/// Whether Gaze should stay out of the way right now.
 	///
@@ -730,6 +739,19 @@ final class Preferences {
 		didSet { defaults.set(showInAtoll, forKey: Key.showInAtoll) }
 	}
 
+	/// What Gaze shows in Atoll once it's on: scans and results as live activities in the notch,
+	/// a line on the lock screen, and a Gaze tab in the open notch. The first two start on; the
+	/// tab starts off, because Atoll keeps room for only two extension tabs.
+	var atollActivities: Bool {
+		didSet { defaults.set(atollActivities, forKey: Key.atollActivities) }
+	}
+	var atollLockScreen: Bool {
+		didSet { defaults.set(atollLockScreen, forKey: Key.atollLockScreen) }
+	}
+	var atollNotchTab: Bool {
+		didSet { defaults.set(atollNotchTab, forKey: Key.atollNotchTab) }
+	}
+
 	/// Opens General › Developer: tools for testing Gaze and a guide for AI agents. Off by
 	/// default. Nothing it shows can unlock, scan on its own or change a security setting.
 	var developerMode: Bool {
@@ -832,6 +854,9 @@ final class Preferences {
 		notchWidthAdjust = defaults.double(forKey: Key.notchWidthAdjust)
 		broadcastStatus = defaults.bool(forKey: Key.broadcastStatus)
 		showInAtoll = defaults.bool(forKey: Key.showInAtoll)
+		atollActivities = defaults.object(forKey: Key.atollActivities) as? Bool ?? true
+		atollLockScreen = defaults.object(forKey: Key.atollLockScreen) as? Bool ?? true
+		atollNotchTab = defaults.bool(forKey: Key.atollNotchTab)
 		developerMode = defaults.bool(forKey: Key.developerMode)
 	}
 }

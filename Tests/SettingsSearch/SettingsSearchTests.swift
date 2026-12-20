@@ -24,7 +24,7 @@ enum SettingsSearchTests {
 		// Index shape.
 		try expect(!all.isEmpty, "index is nonempty")
 		try expect(Set(ids(all)).count == all.count, "ids are unique")
-		let panes: Set<String> = ["face", "security", "places", "apps", "autofill", "general", "notch", "about", "credits"]
+		let panes: Set<String> = ["face", "security", "places", "apps", "autofill", "general", "notch", "external", "about", "credits"]
 		try expect(all.allSatisfy { panes.contains($0.pane) }, "every destination is a real SettingsPane raw value")
 		try expect(Set(all.map(\.pane)) == panes, "every pane is reachable from search")
 		let sections: Set<String> = [
@@ -32,6 +32,7 @@ enum SettingsSearchTests {
 			"behaviourSection", "developerSection", "onboardingSection", "updatesSection",
 			"appearanceSection", "NotchSettingsSection", "creditsSection", "aboutSection",
 			"appLockSection", "appLockListSection", "appLockOptionsSection", "unlockAttemptsSection", "autofillSection",
+			"droppySection", "atollSection", "otherAppsSection",
 		]
 		try expect(all.allSatisfy { sections.contains($0.section) }, "every section is a real detail anchor")
 		try expect(all.allSatisfy { !$0.title.isEmpty && !$0.subtitle.isEmpty }, "every item has a title and subtitle")

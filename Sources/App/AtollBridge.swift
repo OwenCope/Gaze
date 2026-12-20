@@ -2,16 +2,18 @@ import AppKit
 import Foundation
 import os
 
-/// Shows Gaze's status in Atoll's notch, for people who run Atoll.
+/// Gaze in Atoll, for people who run it: live activities in its notch while Gaze scans, a
+/// line under the clock on the lock screen, and a Gaze tab in the open notch.
 ///
-/// Atoll draws its own Dynamic Island, so rather than a second panel beside it, Gaze sends
-/// Atoll live activities over its JSON-RPC server on ws://localhost:9020, the protocol the
-/// AtollRPC SDK speaks. Spoken directly instead of linking the SDK: the build has no package
-/// manager, and the handful of calls here don't need one.
+/// Atoll draws its own Dynamic Island, so rather than a second panel beside it, Gaze speaks
+/// Atoll's JSON-RPC server on ws://localhost:9020 (the protocol AtollExtensionKit's descriptors
+/// describe; the shapes are in `AtollDescriptor`). Spoken directly instead of linking the kit:
+/// the build has no package manager, and the handful of calls here don't need one.
 ///
-/// Fed by `GazeStatusBroadcast`, so it says only what the public feed says: never names,
-/// faces, scores or passwords. Off unless "Show in Atoll" is on, and it only connects while
-/// Atoll is running, so nothing else that happens to listen on that port hears from Gaze.
+/// Fed by `GazeStatusBroadcast`, so the notch and the lock screen say only what the public feed
+/// says: never names, faces, scores or passwords. The tab adds whether Gaze is paused and this
+/// week's counts. Off unless "Show in Atoll" is on, and it only connects while Atoll is
+/// running, so nothing else that happens to listen on that port hears from Gaze.
 @MainActor
 final class AtollBridge {
 
@@ -19,12 +21,14 @@ final class AtollBridge {
 
 	private static let logger = Logger(subsystem: "com.gazeunlock.Gaze", category: "Atoll")
 	private static let serverURL = URL(string: "ws://localhost:9020")!
-	/// Atoll's release and development bundle identifiers, as AtollRPC lists them.
-	private static let atollBundleIDs = [
+	/// Atoll's release and development bundle identifiers, as AtollExtensionKit lists them.
+	static let atollBundleIDs = [
 		"com.ebullioscopic.Atoll", "com.Ebullioscopic.Atoll",
 		"com.ebullioscopic.Atoll.dev", "com.Ebullioscopic.Atoll.dev",
 	]
 	private static let unlockID = "gaze.unlock"
+	private static let widgetID = "gaze.lockscreen"
+	private static let tabID = "gaze.tab"
 
 	private let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.gazeunlock.Gaze"
 	private var socket: URLSessionWebSocketTask?
@@ -37,79 +41,156 @@ final class AtollBridge {
 	private var shown = Set<String>()
 	/// Clears a result (Unlocked, Not recognised) once it has been seen.
 	private var pendingDismiss: Task<Void, Never>?
+	/// What the lock screen line says now; nil while it isn't up.
+	private var widgetLine: AtollDescriptor.Line?
+	private var screenLocked = false
+	/// What the tab last showed, so an unchanged refresh sends nothing; nil while it isn't up.
+	private var tabFingerprint: String?
+	/// Brings the tab back to "on" when a pause runs out.
+	private var pauseEnds: Task<Void, Never>?
+	private var observers: [NSObjectProtocol] = []
 
 	private init() {}
 
-	/// Starts listening to the status feed. Called once at launch.
+	private var preferences: Preferences { Preferences.shared }
+
+	/// Starts listening to the status feed and for Atoll opening. Called once at launch.
 	func start() {
 		GazeStatusBroadcast.onTransition = { [weak self] event, info in
 			self?.handle(event, info)
 		}
+		observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+			forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+		) { note in
+			let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+			guard let id = app?.bundleIdentifier, Self.atollBundleIDs.contains(id) else { return }
+			MainActor.assumeIsolated { AtollBridge.shared.atollDidLaunch() }
+		})
+		observers.append(NotificationCenter.default.addObserver(
+			forName: Preferences.pauseChanged, object: nil, queue: .main
+		) { _ in
+			MainActor.assumeIsolated { AtollBridge.shared.refreshTab() }
+		})
+		refreshTab()
 	}
 
-	/// Asks Atoll to let Gaze show activities. Atoll puts up its own prompt, so this is
-	/// only called when the switch is turned on in Settings, never from the lock screen.
+	/// Asks Atoll to let Gaze show things. Atoll puts up its own prompt, so this is only called
+	/// when the switch is turned on in Settings, never from the lock screen.
 	func requestAuthorization() {
-		call("atoll.requestAuthorization", ["bundleIdentifier": bundleIdentifier], onResult: { result in
+		call("atoll.requestAuthorization", ["bundleIdentifier": bundleIdentifier], onResult: { [weak self] result in
 			let allowed = result["authorized"] as? Bool ?? false
 			Self.logger.notice("Atoll \(allowed ? "allowed" : "did not allow", privacy: .public) Gaze to show activities.")
+			if allowed { self?.refreshTab() }
 		})
+	}
+
+	/// Follows the switches in Settings › External apps: takes down what was turned off and
+	/// puts the tab up or away.
+	func settingsChanged() {
+		guard preferences.showInAtoll else {
+			dismissAll()
+			return
+		}
+		if !preferences.atollActivities { dismissActivities() }
+		if !preferences.atollLockScreen { dismissWidget() }
+		refreshTab()
 	}
 
 	/// Clears everything Gaze put in Atoll, for when the switch goes off.
 	func dismissAll() {
-		pendingDismiss?.cancel()
-		pendingDismiss = nil
-		for id in shown {
-			call("atoll.dismissLiveActivity", ["activityID": id, "bundleIdentifier": bundleIdentifier])
+		dismissActivities()
+		dismissWidget()
+		dismissTab()
+	}
+
+	/// Whether Atoll is open now, for Settings to say so.
+	static var isRunning: Bool {
+		atollBundleIDs.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
+	}
+
+	/// Where Atoll is installed, if it is.
+	static var installedURL: URL? {
+		for id in atollBundleIDs {
+			if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return url }
 		}
-		shown.removeAll()
+		return nil
+	}
+
+	private func atollDidLaunch() {
+		// Its server takes a moment to listen after the app opens.
+		Task { [weak self] in
+			try? await Task.sleep(for: .seconds(3))
+			self?.refreshTab()
+		}
 	}
 
 	// MARK: - Gaze feed
 
 	/// The same choices as the DynamicLake plugin, so the two islands tell the same story.
 	private func handle(_ event: GazeStatusBroadcast.Event, _ info: [String: Any]) {
-		guard Preferences.shared.showInAtoll else { return }
 		switch event {
+		case .screenLocked: screenLocked = true
+		case .screenUnlocked: screenLocked = false
+		default: break
+		}
+		guard preferences.showInAtoll else { return }
+		switch event {
+		case .screenLocked:
+			showWidget(preferences.isPaused ? AtollDescriptor.unavailable("paused") : AtollDescriptor.ready)
 		case .scanStarted:
-			show(Self.unlockID, "Looking…", peek: false)
+			activity(Self.unlockID, AtollDescriptor.looking, peek: false)
+			showWidget(AtollDescriptor.looking)
 		case .challenge:
-			show(Self.unlockID, Self.movementWords(info["movement"] as? String), tint: .blue, priority: "high")
+			let line = AtollDescriptor.movement(info["movement"] as? String)
+			activity(Self.unlockID, line, priority: "high")
+			showWidget(line)
 		case .recognised:
-			showResult("Unlocked", tint: .green, symbol: "checkmark.circle.fill", for: 1.5)
+			showResult(AtollDescriptor.unlocked, for: 1.5)
+			showWidget(AtollDescriptor.unlocking)
 		case .notRecognised:
-			showResult("Not recognised", tint: .orange, symbol: "xmark.circle.fill", for: 2.5)
+			showResult(AtollDescriptor.notRecognised, for: 2.5)
+			showWidget(AtollDescriptor.notRecognised)
 		case .spoofRejected:
-			showResult("Face rejected", tint: .red, symbol: "xmark.circle.fill", for: 2.5)
+			showResult(AtollDescriptor.rejected, for: 2.5)
+			showWidget(AtollDescriptor.rejected)
 		case .unavailable:
-			showResult("Gaze can’t check right now", tint: .yellow, symbol: "exclamationmark.triangle.fill", for: 3)
+			let line = AtollDescriptor.unavailable(info["reason"] as? String)
+			showResult(line, for: 3)
+			showWidget(line)
 		case .screenUnlocked:
+			dismissWidget()
 			if info["by"] as? String == "gaze" {
 				// "recognised" usually came first and already shows Unlocked; keep its timer.
-				if pendingDismiss == nil {
-					showResult("Unlocked", tint: .green, symbol: "checkmark.circle.fill", for: 1.5)
-				}
+				if pendingDismiss == nil { showResult(AtollDescriptor.unlocked, for: 1.5) }
 			} else {
 				dismiss(Self.unlockID)
 			}
+			refreshTab()
 		case .scanStopped:
 			// Let a result (Unlocked, Not recognised) finish showing.
 			if pendingDismiss == nil { dismiss(Self.unlockID) }
+			// A scan that ended without a result puts the lock screen line back where it
+			// started; a miss or a reason stays, since that's what to act on.
+			if let widgetLine, widgetLine == AtollDescriptor.looking || widgetLine.tint == .blue {
+				showWidget(AtollDescriptor.ready)
+			}
 		case .appLockShown:
 			guard let bundleID = info["bundleID"] as? String else { return }
-			show(Self.appLockID(bundleID), "\(Self.appName(bundleID)) is locked", symbol: "lock.fill",
+			let name = Self.appName(bundleID)
+			activity(Self.appLockID(bundleID),
+				AtollDescriptor.Line(symbol: "lock.fill", tint: .accent, words: tr("\(name) is locked", "\(name) 已锁定")),
 				priority: "low", peek: false)
 		case .appLockUnlocked:
 			guard let bundleID = info["bundleID"] as? String else { return }
 			dismiss(Self.appLockID(bundleID))
 		default:
-			break // hello, state and screenLocked need nothing here.
+			break // hello and state need nothing here.
 		}
 	}
 
-	private func showResult(_ label: String, tint: Tint, symbol: String, for seconds: Double) {
-		show(Self.unlockID, label, tint: tint, trailingSymbol: symbol)
+	private func showResult(_ line: AtollDescriptor.Line, for seconds: Double) {
+		guard preferences.atollActivities else { return }
+		activity(Self.unlockID, line, result: true)
 		pendingDismiss?.cancel()
 		pendingDismiss = Task { [weak self] in
 			try? await Task.sleep(for: .seconds(seconds))
@@ -119,34 +200,17 @@ final class AtollBridge {
 		}
 	}
 
-	// MARK: - Activities
+	// MARK: - Live activities
 
-	private func show(_ id: String, _ label: String, symbol: String = "faceid", tint: Tint? = nil,
-		trailingSymbol: String? = nil, priority: String = "normal", peek: Bool = true) {
+	private func activity(_ id: String, _ line: AtollDescriptor.Line, result: Bool = false,
+		priority: String = "normal", peek: Bool = true) {
+		guard preferences.atollActivities else { return }
 		if id == Self.unlockID {
 			pendingDismiss?.cancel()
 			pendingDismiss = nil
 		}
-		var trailing: [String: Any] = ["none": [String: Any]()]
-		if let trailingSymbol { trailing = ["icon": ["_0": Self.icon(trailingSymbol)]] }
-		let sneakPeek: [String: Any] = ["enabled": true, "duration": 2.0, "style": "standard", "showOnUpdate": peek]
-		// Field names and shapes follow AtollRPC's AtollLiveActivityDescriptor as Swift's
-		// Codable writes it: enum cases become single-key objects, unlabelled values "_0".
-		let descriptor: [String: Any] = [
-			"id": id,
-			"bundleIdentifier": bundleIdentifier,
-			"priority": priority,
-			"title": "Gaze",
-			"subtitle": label,
-			"leadingIcon": Self.icon(symbol),
-			"trailingContent": trailing,
-			"progress": 0,
-			"accentColor": (tint ?? .accent).descriptor,
-			"allowsMusicCoexistence": true,
-			"metadata": [String: String](),
-			"centerTextStyle": "inheritUser",
-			"sneakPeekConfig": sneakPeek,
-		]
+		let descriptor = AtollDescriptor.liveActivity(id: id, bundleIdentifier: bundleIdentifier, line: line,
+			result: result, priority: priority, peek: peek)
 		if shown.contains(id) {
 			update(descriptor, id: id)
 		} else {
@@ -174,38 +238,90 @@ final class AtollBridge {
 		call("atoll.dismissLiveActivity", ["activityID": id, "bundleIdentifier": bundleIdentifier])
 	}
 
-	private enum Tint {
-		case accent, blue, green, orange, red, yellow
+	private func dismissActivities() {
+		pendingDismiss?.cancel()
+		pendingDismiss = nil
+		for id in shown {
+			call("atoll.dismissLiveActivity", ["activityID": id, "bundleIdentifier": bundleIdentifier])
+		}
+		shown.removeAll()
+	}
 
-		var descriptor: [String: Double] {
-			let rgb: (Double, Double, Double) = switch self {
-			case .accent: (-1, -1, -1) // Atoll's "use the accent colour"
-			case .blue: (0.04, 0.52, 1)
-			case .green: (0.2, 0.78, 0.35)
-			case .orange: (1, 0.58, 0)
-			case .red: (1, 0.23, 0.19)
-			case .yellow: (1, 0.8, 0)
-			}
-			return ["red": rgb.0, "green": rgb.1, "blue": rgb.2, "alpha": 1]
+	// MARK: - Lock screen
+
+	/// Puts a line under the clock, or changes it. Only while the screen is locked: Atoll takes
+	/// it down itself on unlock, and so does Gaze.
+	private func showWidget(_ line: AtollDescriptor.Line) {
+		guard preferences.atollLockScreen, screenLocked, line != widgetLine else { return }
+		let descriptor = AtollDescriptor.lockScreenWidget(id: Self.widgetID, bundleIdentifier: bundleIdentifier, line: line)
+		let method = widgetLine == nil ? "atoll.presentLockScreenWidget" : "atoll.updateLockScreenWidget"
+		widgetLine = line
+		call(method, ["descriptor": descriptor], onError: { [weak self] in
+			// Present failed because Atoll still had it, or update failed because it was gone:
+			// try the other once.
+			let other = method == "atoll.presentLockScreenWidget" ? "atoll.updateLockScreenWidget" : "atoll.presentLockScreenWidget"
+			self?.call(other, ["descriptor": descriptor], onError: { self?.widgetLine = nil })
+		})
+	}
+
+	private func dismissWidget() {
+		guard widgetLine != nil else { return }
+		widgetLine = nil
+		call("atoll.dismissLockScreenWidget", ["widgetID": Self.widgetID, "bundleIdentifier": bundleIdentifier])
+	}
+
+	// MARK: - Tab
+
+	/// Puts Gaze's tab up, brings it up to date, or takes it away, as the switches say.
+	func refreshTab() {
+		guard preferences.showInAtoll, preferences.atollNotchTab, Self.isRunning else {
+			dismissTab()
+			return
+		}
+		let status: AtollDescriptor.Line
+		let detail: String
+		if preferences.isPaused, let until = preferences.pausedUntil {
+			status = AtollDescriptor.Line(symbol: "pause.circle.fill", tint: .grey, words: tr("Gaze is paused", "Gaze 已暂停"))
+			let time = until.formatted(date: .omitted, time: .shortened)
+			detail = tr("Until \(time). Your password unlocks the Mac", "暂停至 \(time)。请用密码解锁 Mac")
+			schedulePauseEnd(until)
+		} else {
+			status = AtollDescriptor.Line(symbol: "faceid", tint: .accent, words: tr("Gaze is on", "Gaze 已开启"))
+			detail = tr("Ready at the lock screen", "在锁屏时就绪")
+		}
+		let summary = UnlockAttemptSummary(attempts: UnlockAttemptLog.shared.attempts, now: Date())
+		let week = AtollDescriptor.Week(unlocks: summary.gazeUnlocked, attempts: summary.total, typical: summary.medianGazeDuration)
+		let fingerprint = "\(status.words)|\(detail)|\(week.unlocks)|\(week.attempts)|\(week.typical ?? -1)"
+		guard fingerprint != tabFingerprint else { return }
+		let descriptor = AtollDescriptor.notchTab(id: Self.tabID, bundleIdentifier: bundleIdentifier,
+			status: status, detail: detail, week: week)
+		let method = tabFingerprint == nil ? "atoll.presentNotchExperience" : "atoll.updateNotchExperience"
+		tabFingerprint = fingerprint
+		call(method, ["descriptor": descriptor], onError: { [weak self] in
+			let other = method == "atoll.presentNotchExperience" ? "atoll.updateNotchExperience" : "atoll.presentNotchExperience"
+			// Atoll's tabs may be switched off, or full: try again at the next change, not now.
+			self?.call(other, ["descriptor": descriptor], onError: { self?.tabFingerprint = nil })
+		})
+	}
+
+	private func dismissTab() {
+		pauseEnds?.cancel()
+		pauseEnds = nil
+		guard tabFingerprint != nil else { return }
+		tabFingerprint = nil
+		call("atoll.dismissNotchExperience", ["experienceID": Self.tabID, "bundleIdentifier": bundleIdentifier])
+	}
+
+	private func schedulePauseEnd(_ until: Date) {
+		pauseEnds?.cancel()
+		pauseEnds = Task { [weak self] in
+			try? await Task.sleep(for: .seconds(max(1, until.timeIntervalSinceNow + 1)))
+			guard !Task.isCancelled else { return }
+			self?.refreshTab()
 		}
 	}
 
-	private static func icon(_ name: String) -> [String: Any] {
-		let symbol: [String: Any] = ["name": name, "size": 16, "weight": "regular"]
-		return ["symbol": symbol]
-	}
-
-	private static func movementWords(_ movement: String?) -> String {
-		switch movement {
-		case "nod": "Nod"
-		case "turnLeft": "Turn left"
-		case "turnRight": "Turn right"
-		case "blink": "Blink"
-		case "openMouth": "Open your mouth"
-		case "followLight": "Follow the light"
-		default: "Move your head"
-		}
-	}
+	// MARK: - Names
 
 	private static func appLockID(_ bundleID: String) -> String {
 		let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-")
@@ -220,14 +336,10 @@ final class AtollBridge {
 			if let name, !name.isEmpty { return name }
 			return url.deletingPathExtension().lastPathComponent
 		}
-		return "This app"
+		return tr("This app", "此应用")
 	}
 
 	// MARK: - Connection
-
-	private static var atollIsRunning: Bool {
-		atollBundleIDs.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
-	}
 
 	private func call(_ method: String, _ params: [String: Any],
 		onResult: (([String: Any]) -> Void)? = nil, onError: (() -> Void)? = nil) {
@@ -267,7 +379,7 @@ final class AtollBridge {
 
 	private func connectIfNeeded() -> URLSessionWebSocketTask? {
 		if let socket { return socket }
-		guard Self.atollIsRunning else { return nil }
+		guard Self.isRunning else { return nil }
 		let socket = URLSession.shared.webSocketTask(with: Self.serverURL)
 		self.socket = socket
 		socket.resume()
@@ -297,14 +409,25 @@ final class AtollBridge {
 		guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
 		if let id = object["id"] as? String, let reply = replies.removeValue(forKey: id) {
 			reply(object)
-		} else if object["method"] as? String == "atoll.activityDidDismiss",
-			let id = (object["params"] as? [String: Any])?["activityID"] as? String {
+			return
+		}
+		let params = object["params"] as? [String: Any]
+		switch object["method"] as? String {
+		case "atoll.activityDidDismiss":
 			// Closed by hand in Atoll: present it again next time rather than updating nothing.
+			guard let id = params?["activityID"] as? String else { return }
 			shown.remove(id)
 			if id == Self.unlockID {
 				pendingDismiss?.cancel()
 				pendingDismiss = nil
 			}
+		case "atoll.widgetDidDismiss":
+			widgetLine = nil
+		case "atoll.notchExperienceDidDismiss":
+			// Closed from Atoll: present it again at the next change.
+			tabFingerprint = nil
+		default:
+			break
 		}
 	}
 
@@ -317,5 +440,7 @@ final class AtollBridge {
 		replies.removeAll()
 		// The next change presents afresh, and falls back to an update if Atoll kept it.
 		shown.removeAll()
+		widgetLine = nil
+		tabFingerprint = nil
 	}
 }

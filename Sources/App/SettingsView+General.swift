@@ -147,27 +147,6 @@ extension SettingsView {
 				symbol: "chart.bar",
 				isOn: $settings.shareUsage)
 		}
-
-		SettingsSection(title: tr("Other notch apps", "其他刘海应用")) {
-			SettingToggle(
-				title: tr("Share status with other apps", "与其他应用共享状态"),
-				detail: tr(
-					"Lets apps like DynamicLake show when Gaze is scanning or unlocking. Never shares your face or password.",
-					"允许 DynamicLake 等应用显示 Gaze 正在扫描或解锁。绝不会共享你的面容或密码。"),
-				symbol: "dot.radiowaves.left.and.right",
-				isOn: $settings.broadcastStatus)
-
-			RowDivider()
-			SettingToggle(
-				title: tr("Show in Atoll", "在 Atoll 中显示"),
-				detail: tr("Scanning, movement prompts and unlocks in Atoll’s notch. Atoll asks you to allow Gaze the first time.",
-					"在 Atoll 的刘海中显示扫描、动作提示和解锁。首次使用时 Atoll 会请你允许 Gaze。"),
-				symbol: "rectangle.topthird.inset.filled",
-				isOn: $settings.showInAtoll)
-				.onChange(of: settings.showInAtoll) { _, isOn in
-					if isOn { AtollBridge.shared.requestAuthorization() } else { AtollBridge.shared.dismissAll() }
-				}
-		}
 	}
 
 	func setLoginItemEnabled(_ requested: Bool) {

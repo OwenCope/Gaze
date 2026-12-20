@@ -303,14 +303,32 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			section: "behaviourSection"
 		),
 		SettingsSearchItem(
+			id: "droppy",
+			title: "Droppy",
+			subtitle: tr("Unlocks and App Lock in Droppy’s notch, with the Gaze droplet",
+				"通过 Gaze 插件在 Droppy 的刘海中显示解锁和应用锁定"),
+			keywords: ["droppy", "droplet", "shelf", "notch", "extension", "external apps"],
+			pane: "external",
+			section: "droppySection"
+		),
+		SettingsSearchItem(
+			id: "atoll",
+			title: tr("Show Gaze in Atoll", "在 Atoll 中显示 Gaze"),
+			subtitle: tr("Scans in Atoll’s notch, a line on the lock screen, and a Gaze tab",
+				"在 Atoll 的刘海中显示扫描、在锁屏上显示一行状态，以及 Gaze 标签页"),
+			keywords: ["atoll", "dynamic island", "live activity", "lock screen", "widget", "tab", "extension", "external apps"],
+			pane: "external",
+			section: "atollSection"
+		),
+		SettingsSearchItem(
 			id: "share-status",
 			title: tr("Share status with other apps", "与其他应用共享状态"),
 			subtitle: tr(
-				"Lets apps like DynamicLake show when Gaze is scanning or unlocking",
-				"允许 DynamicLake 等应用显示 Gaze 正在扫描或解锁"),
-			keywords: ["dynamiclake", "dynamic island", "notch", "integration", "broadcast", "other apps"],
-			pane: "general",
-			section: "behaviourSection"
+				"Lets the Gaze droplet, DynamicLake and other apps show when Gaze is scanning or unlocking",
+				"允许 Gaze 插件、DynamicLake 等应用显示 Gaze 正在扫描或解锁"),
+			keywords: ["dynamiclake", "dynamic island", "notch", "integration", "broadcast", "other apps", "status feed", "developers"],
+			pane: "external",
+			section: "otherAppsSection"
 		),
 		SettingsSearchItem(
 			id: "developer-mode",

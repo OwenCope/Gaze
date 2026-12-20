@@ -8,9 +8,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
-	case face, movements, security, places, attempts, apps, autofill, notch, general, about, credits
+	case face, movements, security, places, attempts, apps, autofill, notch, external, general, about, credits
 
-	static let sidebarGroups: [[Self]] = [[.face, .security, .places, .apps, .autofill], [.notch, .general], [.about]]
+	static let sidebarGroups: [[Self]] = [[.face, .security, .places, .apps, .autofill], [.notch, .external, .general], [.about]]
 
 	var sidebarPane: Self {
 		switch self {
@@ -27,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 		switch self {
 		case .general: return tr("General", "通用")
 		case .notch: return tr("Appearance", "外观")
+		case .external: return tr("External Apps", "外部应用")
 		case .face: return tr("Unlock", "解锁")
 		case .movements: return tr("Movements", "动作")
 		case .security: return tr("Security", "安全")
@@ -43,6 +44,7 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 		switch self {
 		case .general: return "gearshape"
 		case .notch: return "swatchpalette"
+		case .external: return "app.connected.to.app.below.fill"
 		case .face: return "faceid"
 		case .movements: return "figure.run"
 		case .security: return "lock.shield"
@@ -82,6 +84,8 @@ enum SettingsPane: String, CaseIterable, Hashable, Identifiable {
 				"Gaze 在这台 Mac 上的运行方式，以及它如何保持更新")
 		case .notch:
 			return tr("The theme, and how the panel under the notch looks", "主题，以及刘海下方的面板外观")
+		case .external:
+			return tr("Gaze in Droppy, Atoll and other apps’ notches", "在 Droppy、Atoll 和其他应用的刘海中显示 Gaze")
 		case .face:
 			return tr(
 				"Unlock your Mac by looking at it, and what that's allowed to do",
@@ -827,6 +831,8 @@ struct SettingsView: View {
 					behaviourSection.id("behaviourSection").modifier(searchDestination("behaviourSection"))
 					developerSection.id("developerSection").modifier(searchDestination("developerSection"))
 					onboardingSection.id("onboardingSection").modifier(searchDestination("onboardingSection"))
+				case .external:
+					ExternalAppsSection(settings: settings, highlighted: highlightedSearchSection?.section)
 				case .notch:
 					appearanceSection.id("appearanceSection").modifier(searchDestination("appearanceSection"))
 					NotchSettingsSection(settings: settings).id("NotchSettingsSection").modifier(searchDestination("NotchSettingsSection"))
