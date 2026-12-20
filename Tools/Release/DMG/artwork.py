@@ -1,6 +1,6 @@
 """Gaze installer artwork, at 1x and 2x.
 
-Since 1.3 the window is Owen's amber design, drawn by `_amber_field`: a tall window, a rust to
+Since 1.0 the window is Owen's amber design, drawn by `_amber_field`: a tall window, a rust to
 gold to orange gradient with film grain, and his cream loop arrow (`arrow-loop.png`, lifted from his mockup) from Gaze down to Applications.
 Applications is an alias wearing `applications-folder.png`, the white folder with the orange
 App Store sign (see package.py).
@@ -229,7 +229,7 @@ def _field(Image, ImageDraw, ImageFont):
 
 
 def _amber_field(Image, ImageDraw, ImageFont):
-    """The 1.3 window at 2x: gradient, grain and the loop arrow (the words were dropped: the
+    """The 1.0 window at 2x: gradient, grain and the loop arrow (the words were dropped: the
     window itself says it's new)."""
     import random
     width, height = WINDOW_SIZE[0] * 2, WINDOW_SIZE[1] * 2
