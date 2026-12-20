@@ -44,8 +44,8 @@ extension SettingsView {
 				Button { open(.developer) } label: {
 					SettingRow(
 						title: tr("Developer tools", "开发者工具"),
-						detail: tr("Test recognition, pictures, the agent guide and recent events",
-							"测试识别、图片、智能体指南和最近的事件"),
+						detail: tr("Pictures on other Macs, the agent guide and recent events",
+							"其他 Mac 上的图片、智能体指南和最近的事件"),
 						symbol: "wrench.and.screwdriver"
 					) {
 						Image(systemName: "chevron.right")
@@ -65,7 +65,7 @@ extension SettingsView {
 	/// General › Developer: a page inside General, laid out like a face's page.
 	var developerPage: some View {
 		ScrollView {
-			DeveloperPage(canTest: store.isEnrolled)
+			DeveloperPage()
 				.frame(maxWidth: Self.contentWidth, alignment: .leading)
 				.frame(maxWidth: .infinity)
 				.padding(.horizontal, 24)

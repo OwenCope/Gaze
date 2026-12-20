@@ -2,16 +2,13 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// General › Developer, there while Developer mode is on: Test Recognition, which Mac the
-/// pictures show, a guide to paste into an AI agent, and what Gaze did lately.
+/// General › Developer, there while Developer mode is on: which Mac the pictures show and in
+/// which colour, a guide to paste into an AI agent, and what Gaze did lately. Test Recognition
+/// isn't here: it has its place on the Unlock page and in the menu bar.
 ///
 /// Nothing here can unlock, start a scan on its own, or change a security setting. The
 /// picture choice is the one the Gaze Device Preview tool writes, and changes pictures only.
 struct DeveloperPage: View {
-	/// Whether a face is enrolled: Test Recognition has nothing to test without one.
-	let canTest: Bool
-
-	@Environment(\.openWindow) private var openWindow
 	@State private var events = DeveloperEvents.shared
 	@State private var preview = DevicePreview.shared
 	@State private var copied = false
@@ -19,24 +16,6 @@ struct DeveloperPage: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-			SettingsSection(title: tr("Testing", "测试")) {
-				SettingRow(
-					title: tr("Test recognition", "测试识别"),
-					detail: canTest
-						? tr("Scans your face and says whether it knows you. Nothing unlocks.", "扫描你的面容并告诉你是否认出你。不会解锁任何内容。")
-						: tr("Add a face first, then test it here.", "请先添加面容，然后在这里测试。"),
-					symbol: "viewfinder"
-				) {
-					Button(tr("Open", "打开")) {
-						AppActivation.bringToFront(userInitiated: true)
-						openWindow(id: "test")
-					}
-					.gazeButton()
-					.fixedSize()
-					.disabled(!canTest)
-				}
-			}
-
 			SettingsSection(
 				title: tr("Pictures", "图片"),
 				footer: tr(
@@ -45,6 +24,14 @@ struct DeveloperPage: View {
 			) {
 				SettingRow(title: tr("Show pictures as", "图片显示为"), symbol: "laptopcomputer") {
 					SettingsChoiceMenu(title: tr("Show pictures as", "图片显示为"), values: PictureMac.all, selection: macChoice) { $0.title }
+				}
+				let finishes = PictureMac.finishes(for: preview.model)
+				if let chosen = PictureMac.finish(of: preview.model) {
+					RowDivider()
+					SettingRow(title: tr("Colour", "颜色"), detail: chosen.title, symbol: "paintpalette") {
+						MacFinishSwitcher(finishes: finishes, selection: finishChoice)
+					}
+					.transition(.opacity)
 				}
 				RowDivider()
 				SettingRow(
@@ -57,6 +44,7 @@ struct DeveloperPage: View {
 					}
 				}
 			}
+			.animation(.smooth(duration: 0.3), value: PictureMac.finishes(for: preview.model).isEmpty)
 
 			SettingsSection(
 				title: tr("AI agents", "AI 智能体"),
@@ -113,6 +101,16 @@ struct DeveloperPage: View {
 
 	private var macChoice: Binding<PictureMac> {
 		Binding(get: { PictureMac.matching(preview.model) }, set: { PictureMac.write(DevicePreview.modelKey, $0.key) })
+	}
+
+	/// The colour of the Mac chosen above; the size it was saved with stays.
+	private var finishChoice: Binding<PictureMac.Finish> {
+		Binding(
+			get: { PictureMac.finish(of: preview.model) ?? PictureMac.Finish.silver },
+			set: { finish in
+				guard let kind = preview.model?.split(separator: ":").first else { return }
+				PictureMac.write(DevicePreview.modelKey, "\(kind):\(finish.key)")
+			})
 	}
 
 	private var screenChoice: Binding<DevicePreview.Screen> {
@@ -188,6 +186,41 @@ struct PictureMac: Hashable {
 		}
 	}
 
+	/// A colour a Mac comes in, as Apple names it and the Device Preview tool writes it.
+	struct Finish: Hashable, Identifiable {
+		let key: String
+		let title: String
+		let colour: Color
+		var id: String { key }
+
+		static let midnight = Finish(key: "midnight", title: tr("Midnight", "午夜色"), colour: Color(red: 0.18, green: 0.21, blue: 0.26))
+		static let silver = Finish(key: "silver", title: tr("Silver", "银色"), colour: Color(red: 0.89, green: 0.89, blue: 0.9))
+		static let starlight = Finish(key: "starlight", title: tr("Starlight", "星光色"), colour: Color(red: 0.94, green: 0.89, blue: 0.83))
+		static let skyBlue = Finish(key: "sky-blue", title: tr("Sky Blue", "天蓝色"), colour: Color(red: 0.75, green: 0.83, blue: 0.9))
+		static let spaceBlack = Finish(key: "space-black", title: tr("Space Black", "深空黑色"), colour: Color(red: 0.18, green: 0.18, blue: 0.19))
+		static let blush = Finish(key: "blush", title: tr("Blush", "腮红色"), colour: Color(red: 0.95, green: 0.79, blue: 0.77))
+		static let citrus = Finish(key: "citrus", title: tr("Citrus", "柑橘色"), colour: Color(red: 0.91, green: 0.89, blue: 0.48))
+		static let indigo = Finish(key: "indigo", title: tr("Indigo", "靛蓝色"), colour: Color(red: 0.29, green: 0.31, blue: 0.56))
+	}
+
+	/// The colours the chosen Mac comes in, the one its pictures use when none is named first.
+	/// None for This Mac (its own colour is read from it) or a Mac the pictures have in one.
+	static func finishes(for model: String?) -> [Finish] {
+		switch matching(model).key {
+		case "air": [.midnight, .silver, .starlight, .skyBlue]
+		case "pro", "proled": [.spaceBlack, .silver]
+		case "neo": [.silver, .blush, .citrus, .indigo]
+		default: []
+		}
+	}
+
+	/// The colour the pictures show the chosen Mac in: the one saved, else its first.
+	static func finish(of model: String?) -> Finish? {
+		let finishes = finishes(for: model)
+		let saved = model?.split(separator: ":").dropFirst().first.map(String.init)
+		return finishes.first { $0.key == saved } ?? finishes.first
+	}
+
 	/// The choice a saved name belongs to: "proled16:silver" is a PROLED.
 	static func matching(_ model: String?) -> PictureMac {
 		guard let model, let kind = model.split(separator: ":").first.map(String.init) else { return thisMac }
@@ -199,6 +232,37 @@ struct PictureMac: Hashable {
 	@MainActor static func write(_ key: String, _ value: String?) {
 		if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
 		DevicePreview.shared.read()
+	}
+}
+
+/// The chosen Mac's colours as round swatches, the way Appearance shows Gaze's colours. A ring
+/// marks the chosen one: a white dot would vanish on Silver and Starlight.
+struct MacFinishSwitcher: View {
+	let finishes: [PictureMac.Finish]
+	@Binding var selection: PictureMac.Finish
+
+	var body: some View {
+		HStack(spacing: 9) {
+			ForEach(finishes) { finish in
+				let chosen = finish == selection
+				Button { withAnimation(.smooth(duration: 0.2)) { selection = finish } } label: {
+					Circle()
+						.fill(finish.colour.gradient)
+						.frame(width: 18, height: 18)
+						.overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+						.overlay(
+							Circle()
+								.strokeBorder(Color.primary.opacity(chosen ? 0.4 : 0), lineWidth: 1.5)
+								.padding(-3.5))
+						.contentShape(Circle().inset(by: -4))
+				}
+				.buttonStyle(.plain)
+				.help(finish.title)
+				.accessibilityLabel(finish.title)
+				.accessibilityAddTraits(chosen ? .isSelected : [])
+			}
+		}
+		.padding(.horizontal, 4)
 	}
 }
 
