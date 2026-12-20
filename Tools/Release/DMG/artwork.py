@@ -307,9 +307,11 @@ def installer_art(directory: Path):
 
 # The disk's own Finder window when it holds the installer: Owen's mockup, a wide short window
 # with Install Gaze large in the middle and nothing else on the amber. Finder writes the name.
-INSTALLER_DMG_WINDOW = (560, 265)
-INSTALLER_DMG_ICONS = {"Install Gaze.app": (280, 112)}
+INSTALLER_DMG_WINDOW = (620, 320)
+INSTALLER_DMG_ICONS = {"Install Gaze.app": (310, 142)}
 INSTALLER_DMG_ICON_SIZE = 208
+# Finder counts its title bar inside a DMG window's height; the picture fills what's below it.
+TITLE_BAR = 28
 
 
 def installer_window(directory: Path):

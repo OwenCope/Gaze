@@ -64,7 +64,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
 		window.toolbar = NSToolbar(identifier: "install")
 		window.toolbarStyle = .unified
 		window.isMovableByWindowBackground = true
-		window.backgroundColor = .white
+		// The window draws nothing of its own: the white shape, with its rounder corners, is the
+		// design's, and the shadow follows it.
+		window.isOpaque = false
+		window.backgroundColor = .clear
+		window.hasShadow = true
 		let host = NSHostingView(rootView: InstallerView()
 			.frame(width: Layout.window.width, height: Layout.window.height)
 			.ignoresSafeArea())
@@ -88,6 +92,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 		}
 		window.center()
 		window.makeKeyAndOrderFront(nil)
+		window.invalidateShadow()
 		NSApp.activate()
 	}
 
@@ -115,7 +120,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
 /// from the field's own top-left corner; the field sits inside the white rim.
 enum Layout {
 	static let rim: CGFloat = 11
-	static let fieldCorner: CGFloat = 18
+	/// The white shape's corner, rounder than a window's own, as in the mockup; the field's
+	/// corner sits inside it, the two curves parallel.
+	static let windowCorner: CGFloat = 30
+	static let fieldCorner: CGFloat = windowCorner - rim
 	static let field = CGSize(width: 500, height: 728)
 	static let window = CGSize(width: field.width + rim * 2, height: field.height + rim * 2)
 	static let title = CGPoint(x: 146, y: 26)
@@ -351,7 +359,8 @@ struct InstallerView: View {
 
 	var body: some View {
 		ZStack {
-			Color.white
+			RoundedRectangle(cornerRadius: Layout.windowCorner, style: .continuous)
+				.fill(.white)
 			field
 				.frame(width: Layout.field.width, height: Layout.field.height)
 				.clipShape(RoundedRectangle(cornerRadius: Layout.fieldCorner, style: .continuous))

@@ -23,7 +23,7 @@ import time
 from ds_store import DSStore
 
 from artwork import (APPLICATIONS_ICON, ICON_LOCATIONS, ICON_SIZE, INSTALLER_DMG_ICON_SIZE, INSTALLER_DMG_ICONS,
-                     INSTALLER_DMG_WINDOW, WINDOW_SIZE, installer_window, render)
+                     INSTALLER_DMG_WINDOW, TITLE_BAR, WINDOW_SIZE, installer_window, render)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -195,7 +195,9 @@ def main():
         # ditto copies the alias with its resource fork, so its icon survives.
         "files": [str(app), str(installer)] if installer else [str(app), str(applications)], "symlinks": {},
         "background": str(background),
-        "window_rect": ((180, 140), INSTALLER_DMG_WINDOW if installer else WINDOW_SIZE),
+        # The window is the picture plus Finder's title bar, so the whole picture shows and
+        # nothing scrolls.
+        "window_rect": ((180, 140), (lambda w, h: (w, h + TITLE_BAR))(*(INSTALLER_DMG_WINDOW if installer else WINDOW_SIZE))),
         "icon_locations": INSTALLER_DMG_ICONS if installer else ICON_LOCATIONS,
         "icon_size": INSTALLER_DMG_ICON_SIZE if installer else ICON_SIZE, "text_size": 16,
         "default_view": "icon-view", "include_list_view_settings": False,
