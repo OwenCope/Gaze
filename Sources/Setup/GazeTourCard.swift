@@ -283,6 +283,7 @@ struct GazeTourCard: View {
 private struct TourDesktop: View {
 	let desk: TourDesk
 	@State private var wallpaper = DesktopWallpaper.shared
+	@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
 	var body: some View {
 		ZStack {
@@ -297,12 +298,34 @@ private struct TourDesktop: View {
 				}
 				Color.black.opacity(desk == .blurred ? 0.34 : 0.04)
 			} else {
-				SetupBackdrop()
+				if reduceTransparency {
+					SetupBackdrop()
+				} else {
+					// No picture to read: most of Apple's wallpapers are drawn live, with no picture
+					// file of themselves, and the panel was black on them. The real desktop behind
+					// the window instead, blurred, so the panel still wears its colours.
+					DesktopBehindWindow()
+					Color.black.opacity(0.34)
+				}
 			}
 		}
 		.accessibilityHidden(true)
 		.allowsHitTesting(false)
 	}
+}
+
+/// The desktop behind the window, blurred by macOS itself: what the window sits on, whatever
+/// draws it. Needs no picture of the wallpaper and no Screen Recording.
+private struct DesktopBehindWindow: NSViewRepresentable {
+	func makeNSView(context: Context) -> NSVisualEffectView {
+		let view = NSVisualEffectView()
+		view.blendingMode = .behindWindow
+		view.material = .fullScreenUI
+		view.state = .active
+		return view
+	}
+
+	func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// Where a page is in its run: dots, with the current one drawn out long. In the text's own
