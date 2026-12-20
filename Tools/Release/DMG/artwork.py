@@ -1,8 +1,7 @@
 """Gaze installer artwork, at 1x and 2x.
 
 Since 1.3 the window is Owen's amber design, drawn by `_amber_field`: a tall window, a rust to
-gold to orange gradient with film grain, "A new version. A new Look" set on the right, and his
-cream loop arrow (`arrow-loop.png`, lifted from his mockup) from Gaze down to Applications.
+gold to orange gradient with film grain, and his cream loop arrow (`arrow-loop.png`, lifted from his mockup) from Gaze down to Applications.
 Applications is an alias wearing `applications-folder.png`, the white folder with the orange
 App Store sign (see package.py).
 
@@ -40,7 +39,6 @@ AMBER = [(0.00, (0xA3, 0x5E, 0x24)), (0.14, (0x9D, 0x66, 0x29)), (0.25, (0xAB, 0
          (0.36, (0xBD, 0x89, 0x39)), (0.49, (0xD0, 0x9D, 0x41)), (0.70, (0xE0, 0xAB, 0x47)),
          (0.84, (0xE9, 0xAF, 0x49)), (1.00, (0xEE, 0x9F, 0x42))]
 AMBER_INK = (0x3D, 0x23, 0x0A)
-AMBER_LINES = ["A new", "version.", "A new", "Look"]
 
 FONT = "/System/Library/Fonts/SFNS.ttf"
 CAPTION = "Drag Gaze to Applications"
@@ -231,7 +229,8 @@ def _field(Image, ImageDraw, ImageFont):
 
 
 def _amber_field(Image, ImageDraw, ImageFont):
-    """The 1.3 window at 2x: gradient, grain, the words on the right and the loop arrow."""
+    """The 1.3 window at 2x: gradient, grain and the loop arrow (the words were dropped: the
+    window itself says it's new)."""
     import random
     width, height = WINDOW_SIZE[0] * 2, WINDOW_SIZE[1] * 2
     column = Image.new("RGB", (1, height))
@@ -251,12 +250,6 @@ def _amber_field(Image, ImageDraw, ImageFont):
     from PIL import ImageChops
     field = ImageChops.add(field, grain, scale=1, offset=-128)
     draw = ImageDraw.Draw(field)
-    # The words, right-aligned, heavy and tight, in the mockup's dark brown.
-    face = _font(ImageFont, 52, weight=800)
-    right, top, step = 911, 359, 54
-    for i, line in enumerate(AMBER_LINES):
-        box = draw.textbbox((0, 0), line, font=face, anchor="ls")
-        draw.text((right - (box[2] - box[0]), top + 38 + i * step), line, font=face, fill=AMBER_INK, anchor="ls")
     # Owen's arrow, cream, where his mockup has it.
     mask = Image.open(ARROW_LOOP).convert("L")
     mask = mask.resize((round(mask.width * 0.985), round(mask.height * 0.985)), Image.Resampling.LANCZOS)
@@ -312,10 +305,11 @@ def installer_art(directory: Path):
     return directory
 
 
-# The disk's own Finder window when it holds the installer: one icon to open, on the amber.
-INSTALLER_DMG_WINDOW = (500, 360)
-INSTALLER_DMG_ICONS = {"Install Gaze.app": (250, 150)}
-INSTALLER_DMG_ICON_SIZE = 160
+# The disk's own Finder window when it holds the installer: Owen's mockup, a wide short window
+# with Install Gaze large in the middle and nothing else on the amber. Finder writes the name.
+INSTALLER_DMG_WINDOW = (560, 265)
+INSTALLER_DMG_ICONS = {"Install Gaze.app": (280, 112)}
+INSTALLER_DMG_ICON_SIZE = 208
 
 
 def installer_window(directory: Path):
@@ -324,10 +318,15 @@ def installer_window(directory: Path):
     directory.mkdir(parents=True, exist_ok=True)
     width, height = INSTALLER_DMG_WINDOW
     field = _gradient(Image, (width * 2, height * 2), AMBER, seed=7)
-    draw = ImageDraw.Draw(field)
-    face = _font(ImageFont, 30, weight=700)
-    line = "Open Install Gaze to finish"
-    draw.text((width, 620), line, font=face, fill=AMBER_INK, anchor="ms")
+    # The mockup's sides lean orange while the middle stays gold: warm the edges.
+    from PIL import ImageChops
+    w2, h2 = field.size
+    ramp = Image.new("L", (w2, 1))
+    ramp.putdata([round(255 * (abs(x - w2 / 2) / (w2 / 2)) ** 2) for x in range(w2)])
+    ramp = ramp.resize((w2, h2))
+    warm = ImageChops.add(field, Image.new("RGB", (w2, h2), (14, 0, 0)))
+    warm = ImageChops.subtract(warm, Image.new("RGB", (w2, h2), (0, 17, 8)))
+    field = Image.composite(warm, field, ramp)
     for stem in ("installer-window", "installer-window-dark"):
         field.save(directory / f"{stem}@2x.png", dpi=(144, 144))
         field.resize(INSTALLER_DMG_WINDOW, Image.Resampling.LANCZOS).save(directory / f"{stem}.png", dpi=(72, 72))

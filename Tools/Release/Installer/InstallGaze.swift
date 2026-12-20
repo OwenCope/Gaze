@@ -2,11 +2,12 @@
 //
 // Finder's own DMG window can't put colour behind its traffic lights, colour its labels or drop
 // the shortcut arrow from a folder, so the DMG holds this small app instead: Gaze's real icon on
-// the amber field, his cream loop arrow, and the white folder. Drag Gaze onto Applications (or
-// press Return) and it is copied into /Applications, signature and all; then Open Gaze.
+// the amber field inside a white rim, his cream loop arrow, and the white folder. Drag Gaze onto
+// Applications (or press Return) and it is copied into /Applications, signature and all.
 //
-// It installs nothing else and asks for nothing. It reads only the Gaze.app on its own disk, and
-// clears that copy's download flag only when it's signed by the same developer as this installer.
+// It installs nothing else. It reads only the Gaze.app on its own disk. On a standard account it
+// asks for an administrator's name and password, as Finder does, and it clears the copy's
+// download flag only when the copy is signed by the same developer as this installer.
 
 import AppKit
 import Security
@@ -22,7 +23,7 @@ enum InstallGaze {
 			let state: Installer.State = switch arguments.dropFirst(index + 2).first {
 			case "needsQuit": .needsQuit
 			case "installed": .installed
-			case "failed": .failed("Couldn’t copy Gaze into Applications. Drag it there in Finder instead.")
+			case "failed": .failed("Couldn’t copy Gaze into Applications.")
 			default: .ready
 			}
 			let renderer = ImageRenderer(content: InstallerView(state: state)
@@ -49,8 +50,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-	/// The window is the design, edge to edge: the field runs under the title bar and behind the
-	/// traffic lights, and the window is exactly as tall as the design, so nothing shows below it.
+	/// The window is the design, edge to edge: a white rim, and the amber field inside it running
+	/// under the title bar and behind the traffic lights. An empty unified toolbar gives the title
+	/// bar the height that sets the traffic lights down onto the field, as in the mockup.
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		let window = NSWindow(
 			contentRect: NSRect(origin: .zero, size: Layout.window),
@@ -59,7 +61,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
 		window.title = Installer.title
 		window.titleVisibility = .hidden
 		window.titlebarAppearsTransparent = true
+		window.toolbar = NSToolbar(identifier: "install")
+		window.toolbarStyle = .unified
 		window.isMovableByWindowBackground = true
+		window.backgroundColor = .white
 		let host = NSHostingView(rootView: InstallerView()
 			.frame(width: Layout.window.width, height: Layout.window.height)
 			.ignoresSafeArea())
@@ -106,13 +111,19 @@ final class Delegate: NSObject, NSApplicationDelegate {
 	}
 }
 
-/// Every place on the window, in points from its top-left corner, measured from the mockup.
+/// Every place in the design, in points, measured from Owen's mockup. Places on the field count
+/// from the field's own top-left corner; the field sits inside the white rim.
 enum Layout {
-	static let window = CGSize(width: 500, height: 728)
-	static let title = CGPoint(x: 106, y: 26)
+	static let rim: CGFloat = 11
+	static let fieldCorner: CGFloat = 18
+	static let field = CGSize(width: 500, height: 728)
+	static let window = CGSize(width: field.width + rim * 2, height: field.height + rim * 2)
+	static let title = CGPoint(x: 146, y: 26)
 	static let gaze = CGPoint(x: 140, y: 150)
 	static let gazeLabel = CGPoint(x: 140, y: 245)
-	static let words = CGPoint(x: 456, y: 202)
+	/// The words' right edge, for the lines that replace them.
+	static let wordsRight: CGFloat = 456
+	static let wordsTop: CGFloat = 200
 	/// The arrow's picture, margins included, where the mockup crop it was lifted from sits.
 	static let arrow = CGRect(x: 165, y: 272, width: 121, height: 197)
 	static let folder = CGPoint(x: 362, y: 574)
@@ -125,9 +136,24 @@ enum Layout {
 
 enum Palette {
 	static let ink = Color(red: 0x3D / 255, green: 0x23 / 255, blue: 0x0A / 255)
-	static let label = Color(red: 0x43 / 255, green: 0x2A / 255, blue: 0x0E / 255)
-	static let title = Color(red: 0x37 / 255, green: 0x15 / 255, blue: 0x05 / 255)
 	static let cream = Color(red: 0xFD / 255, green: 0xF5 / 255, blue: 0xDF / 255)
+	/// The mockup's words and names are the brown at about 85%, so the grain shows through.
+	static let words = ink.opacity(0.85)
+	static let label = ink.opacity(0.82)
+}
+
+/// The installer's pictures, read once: reading them again on every frame of a drag is what made
+/// the drag lag.
+@MainActor enum Pictures {
+	static let field = load("field")
+	static let arrow = load("arrow")
+	static let folder = load("folder")
+
+	private static func load(_ name: String) -> NSImage {
+		guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+			let image = NSImage(contentsOf: url) else { return NSImage() }
+		return image
+	}
 }
 
 // MARK: - Installing
@@ -183,7 +209,10 @@ final class Installer {
 	}
 
 	func install() {
-		guard state == .ready || state == .needsQuit || isFailed else { return }
+		switch state {
+		case .installing, .installed: return
+		default: break
+		}
 		guard let source else {
 			state = .failed("Gaze isn’t on this disk. Download it again.")
 			return
@@ -195,10 +224,15 @@ final class Installer {
 		}
 		state = .installing
 		let destination = destination
+		let installerBundle = Bundle.main.bundleURL
 		Task.detached(priority: .userInitiated) {
-			let result: String? = await Self.copy(source, to: destination)
+			let outcome = Self.copy(source, to: destination, installer: installerBundle)
 			await MainActor.run {
-				if let result { self.state = .failed(result) } else { self.state = .installed }
+				switch outcome {
+				case .done: self.state = .installed
+				case .cancelled: self.state = .ready
+				case .failed(let reason): self.state = .failed(reason)
+				}
 			}
 		}
 	}
@@ -224,39 +258,63 @@ final class Installer {
 		}
 	}
 
-	private var isFailed: Bool {
-		if case .failed = state { return true }
-		return false
+	enum Outcome: Sendable {
+		case done, cancelled
+		case failed(String)
 	}
 
-	/// The copy, off the main thread: an older Gaze goes to the Trash first, so nothing is lost.
-	nonisolated private static func copy(_ source: URL, to destination: URL) async -> String? {
+	/// The copy, off the main thread. Where this account can write to Applications it copies
+	/// directly, an older Gaze going to the Trash first. Where it can't (a standard account),
+	/// macOS asks for an administrator's name and password, as Finder would, and the copy runs
+	/// with that.
+	nonisolated private static func copy(_ source: URL, to destination: URL, installer: URL) -> Outcome {
+		// Cleared only for a copy that's intact and signed by the same developer as this installer.
+		let clearFlag = sameDeveloper(source, installer)
 		let files = FileManager.default
-		do {
-			if files.fileExists(atPath: destination.path) {
-				try files.trashItem(at: destination, resultingItemURL: nil)
+		if files.isWritableFile(atPath: destination.deletingLastPathComponent().path) {
+			do {
+				if files.fileExists(atPath: destination.path) {
+					try files.trashItem(at: destination, resultingItemURL: nil)
+				}
+				try files.copyItem(at: source, to: destination)
+				if clearFlag { run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", destination.path]) }
+				return .done
+			} catch {
+				return .failed("Couldn’t copy Gaze into Applications: \(error.localizedDescription)")
 			}
-			try files.copyItem(at: source, to: destination)
-			clearDownloadFlag(destination)
-			return nil
-		} catch {
-			return "Couldn’t copy Gaze into Applications. Drag it there in Finder instead."
 		}
+		// The paths are this disk's and /Applications, quoted for the shell all the same.
+		func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+		var command = "/bin/rm -rf \(quoted(destination.path)) && /usr/bin/ditto \(quoted(source.path)) \(quoted(destination.path))"
+		command += " && /usr/sbin/chown -R \(getuid()):staff \(quoted(destination.path))"
+		if clearFlag { command += " && /usr/bin/xattr -dr com.apple.quarantine \(quoted(destination.path))" }
+		let script = "do shell script \"\(command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" "
+			+ "with prompt \"Install Gaze needs an administrator to put Gaze in Applications.\" with administrator privileges"
+		let (status, output) = run("/usr/bin/osascript", ["-e", script])
+		if status == 0 { return .done }
+		// -128 is "User canceled": nothing happened, so nothing failed.
+		if output.contains("-128") { return .cancelled }
+		return .failed("Couldn’t copy Gaze into Applications. \(output.trimmingCharacters(in: .whitespacesAndNewlines))")
 	}
 
-	/// You already let this installer open, from this disk, so Gaze copied from the same disk
-	/// shouldn't stop you a second time. The "downloaded from the internet" flag comes off the
-	/// copy only when it is intact and signed by the same developer as this installer; anything
-	/// else keeps it, and macOS checks it as usual.
-	nonisolated private static func clearDownloadFlag(_ app: URL) {
-		guard let installed = teamIdentifier(of: app, verify: true),
-			let installer = teamIdentifier(of: Bundle.main.bundleURL, verify: false),
-			installed == installer else { return }
+	@discardableResult
+	nonisolated private static func run(_ tool: String, _ arguments: [String]) -> (Int32, String) {
 		let process = Process()
-		process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-		process.arguments = ["-dr", "com.apple.quarantine", app.path]
-		try? process.run()
+		process.executableURL = URL(fileURLWithPath: tool)
+		process.arguments = arguments
+		let pipe = Pipe()
+		process.standardError = pipe
+		process.standardOutput = pipe
+		do { try process.run() } catch { return (-1, error.localizedDescription) }
+		let data = pipe.fileHandleForReading.readDataToEndOfFile()
 		process.waitUntilExit()
+		return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+	}
+
+	/// Whether the Gaze on the disk is intact and signed by the same developer as this installer.
+	nonisolated private static func sameDeveloper(_ app: URL, _ installer: URL) -> Bool {
+		guard let a = teamIdentifier(of: app, verify: true), let b = teamIdentifier(of: installer, verify: false) else { return false }
+		return a == b
 	}
 
 	/// The Team ID a bundle is signed with; with `verify`, only if its signature checks out.
@@ -277,12 +335,11 @@ final class Installer {
 
 struct InstallerView: View {
 	@State private var installer: Installer
-	@State private var drag: CGSize = .zero
-	@State private var dragging = false
+	/// Whether the dragged icon is over the folder; set by the icon, read by the folder.
 	@State private var overFolder = false
+	/// The folder's little bounce as Gaze goes in.
+	@State private var gulp = false
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-	private var installed: Bool { installer.state == .installed }
 
 	init(state: Installer.State = .ready) {
 		let installer = Installer()
@@ -290,35 +347,16 @@ struct InstallerView: View {
 		_installer = State(initialValue: installer)
 	}
 
+	private var ready: Bool { installer.state == .ready }
+
 	var body: some View {
-		ZStack(alignment: .topLeading) {
-			Image(nsImage: Self.image("field"))
-				.resizable()
-				.frame(width: Layout.window.width, height: Layout.window.height)
-
-			Text(Installer.title)
-				.font(.system(size: 15, weight: .medium))
-				.foregroundStyle(Palette.title)
-				.position(x: Layout.title.x + 40, y: Layout.title.y)
-				.accessibilityHidden(true)
-
-			// The cream loop from Gaze down to the folder; it goes once Gaze is in.
-			Image(nsImage: Self.image("arrow"))
-				.resizable()
-				.frame(width: Layout.arrow.width, height: Layout.arrow.height)
-				.position(x: Layout.arrow.midX, y: Layout.arrow.midY)
-				.opacity(installed || installer.state == .installing ? 0 : 1)
-				.accessibilityHidden(true)
-
-			words
-				.frame(width: 240, alignment: .trailing)
-				.position(x: Layout.words.x - 120, y: Layout.words.y + 58)
-
-			folder
-			gaze
+		ZStack {
+			Color.white
+			field
+				.frame(width: Layout.field.width, height: Layout.field.height)
+				.clipShape(RoundedRectangle(cornerRadius: Layout.fieldCorner, style: .continuous))
 		}
 		.frame(width: Layout.window.width, height: Layout.window.height)
-		.animation(reduceMotion ? nil : .smooth(duration: 0.45), value: installer.state)
 		.background {
 			// Return installs, for anyone not dragging.
 			Button("") { installer.install() }
@@ -328,40 +366,90 @@ struct InstallerView: View {
 		}
 	}
 
-	// MARK: Words
+	private var field: some View {
+		ZStack(alignment: .topLeading) {
+			Image(nsImage: Pictures.field)
+				.resizable()
+				.frame(width: Layout.field.width, height: Layout.field.height)
 
-	@ViewBuilder private var words: some View {
-		VStack(alignment: .trailing, spacing: 10) {
-			switch installer.state {
-			case .ready, .installing:
-				heading(["A new", "version.", "A new", "Look"])
-			case .needsQuit:
+			Text(Installer.title)
+				.font(.system(size: 16, weight: .medium))
+				.foregroundStyle(Palette.words)
+				.position(Layout.title)
+				.accessibilityHidden(true)
+
+			// The cream loop from Gaze down to the folder; it goes once Gaze is in.
+			Image(nsImage: Pictures.arrow)
+				.resizable()
+				.frame(width: Layout.arrow.width, height: Layout.arrow.height)
+				.position(x: Layout.arrow.midX, y: Layout.arrow.midY)
+				.opacity(ready || installer.state == .needsQuit ? 1 : 0)
+				.animation(.easeOut(duration: 0.3), value: installer.state)
+				.accessibilityHidden(true)
+
+			status
+				.frame(width: 260, alignment: .trailing)
+				.position(x: Layout.wordsRight - 130, y: Layout.wordsTop + 60)
+				.animation(.easeOut(duration: 0.25), value: installer.state)
+
+			folder
+
+			GazeIcon(installer: installer, overFolder: $overFolder, onArrive: arrive)
+		}
+	}
+
+	/// The folder takes Gaze with a small bounce.
+	private func arrive() {
+		guard !reduceMotion else { return }
+		withAnimation(.spring(response: 0.25, dampingFraction: 0.5)) { gulp = true }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+			withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { gulp = false }
+		}
+	}
+
+	// MARK: Words for each moment
+
+	@ViewBuilder private var status: some View {
+		switch installer.state {
+		case .ready:
+			EmptyView()
+		case .installing:
+			heading(["Putting Gaze", "in Applications"])
+				.transition(.opacity)
+		case .needsQuit:
+			VStack(alignment: .trailing, spacing: 12) {
 				heading(["Quit Gaze", "to update it"])
 				pill("Quit Gaze") { installer.quitGaze() }
-			case .installed:
+			}
+			.transition(.opacity)
+		case .installed:
+			VStack(alignment: .trailing, spacing: 12) {
 				heading(["Gaze is in", "Applications."])
 				pill("Open Gaze") { installer.openGaze() }
-			case .failed(let reason):
+			}
+			.transition(.opacity)
+		case .failed(let reason):
+			VStack(alignment: .trailing, spacing: 10) {
 				heading(["Not yet"])
 				Text(reason)
 					.font(.system(size: 13, weight: .medium))
-					.foregroundStyle(Palette.ink)
+					.foregroundStyle(Palette.words)
 					.multilineTextAlignment(.trailing)
 					.fixedSize(horizontal: false, vertical: true)
 				pill("Try Again") { installer.install() }
 			}
+			.transition(.opacity)
 		}
-		.transition(.opacity)
 	}
 
 	private func heading(_ lines: [String]) -> some View {
-		VStack(alignment: .trailing, spacing: -4) {
+		VStack(alignment: .trailing, spacing: -5) {
 			ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
 				Text(line)
 			}
 		}
-		.font(.system(size: 26, weight: .bold))
-		.foregroundStyle(Palette.ink)
+		.font(.system(size: 27, weight: .bold))
+		.foregroundStyle(Palette.words)
 		.multilineTextAlignment(.trailing)
 		.accessibilityElement(children: .combine)
 	}
@@ -380,45 +468,16 @@ struct InstallerView: View {
 		.buttonStyle(.plain)
 	}
 
-	// MARK: Icons
-
-	private var hidden: Bool { installed || installer.state == .installing }
-
-	/// Gaze and its name travel together, as Finder's icons do; the name hides while dragging.
-	private var gaze: some View {
-		ZStack(alignment: .topLeading) {
-			Image(nsImage: installer.gazeIcon)
-				.resizable()
-				.frame(width: Layout.icon, height: Layout.icon)
-				.scaleEffect(hidden ? 0.2 : (dragging ? 1.04 : 1))
-				.shadow(color: .black.opacity(dragging ? 0.22 : 0), radius: 18, y: 10)
-				.contentShape(Rectangle().inset(by: 30))
-				.gesture(dragGesture)
-				.onTapGesture(count: 2) { installer.install() }
-				.position(Layout.gaze)
-				.accessibilityElement()
-				.accessibilityLabel("Gaze")
-				.accessibilityHint("Installs Gaze in Applications")
-				.accessibilityAddTraits(.isButton)
-				.accessibilityAction { installer.install() }
-			Text("Gaze")
-				.font(.system(size: 16))
-				.foregroundStyle(Palette.label)
-				.opacity(dragging ? 0 : 1)
-				.position(Layout.gazeLabel)
-				.accessibilityHidden(true)
-		}
-		.offset(installed ? folderOffset : drag)
-		.opacity(hidden ? 0 : 1)
-	}
+	// MARK: The folder
 
 	private var folder: some View {
 		ZStack(alignment: .topLeading) {
-			Image(nsImage: Self.image("folder"))
+			Image(nsImage: Pictures.folder)
 				.resizable()
+				.interpolation(.high)
 				.frame(width: Layout.icon, height: Layout.icon)
-				.scaleEffect(overFolder ? 1.08 : 1)
-				.animation(.spring(response: 0.35, dampingFraction: 0.6), value: overFolder)
+				.scaleEffect(gulp ? 1.07 : (overFolder ? 1.05 : 1))
+				.animation(.spring(response: 0.3, dampingFraction: 0.65), value: overFolder)
 				.contentShape(Rectangle().inset(by: 20))
 				.onTapGesture(count: 2) { installer.install() }
 				.position(Layout.folder)
@@ -431,39 +490,99 @@ struct InstallerView: View {
 				.accessibilityHidden(true)
 		}
 	}
+}
 
-	private var folderOffset: CGSize {
+/// Gaze's icon and name, the one thing that moves. Its drag lives here, so a drag redraws only
+/// the icon, not the whole window.
+struct GazeIcon: View {
+	let installer: Installer
+	@Binding var overFolder: Bool
+	let onArrive: () -> Void
+
+	@State private var drag: CGSize = .zero
+	@State private var dragging = false
+	/// Gaze is inside the folder: drawn there, small and gone.
+	@State private var inFolder = false
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	private var toFolder: CGSize {
 		CGSize(width: Layout.folder.x - Layout.gaze.x, height: Layout.folder.y - Layout.gaze.y)
 	}
 
+	var body: some View {
+		ZStack(alignment: .topLeading) {
+			Image(nsImage: installer.gazeIcon)
+				.resizable()
+				.interpolation(.high)
+				.frame(width: Layout.icon, height: Layout.icon)
+				.scaleEffect(inFolder ? 0.3 : (dragging ? 1.05 : 1))
+				.contentShape(Rectangle().inset(by: 30))
+				.gesture(dragGesture)
+				.onTapGesture(count: 2) { send() }
+				.position(Layout.gaze)
+				.accessibilityElement()
+				.accessibilityLabel("Gaze")
+				.accessibilityHint("Installs Gaze in Applications")
+				.accessibilityAddTraits(.isButton)
+				.accessibilityAction { send() }
+			Text("Gaze")
+				.font(.system(size: 16))
+				.foregroundStyle(Palette.label)
+				.opacity(dragging || inFolder ? 0 : 1)
+				.position(Layout.gazeLabel)
+				.accessibilityHidden(true)
+		}
+		.offset(inFolder ? toFolder : drag)
+		.opacity(inFolder ? 0 : 1)
+		.onChange(of: installer.state) { _, state in
+			switch state {
+			case .installing, .installed:
+				if !inFolder { send(start: false) }
+			default:
+				// Cancelled, refused or waiting for Gaze to quit: home again.
+				if inFolder || drag != .zero { comeHome() }
+			}
+		}
+	}
+
 	private var dragGesture: some Gesture {
-		DragGesture(minimumDistance: 2)
+		DragGesture(minimumDistance: 1)
 			.onChanged { value in
-				dragging = true
-				drag = value.translation
+				if !dragging { dragging = true }
+				var transaction = Transaction()
+				transaction.disablesAnimations = true
+				withTransaction(transaction) { drag = value.translation }
 				let at = CGPoint(x: Layout.gaze.x + value.translation.width, y: Layout.gaze.y + value.translation.height)
-				overFolder = hypot(at.x - Layout.folder.x, at.y - Layout.folder.y) < Layout.dropRadius
+				let over = hypot(at.x - Layout.folder.x, at.y - Layout.folder.y) < Layout.dropRadius
+				if over != overFolder { overFolder = over }
 			}
 			.onEnded { _ in
 				dragging = false
 				if overFolder {
 					overFolder = false
-					drag = folderOffset
-					installer.install()
-					if installer.state != .installing && installer.state != .installed {
-						withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { drag = .zero }
-					}
+					send()
 				} else {
-					withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { drag = .zero }
+					comeHome()
 				}
 			}
 	}
 
-	// MARK: Pictures
+	/// Into the folder: Gaze is drawn down into it and shrinks away, then the folder bounces.
+	private func send(start: Bool = true) {
+		if reduceMotion {
+			inFolder = true
+		} else {
+			withAnimation(.easeIn(duration: 0.32)) { inFolder = true }
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onArrive() }
+		}
+		drag = .zero
+		if start { installer.install() }
+	}
 
-	private static func image(_ name: String) -> NSImage {
-		guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
-			let image = NSImage(contentsOf: url) else { return NSImage() }
-		return image
+	private func comeHome() {
+		withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.78)) {
+			inFolder = false
+			drag = .zero
+		}
 	}
 }
