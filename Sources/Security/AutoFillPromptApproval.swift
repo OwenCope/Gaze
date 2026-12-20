@@ -803,13 +803,10 @@ final class AutoFillPromptApproval {
 			declines = 0
 			Self.report(.filled)
 		case .cancelled:
+			// A check that stopped (the prompt closed, the camera paused, nobody in view) is not a
+			// face that failed: it doesn't count toward the pause. Counting it silenced every
+			// prompt for five minutes after one stop and one cancel, until Gaze was restarted.
 			Self.report(.stopped)
-			declines += 1
-			if declines >= 2 {
-				declines = 0
-				pausedUntil = ContinuousClock.now.advanced(by: .seconds(300))
-				Self.logger.notice("Two Apple password prompts in a row were declined; not handling them for 5 minutes.")
-			}
 		case .failed:
 			Self.report(.faceFailed)
 			declines += 1
