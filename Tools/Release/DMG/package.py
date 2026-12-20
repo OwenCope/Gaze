@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Package an existing signed Gaze app with a Retina Finder background.
 
-Staged root shows exactly two icons -- Gaze.app left, Applications symlink
-right -- over the dune background from artwork.py (title with a Beta tag, a
-dragged copy of the icon under a hand, a loop arrow, pills under the names). LICENSE/README never ship
+Staged root shows exactly two icons -- Gaze.app top left, Applications bottom right -- over the
+amber background from artwork.py (the words, and Owen's loop arrow between the two). Applications
+is a Finder alias to /Applications wearing Gaze's white folder with the orange App Store sign
+(applications-alias.swift): only an alias can carry its own icon. LICENSE/README never ship
 at the root; if ever added they belong in a docs subfolder so the root
 still shows two icons."""
 
@@ -21,7 +22,8 @@ import dmgbuild
 import time
 from ds_store import DSStore
 
-from artwork import ICON_LOCATIONS, ICON_SIZE, WINDOW_SIZE, render
+from artwork import (APPLICATIONS_ICON, ICON_LOCATIONS, ICON_SIZE, INSTALLER_DMG_ICON_SIZE, INSTALLER_DMG_ICONS,
+                     INSTALLER_DMG_WINDOW, WINDOW_SIZE, installer_window, render)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -39,7 +41,31 @@ def digest(path):
     return value.hexdigest()
 
 
-def verify_image(image, executable_hash):
+def check_applications_alias(alias):
+    """The shortcut is an alias to /Applications that carries its own icon."""
+    if alias.is_symlink() or not alias.is_file():
+        raise RuntimeError("Applications shortcut is not an alias file")
+    data = alias.read_bytes()
+    if not data.startswith(b"book") or b"Applications" not in data:
+        raise RuntimeError("Applications shortcut does not point at /Applications")
+    info = bytes.fromhex(run("/usr/bin/xattr", "-px", "com.apple.FinderInfo", str(alias), capture=True)
+                         .decode().replace(" ", "").replace("\n", ""))
+    flags = int.from_bytes(info[8:10], "big")
+    if not flags & 0x8000 or not flags & 0x0400:
+        raise RuntimeError("Applications shortcut lost its alias or custom-icon flag")
+    run("/usr/bin/xattr", "-p", "com.apple.ResourceFork", str(alias), capture=True)
+
+
+def make_applications_alias(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    alias = directory / "Applications"
+    run("/usr/bin/swift", str(Path(__file__).resolve().parent / "applications-alias.swift"),
+        str(alias), str(APPLICATIONS_ICON))
+    check_applications_alias(alias)
+    return alias
+
+
+def verify_image(image, executable_hash, installer=False):
     run("/usr/bin/hdiutil", "verify", str(image))
     with tempfile.TemporaryDirectory(prefix="gaze-dmg-mount-") as scratch:
         mount = Path(scratch) / "volume"
@@ -48,25 +74,32 @@ def verify_image(image, executable_hash):
             run("/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen",
                 "-mountpoint", str(mount), str(image))
             mounted = True
-            app = mount / "Gaze.app"
+            # With the installer, Gaze.app waits in a hidden folder for it to copy.
+            app = mount / ".gaze/Gaze.app" if installer else mount / "Gaze.app"
             run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(app))
             if digest(app / "Contents/MacOS/Gaze") != executable_hash:
                 raise RuntimeError("The packaged executable differs from the input app")
-            if os.readlink(mount / "Applications") != "/Applications":
-                raise RuntimeError("Applications shortcut has the wrong target")
-            visible = {p.name for p in mount.iterdir() if not p.name.startswith(".")}
-            if visible != {"Gaze.app", "Applications"}:
+            if installer:
+                # Gaze.app rides along hidden; Install Gaze is the one thing Finder shows.
+                run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(mount / "Install Gaze.app"))
+                visible = {p.name for p in mount.iterdir() if not p.name.startswith(".")}
+                expected, icons, size = {"Install Gaze.app"}, INSTALLER_DMG_ICONS, INSTALLER_DMG_ICON_SIZE
+            else:
+                check_applications_alias(mount / "Applications")
+                visible = {p.name for p in mount.iterdir() if not p.name.startswith(".")}
+                expected, icons, size = {"Gaze.app", "Applications"}, ICON_LOCATIONS, ICON_SIZE
+            if visible != expected:
                 raise RuntimeError(f"Unexpected visible files: {sorted(visible)}")
             if not (mount / ".DS_Store").is_file():
                 raise RuntimeError("Pinned Finder layout missing: .DS_Store was not written")
             with DSStore.open(str(mount / ".DS_Store"), "r") as store:
                 view = store["."]["icvp"]
                 window = store["."]["bwsp"]
-                if view["backgroundType"] != 2 or view["iconSize"] != ICON_SIZE:
+                if view["backgroundType"] != 2 or view["iconSize"] != size:
                     raise RuntimeError("Finder background or icon size was not saved")
                 if window["ShowSidebar"] or window["ShowToolbar"]:
                     raise RuntimeError("Unexpected Finder sidebar or toolbar")
-                for name, position in ICON_LOCATIONS.items():
+                for name, position in icons.items():
                     if tuple(store[name]["Iloc"]) != position:
                         raise RuntimeError(f"Wrong Finder position for {name}")
             background_image = mount / ".background.tiff"
@@ -84,6 +117,8 @@ def main():
     parser.add_argument("--local-preview", action="store_true",
                         help="Create a local design candidate; not a cleared distribution build")
     parser.add_argument("--notary-profile", help="Keychain profile for Apple notarization; required for release")
+    parser.add_argument("--classic", action="store_true",
+                        help="Finder's own window (Gaze and an Applications alias) instead of the Install Gaze app")
     args = parser.parse_args()
     app = args.app.resolve(strict=True)
     if app.name != "Gaze.app":
@@ -129,12 +164,27 @@ def main():
         if not candidate.is_file() or candidate.stat().st_size == 0:
             raise RuntimeError(f"Background missing: {candidate}; refusing fallback")
     executable_hash = digest(binary)
+    installer = None
+    if args.classic:
+        applications = make_applications_alias(artwork_dir / "applications")
+    else:
+        # Install Gaze: Owen's design 1:1, signed like the Gaze.app it carries.
+        run("bash", str(ROOT / "Tools/Release/Installer/build.sh"), str(app), str(artwork_dir))
+        installer = artwork_dir / "Install Gaze.app"
+        background = installer_window(artwork_dir)
 
     def check_copied_app(mount_point, _options):
         copied = Path(mount_point) / "Gaze.app"
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(copied))
         if digest(copied / "Contents/MacOS/Gaze") != executable_hash:
             raise RuntimeError("App copy failed; refusing to finish the DMG")
+        if installer:
+            # Out of Finder's sight, there for Install Gaze to copy. A folder whose name starts
+            # with a dot, not the hidden flag: on the image's HFS+ that flag is Finder information
+            # on the bundle itself, and codesign --strict refuses it.
+            folder = Path(mount_point) / ".gaze"
+            folder.mkdir()
+            copied.rename(folder / "Gaze.app")
 
     # Root stages exactly Gaze.app + Applications; docs (LICENSE/README) stay
     # out of the root so Finder keeps the two-icon drag layout. Window size,
@@ -142,10 +192,12 @@ def main():
     # artwork.py (imported, not forked) so the layout survives remount; verify_image re-checks them on mount.
     settings = {
         "format": "UDZO", "filesystem": "HFS+", "compression_level": 9,
-        "files": [str(app)], "symlinks": {"Applications": "/Applications"},
+        # ditto copies the alias with its resource fork, so its icon survives.
+        "files": [str(app), str(installer)] if installer else [str(app), str(applications)], "symlinks": {},
         "background": str(background),
-        "window_rect": ((180, 140), WINDOW_SIZE),
-        "icon_locations": ICON_LOCATIONS, "icon_size": ICON_SIZE, "text_size": 13,
+        "window_rect": ((180, 140), INSTALLER_DMG_WINDOW if installer else WINDOW_SIZE),
+        "icon_locations": INSTALLER_DMG_ICONS if installer else ICON_LOCATIONS,
+        "icon_size": INSTALLER_DMG_ICON_SIZE if installer else ICON_SIZE, "text_size": 16,
         "default_view": "icon-view", "include_list_view_settings": False,
         "show_status_bar": False, "show_tab_view": False, "show_toolbar": False,
         "show_pathbar": False, "show_sidebar": False,
@@ -167,7 +219,7 @@ def main():
         # white. It also stops Finder reusing a cached window from a previous build.
         volume = f"Gaze {version} ({time.strftime('%m%d-%H%M')})"
         dmgbuild.build_dmg(str(staged), volume, settings=settings)
-        verify_image(staged, executable_hash)
+        verify_image(staged, executable_hash, installer=installer is not None)
         if authority:
             try:
                 run("/usr/bin/codesign", "--sign", authority, "--timestamp", str(staged))
