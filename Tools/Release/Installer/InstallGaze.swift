@@ -63,7 +63,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
 		window.titlebarAppearsTransparent = true
 		window.toolbar = NSToolbar(identifier: "install")
 		window.toolbarStyle = .unified
-		window.isMovableByWindowBackground = true
+		// Moved by its title bar only: dragging anywhere on it would fight Gaze's own drag.
+		window.isMovableByWindowBackground = false
 		// The window draws nothing of its own: the white shape, with its rounder corners, is the
 		// design's, and the shadow follows it.
 		window.isOpaque = false
@@ -555,7 +556,9 @@ struct GazeIcon: View {
 	}
 
 	private var dragGesture: some Gesture {
-		DragGesture(minimumDistance: 1)
+		// Measured on the screen, not on the icon: the icon moves as it's dragged, and measuring
+		// against something that moves made the drag fight itself.
+		DragGesture(minimumDistance: 1, coordinateSpace: .global)
 			.onChanged { value in
 				if !dragging { dragging = true }
 				var transaction = Transaction()
