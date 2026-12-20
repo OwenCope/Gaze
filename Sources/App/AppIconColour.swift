@@ -5,8 +5,10 @@ import CoreImage
 /// turned to Blue, Green or Gaze's colour, its tile and glass untouched (the tile is neutral,
 /// so turning the hue moves only the mark).
 ///
-/// Only while Gaze runs: changing the icon file on disk would break the app's signature, so
-/// Finder keeps the orange one. A colour close to the mark's own puts the bundle's icon back.
+/// In Finder too, as a custom icon on the app (the way Finder's Get Info sets one): Finder
+/// information on the bundle, outside its signed contents, so the signature checks Gaze's
+/// plug-ins make still pass. The icon file itself is never touched. A colour close to the
+/// mark's own puts the bundle's icon back, in the Dock and in Finder.
 ///
 /// Only in the Mac's default icon style, in Light. A turned icon is a finished picture, and the
 /// Dock can't restyle a picture: under Tinted, Clear or Dark icons it stayed full colour among
@@ -33,6 +35,18 @@ import CoreImage
 		}
 	}
 
+	/// Puts the turned icon on the app in Finder, or takes it off again. Only where the app can be
+	/// written to: run from the disk image or a read-only place, Finder keeps the bundle's icon.
+	private static func setFinderIcon(_ icon: NSImage?) {
+		let path = Bundle.main.bundlePath
+		guard Bundle.main.bundleURL.pathExtension == "app",
+			FileManager.default.isWritableFile(atPath: path) else { return }
+		let marker = (path as NSString).appendingPathComponent("Icon\r")
+		// Nothing to take off: leave the bundle alone.
+		if icon == nil, !FileManager.default.fileExists(atPath: marker) { return }
+		NSWorkspace.shared.setIcon(icon, forFile: path, options: [])
+	}
+
 	/// Whether the Dock shows icons as they are: the default (Regular) style, in Light. Tinted,
 	/// Clear and Dark styles are drawn by macOS from the bundle's icon, which a picture can't join.
 	private static var iconsAsDrawn: Bool {
@@ -54,9 +68,12 @@ import CoreImage
 		applied = key
 		guard asDrawn, let target, let base = NSImage(named: NSImage.applicationIconName), !wears(target, base) else {
 			NSApp.applicationIconImage = nil
+			setFinderIcon(nil)
 			return
 		}
-		NSApp.applicationIconImage = turned(base, to: target) ?? base
+		let icon = turned(base, to: target) ?? base
+		NSApp.applicationIconImage = icon
+		setFinderIcon(icon)
 	}
 
 	/// Whether the icon as shipped already wears this colour: a hue within a few degrees of its
