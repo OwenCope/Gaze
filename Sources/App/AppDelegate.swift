@@ -59,6 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			// The unlock animation and the Dock icon in Gaze's colour, when that is the choice.
 			Preferences.UnlockAnimationColour.appColourSource = { AppColour.color(for: Preferences.shared.appColour) }
 			AppIconColour.start()
+			// Someone already set up whose Camera permission is undecided (a new signature, as in
+			// 1.3, starts it over) is asked now, on the desktop, where macOS can show its question.
+			// At the lock screen it can't, and the camera simply never started.
+			if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined,
+				!AppServices.shared.store.faces.isEmpty {
+				AVCaptureDevice.requestAccess(for: .video) { _ in }
+			}
 			GazeWelcomeTour.customiseScene = { TourCustomiseScene() }
 			// One anonymous heartbeat a day, if Settings › General allows it.
 			Telemetry.start()

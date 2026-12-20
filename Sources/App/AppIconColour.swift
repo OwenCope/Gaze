@@ -5,18 +5,18 @@ import CoreImage
 /// turned to Blue, Green or Gaze's colour, its tile and glass untouched (the tile is neutral,
 /// so turning the hue moves only the mark).
 ///
-/// In Finder too, as a custom icon on the app (the way Finder's Get Info sets one): Finder
-/// information on the bundle, outside its signed contents, so the signature checks Gaze's
-/// plug-ins make still pass. The icon file itself is never touched. A colour close to the
-/// mark's own puts the bundle's icon back, in the Dock and in Finder.
+/// In the default icon style, light or dark: the icon as macOS draws it for that style (the
+/// dark tile in Dark), with only its mark turned. Clear and Tinted icons are macOS's own glass and
+/// tint over the bundle's icon, which no picture can join, so there the bundle's icon goes back.
 ///
-/// Only in the Mac's default icon style, in Light. A turned icon is a finished picture, and the
-/// Dock can't restyle a picture: under Tinted, Clear or Dark icons it stayed full colour among
-/// all the styled ones. In those styles the bundle's icon goes back, for macOS to style.
+/// Never in Finder. A custom Finder icon is a flat picture that overrides macOS's icon styles and
+/// stays when Gaze isn't running to take it off; one an earlier build put on is removed.
 @MainActor enum AppIconColour {
 	private static var applied: String?
 
 	static func start() {
+		// A custom Finder icon an earlier build put on: off, so macOS styles the icon again.
+		DispatchQueue.global(qos: .utility).async { setFinderIcon(nil) }
 		apply()
 		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
 			MainActor.assumeIsolated { apply() }
@@ -47,38 +47,34 @@ import CoreImage
 		NSWorkspace.shared.setIcon(icon, forFile: path, options: [])
 	}
 
-	/// Whether the Dock shows icons as they are: the default (Regular) style, in Light. Tinted,
-	/// Clear and Dark styles are drawn by macOS from the bundle's icon, which a picture can't join.
-	private static var iconsAsDrawn: Bool {
+	/// The icon style when it is the default one (light or dark), as a key that changes with it;
+	/// nil for Clear and Tinted, which macOS draws from the bundle's icon itself.
+	private static var drawnStyle: String? {
 		// Read through Gaze's own defaults, which fall back to the Mac's global ones.
 		let global = UserDefaults.standard
 		let style = global.string(forKey: "AppleIconAppearanceTheme") ?? "RegularAutomatic"
-		guard style.hasPrefix("Regular") else { return false }
-		if style.hasSuffix("Dark") { return false }
-		if style.hasSuffix("Automatic") { return global.string(forKey: "AppleInterfaceStyle") != "Dark" }
-		return true
+		guard style.hasPrefix("Regular") else { return nil }
+		return style + (global.string(forKey: "AppleInterfaceStyle") ?? "Light")
 	}
 
-	/// The bundle's icon drawn once, with its mark's hue. Drawing the Liquid Glass icon is the slow
-	/// part; doing it (up to three times) on every change of colour made the change lag.
-	private static var base: Picture?
+	/// The icon as macOS draws it for the current style, with its mark's hue, kept per style:
+	/// drawing the Liquid Glass icon is the slow part, and it was done on every change of colour.
+	private static var bases: [String: Picture] = [:]
 	/// One Core Image context for every turn: making one is far slower than using one.
 	private static let context = Context(context: CIContext(options: [.workingColorSpace: NSNull()]))
 	/// Counts changes, so a turn that finishes after a newer change is dropped.
 	private static var generation = 0
-	private static var finderWrite: DispatchWorkItem?
 
 	static func apply() {
 		let colour = Preferences.shared.unlockAnimationColour
 		let target = NSColor(colour.glyphTint).usingColorSpace(.sRGB)
-		let asDrawn = iconsAsDrawn
-		let key = "\(colour.rawValue)-\(asDrawn)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
+		let style = drawnStyle
+		let key = "\(colour.rawValue)-\(style ?? "styled")-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
 		guard key != applied else { return }
 		applied = key
 		generation += 1
-		guard asDrawn, let target, let base = baseIcon(), !wears(target, markHue: base.hue) else {
+		guard let style, let target, let base = baseIcon(for: style), !wears(target, markHue: base.hue) else {
 			NSApp.applicationIconImage = nil
-			writeFinderIcon(nil)
 			return
 		}
 		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -92,7 +88,6 @@ import CoreImage
 				guard made == generation, let turned else { return }
 				let icon = NSImage(cgImage: turned.image, size: NSSize(width: 512, height: 512))
 				NSApp.applicationIconImage = icon
-				writeFinderIcon(icon)
 			}
 		}
 	}
@@ -101,15 +96,16 @@ import CoreImage
 	private struct Context: @unchecked Sendable { let context: CIContext }
 	private struct Turn: Sendable { let angle: CGFloat; let saturation: CGFloat }
 
-	/// The bundle's icon at 512 points, and its mark's hue, drawn the first time they're needed.
-	private static func baseIcon() -> Picture? {
-		if let base { return base }
+	/// The icon at 512 points as macOS draws it for this style (as Finder shows it: the dark tile
+	/// under Dark icons), and its mark's hue, drawn the first time each style needs it.
+	private static func baseIcon(for style: String) -> Picture? {
+		if let base = bases[style] { return base }
 		var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
-		guard let icon = NSImage(named: NSImage.applicationIconName),
-			let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+		let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+		guard let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
 			let hue = markHue(of: cg) else { return nil }
-		base = Picture(image: cg, hue: hue)
-		return base
+		bases[style] = Picture(image: cg, hue: hue)
+		return bases[style]
 	}
 
 	/// Whether the icon as shipped already wears this colour: a hue within a few degrees of its
@@ -129,17 +125,6 @@ import CoreImage
 		return context.context.createCGImage(output, from: input.extent).map { Picture(image: $0) }
 	}
 
-	/// The Finder icon, written once the colour has settled and off the main thread: writing it
-	/// takes a moment, and a slider dragged through colours would write it at every step.
-	private static func writeFinderIcon(_ icon: NSImage?) {
-		finderWrite?.cancel()
-		let picture = icon.flatMap { $0.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { Picture(image: $0) }
-		let work = DispatchWorkItem {
-			setFinderIcon(picture.map { NSImage(cgImage: $0.image, size: NSSize(width: 512, height: 512)) })
-		}
-		finderWrite = work
-		DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5, execute: work)
-	}
 
 	/// The mark's hue: the average hue of the icon's clearly coloured pixels.
 	nonisolated private static func markHue(of image: CGImage) -> CGFloat? {

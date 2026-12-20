@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreVideo
 import Foundation
 import IOKit
@@ -1491,7 +1492,14 @@ final class LockWatcher {
 					Self.logger.notice("Search ended: nobody in front of the camera.")
 					break search
 				}
-				updateCapsule("unavailable", .unavailable("The camera isn’t responding."))
+				// Without Camera permission the camera never starts; saying it isn't responding
+				// sent people looking for a hardware fault.
+				if camera.state == .denied || AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
+					updateCapsule("unavailable", .unavailable(tr("Gaze needs Camera access. Use your password, then allow it in System Settings.",
+						"Gaze 需要相机权限。请先输入密码，然后在系统设置中允许。")))
+				} else {
+					updateCapsule("unavailable", .unavailable(tr("The camera isn’t responding.", "摄像头未响应。")))
+				}
 				cameraFailed = true
 				return
 			}
