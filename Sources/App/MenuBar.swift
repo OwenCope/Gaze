@@ -67,6 +67,7 @@ struct MenuBarContent: View {
 	let lockout: LockoutManager
 
 	@Environment(\.openWindow) private var openWindow
+	@Environment(\.colorScheme) private var colorScheme
 	@State private var preferences = Preferences.shared
 
 	private var menuStatus: String {
@@ -202,26 +203,23 @@ struct MenuBarContent: View {
 		}
 		.animation(GlassMenuStyle.highlight, value: hot)
 		.frame(width: MenuMetrics.width)
-		.tint(Self.deep(colour))
+		.tint(AppColour.readable(colour, dark: colorScheme == .dark))
 		.environment(\.menuRows, MenuRows(namespace: rows, hot: $hot))
+		// Gaze's theme, not the Mac's: with Gaze set to Dark the menu was the one light thing.
+		.background(MenuWindowTheme(theme: preferences.appTheme))
 	}
 
-	/// The colour deep enough for white on it: a pale pick (a light blue from the wallpaper)
-	/// left the tiles' white symbols nearly invisible. Greys stay grey.
-	static func deep(_ colour: Color) -> Color {
-		guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return colour }
-		var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-		rgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-		guard s > 0.06 else { return Color(white: min(b, 0.5)) }
-		return Color(hue: h, saturation: max(s, 0.6), brightness: min(max(b, 0.55), 0.85))
-	}
+	/// The colour deep enough for white on it, as Settings' controls wear it in Light Mode. The
+	/// old clamp stopped at 85% brightness, which still left amber and yellow so pale that the
+	/// white symbol on them all but vanished.
+	static func deep(_ colour: Color) -> Color { AppColour.readable(colour, dark: false) }
 
 	private var statusSymbol: String {
 		if menuStatusOpensSettings { return "exclamationmark.triangle.fill" }
 		return preferences.isPaused ? "pause.circle.fill" : "faceid"
 	}
 	private var statusColour: Color {
-		menuStatusOpensSettings ? .orange : preferences.isPaused ? Color(white: 0.5) : Self.deep(colour)
+		menuStatusOpensSettings ? .orange : preferences.isPaused ? Color(white: 0.5) : colour
 	}
 	/// The status line split into a short title and what follows it.
 	private var statusTitle: String {
@@ -296,7 +294,8 @@ private struct MenuStatusRow: View {
 					.font(.system(size: 12.5, weight: .semibold))
 					.foregroundStyle(.white)
 					.frame(width: 28, height: 28)
-					.background(colour.gradient, in: Circle())
+					// White on it must read whatever the colour: deepened like the app colour.
+					.background(MenuBarContent.deep(colour).gradient, in: Circle())
 				VStack(alignment: .leading, spacing: 1) {
 					Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.label)
 					Text(detail).font(.system(size: 11.5)).foregroundStyle(Theme.secondaryLabel)
@@ -310,6 +309,40 @@ private struct MenuStatusRow: View {
 		}
 		.buttonStyle(.plain)
 		.menuRow(id)
+	}
+}
+
+/// Puts the menu's window in Gaze's theme: its glass, its rows and the submenus it opens.
+/// Set on the window itself, so Auto hands it back to the Mac rather than leaving it stuck in
+/// the last forced look.
+private struct MenuWindowTheme: NSViewRepresentable {
+	let theme: Preferences.AppTheme
+
+	func makeNSView(context: Context) -> Probe { Probe(theme: theme) }
+	func updateNSView(_ view: Probe, context: Context) { view.theme = theme }
+
+	final class Probe: NSView {
+		var theme: Preferences.AppTheme { didSet { if theme != oldValue { apply() } } }
+
+		init(theme: Preferences.AppTheme) {
+			self.theme = theme
+			super.init(frame: .zero)
+		}
+
+		@available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			apply()
+		}
+
+		private func apply() {
+			window?.appearance = switch theme {
+			case .system: nil
+			case .light: NSAppearance(named: .aqua)
+			case .dark: NSAppearance(named: .darkAqua)
+			}
+		}
 	}
 }
 
