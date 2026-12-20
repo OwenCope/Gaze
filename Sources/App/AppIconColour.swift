@@ -1,12 +1,12 @@
 import AppKit
 import CoreImage
 
-/// The Dock icon follows the unlock animation's colour: Gaze's real icon with its blue mark
-/// turned to Green or to Gaze's colour, its tile and glass untouched (the tile is neutral, so
-/// turning the hue moves only the mark).
+/// The Dock icon follows the unlock animation's colour: Gaze's real icon with its orange mark
+/// turned to Blue, Green or Gaze's colour, its tile and glass untouched (the tile is neutral,
+/// so turning the hue moves only the mark).
 ///
 /// Only while Gaze runs: changing the icon file on disk would break the app's signature, so
-/// Finder keeps the blue one. Blue puts the bundle's own icon back.
+/// Finder keeps the orange one. A colour close to the mark's own puts the bundle's icon back.
 @MainActor enum AppIconColour {
 	private static var applied: String?
 
@@ -20,14 +20,25 @@ import CoreImage
 	static func apply() {
 		let colour = Preferences.shared.unlockAnimationColour
 		let target = NSColor(colour.glyphTint).usingColorSpace(.sRGB)
-		let key = colour == .blue ? "blue" : "\(colour.rawValue)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
+		let key = "\(colour.rawValue)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
 		guard key != applied else { return }
 		applied = key
-		guard colour != .blue, let target, let base = NSImage(named: NSImage.applicationIconName) else {
+		guard let target, let base = NSImage(named: NSImage.applicationIconName), !wears(target, base) else {
 			NSApp.applicationIconImage = nil
 			return
 		}
 		NSApp.applicationIconImage = turned(base, to: target) ?? base
+	}
+
+	/// Whether the icon as shipped already wears this colour: a hue within a few degrees of its
+	/// mark's, and a colour rather than a grey.
+	private static func wears(_ target: NSColor, _ icon: NSImage) -> Bool {
+		var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
+		guard target.saturationComponent > 0.5,
+			let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+			let mark = markHue(of: cg) else { return false }
+		let apart = abs(target.hueComponent - mark)
+		return min(apart, 1 - apart) < 0.02
 	}
 
 	/// The icon with its coloured parts turned from the mark's own hue to `target`'s.

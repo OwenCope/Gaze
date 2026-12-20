@@ -18,7 +18,7 @@ import SwiftUI
 /// so any moment of it can be drawn on its own.
 struct GazeIntro: View {
 	/// The icon's mark in the unlock animation's colour, on visits after the first; nil is
-	/// Gaze's own blue icon.
+	/// Gaze's own orange icon.
 	var markColour: Color? = nil
 	var onFinish: () -> Void
 	@State private var start: Date?
@@ -358,11 +358,12 @@ struct GazeIntroFrame: View {
 			}
 		}
 
-		// The face, drawing itself: white on the flood, turning to the icon's own blue with the tile.
+		// The face, drawing itself: white on the flood, turning to the icon's own orange with the
+		// tile. The same Display P3 stops as the mark in Resources/AppIcon.icon.
 		let mark = dark
-			? Gradient(colors: [Color(red: 0.42, green: 0.74, blue: 1), Color(red: 0.16, green: 0.52, blue: 1)])
-			: Gradient(colors: [Color(red: 0.25, green: 0.64, blue: 1), Color(red: 0.06, green: 0.42, blue: 0.98)])
-		let blueInk = markColour.map { GraphicsContext.Shading.color($0) } ?? GraphicsContext.Shading.linearGradient(mark,
+			? Gradient(colors: [Color(.displayP3, red: 1, green: 0.58, blue: 0.16), Color(.displayP3, red: 0.96, green: 0.42, blue: 0.02)])
+			: Gradient(colors: [Color(.displayP3, red: 1, green: 0.46, blue: 0), Color(.displayP3, red: 0.76, green: 0.35, blue: 0)])
+		let markInk = markColour.map { GraphicsContext.Shading.color($0) } ?? GraphicsContext.Shading.linearGradient(mark,
 			startPoint: CGPoint(x: shape.markCenter.x, y: shape.markCenter.y - shape.markSide / 2),
 			endPoint: CGPoint(x: shape.markCenter.x, y: shape.markCenter.y + shape.markSide / 2))
 		let style = StrokeStyle(lineWidth: shape.strokeWidth, lineCap: .round, lineJoin: .round)
@@ -385,7 +386,7 @@ struct GazeIntroFrame: View {
 			}
 			if turn > 0 {
 				context.opacity = turn
-				context.stroke(face, with: blueInk, style: style)
+				context.stroke(face, with: markInk, style: style)
 			}
 			context.opacity = 1
 		}
