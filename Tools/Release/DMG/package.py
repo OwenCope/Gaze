@@ -33,6 +33,26 @@ def run(*command, capture=False):
     return result.stdout if capture else None
 
 
+def notarize_bundle(bundle, profile):
+    """Notarizes an app on its own and staples its ticket, so it stays trusted after it leaves
+    the DMG and without a network connection. The DMG's own ticket only travels with the DMG."""
+    if subprocess.run(["xcrun", "stapler", "validate", str(bundle)], capture_output=True).returncode == 0:
+        return
+    print(f"Notarizing {bundle.name}…", flush=True)
+    with tempfile.TemporaryDirectory(prefix=".gaze-notarize-") as scratch:
+        archive = Path(scratch) / f"{bundle.stem}.zip"
+        run("/usr/bin/ditto", "-c", "-k", "--keepParent", str(bundle), str(archive))
+        try:
+            result = json.loads(run("xcrun", "notarytool", "submit", str(archive), "--keychain-profile", profile,
+                                    "--wait", "--output-format", "json", capture=True))
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(f"Notarization submit failed for {bundle.name}; check --notary-profile: {exc}") from exc
+    if result.get("status") != "Accepted":
+        raise RuntimeError(f"Notarization of {bundle.name} was not accepted: {result.get('id')}")
+    run("xcrun", "stapler", "staple", str(bundle))
+    run("xcrun", "stapler", "validate", str(bundle))
+
+
 def digest(path):
     with path.open("rb") as stream:
         value = hashlib.sha256()
@@ -142,9 +162,10 @@ def main():
     authority = None
     if not args.local_preview:
         run("python3", str(ROOT / "Tools/Release/ModelClearance/validate.py"))
-        run("bash", str(ROOT / "Tools/Release/verify.sh"), str(app))
         if not args.notary_profile:
             parser.error("A --notary-profile is required to notarize the release DMG")
+        notarize_bundle(app, args.notary_profile)
+        run("bash", str(ROOT / "Tools/Release/verify.sh"), str(app))
         signature = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", str(app)],
                                    capture_output=True, text=True, check=True).stderr
         authority = next(line.removeprefix("Authority=") for line in signature.splitlines()
@@ -171,6 +192,8 @@ def main():
         # Install Gaze: Owen's design 1:1, signed like the Gaze.app it carries.
         run("bash", str(ROOT / "Tools/Release/Installer/build.sh"), str(app), str(artwork_dir))
         installer = artwork_dir / "Install Gaze.app"
+        if authority:
+            notarize_bundle(installer, args.notary_profile)
         background = installer_window(artwork_dir)
 
     def check_copied_app(mount_point, _options):

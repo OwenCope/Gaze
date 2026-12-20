@@ -46,6 +46,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-/usr/bin/codesign --force --options runtime --sign "$IDENTITY" "$APP"
+# A release (Developer ID) signature carries Apple's secure timestamp; notarization refuses one without.
+TIMESTAMP=()
+case "$IDENTITY" in "Developer ID Application: "*) TIMESTAMP=(--timestamp) ;; esac
+/usr/bin/codesign --force --options runtime ${TIMESTAMP[@]+"${TIMESTAMP[@]}"} --sign "$IDENTITY" "$APP"
 /usr/bin/codesign --verify --strict "$APP"
 echo "$APP"
