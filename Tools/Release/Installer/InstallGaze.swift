@@ -5,16 +5,16 @@
 // the amber field, his cream loop arrow, and the white folder. Drag Gaze onto Applications (or
 // press Return) and it is copied into /Applications, signature and all; then Open Gaze.
 //
-// It installs nothing else, asks for nothing, and reads only the Gaze.app beside it on the disk.
+// It installs nothing else and asks for nothing. It reads only the Gaze.app on its own disk, and
+// clears that copy's download flag only when it's signed by the same developer as this installer.
 
 import AppKit
+import Security
 import SwiftUI
 
 @main
-struct InstallGazeApp: App {
-	@NSApplicationDelegateAdaptor(Delegate.self) private var delegate
-
-	init() {
+enum InstallGaze {
+	@MainActor static func main() {
 		// `--render <png> [ready|needsQuit|installed|failed]` draws the window offscreen and quits:
 		// for checking the design without opening anything on screen.
 		let arguments = CommandLine.arguments
@@ -25,40 +25,84 @@ struct InstallGazeApp: App {
 			case "failed": .failed("Couldn’t copy Gaze into Applications. Drag it there in Finder instead.")
 			default: .ready
 			}
-			MainActor.assumeIsolated {
-				let renderer = ImageRenderer(content: InstallerView(state: state)
-					.frame(width: Layout.window.width, height: Layout.window.height))
-				renderer.scale = 2
-				if let image = renderer.cgImage {
-					let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-					try? data?.write(to: URL(fileURLWithPath: arguments[index + 1]))
-				}
+			let renderer = ImageRenderer(content: InstallerView(state: state)
+				.frame(width: Layout.window.width, height: Layout.window.height))
+			renderer.scale = 2
+			if let image = renderer.cgImage {
+				let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+				try? data?.write(to: URL(fileURLWithPath: arguments[index + 1]))
 			}
 			exit(0)
 		}
-	}
-
-	var body: some Scene {
-		Window(Installer.title, id: "install") {
-			InstallerView()
-				.frame(width: Layout.window.width, height: Layout.window.height)
-				.ignoresSafeArea()
-		}
-		.windowStyle(.hiddenTitleBar)
-		.windowResizability(.contentSize)
+		let app = NSApplication.shared
+		let delegate = Delegate()
+		app.delegate = delegate
+		app.setActivationPolicy(.regular)
+		app.mainMenu = Delegate.menu()
+		app.run()
 	}
 }
 
+@MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
+	private var window: NSWindow?
+
 	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+	/// The window is the design, edge to edge: the field runs under the title bar and behind the
+	/// traffic lights, and the window is exactly as tall as the design, so nothing shows below it.
 	func applicationDidFinishLaunching(_ notification: Notification) {
-		// The design has no title text from the system: the title is drawn on the field.
-		for window in NSApp.windows {
-			window.titleVisibility = .hidden
-			window.isMovableByWindowBackground = true
-			window.center()
+		let window = NSWindow(
+			contentRect: NSRect(origin: .zero, size: Layout.window),
+			styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+			backing: .buffered, defer: false)
+		window.title = Installer.title
+		window.titleVisibility = .hidden
+		window.titlebarAppearsTransparent = true
+		window.isMovableByWindowBackground = true
+		let host = NSHostingView(rootView: InstallerView()
+			.frame(width: Layout.window.width, height: Layout.window.height)
+			.ignoresSafeArea())
+		host.sizingOptions = []
+		window.contentView = host
+		window.setContentSize(Layout.window)
+		self.window = window
+		if let out = ProcessInfo.processInfo.environment["INSTALLER_WINDOW_SHOT"] {
+			// For checking the real window's frame: off screen, captured by its own number.
+			window.setFrameOrigin(NSPoint(x: -6000, y: 200))
+			window.orderFrontRegardless()
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+				typealias Shot = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+				let shot = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), to: Shot.self)
+				if let image = shot(.null, 1 << 3, UInt32(window.windowNumber), 1 | 8)?.takeRetainedValue() {
+					try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+				}
+				exit(0)
+			}
+			return
 		}
+		window.center()
+		window.makeKeyAndOrderFront(nil)
+		NSApp.activate()
+	}
+
+	/// Install Gaze's menu: hide, quit, close the window.
+	static func menu() -> NSMenu {
+		let bar = NSMenu()
+		let appItem = NSMenuItem()
+		bar.addItem(appItem)
+		let appMenu = NSMenu()
+		appMenu.addItem(withTitle: "Hide Install Gaze", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+		appMenu.addItem(.separator())
+		appMenu.addItem(withTitle: "Quit Install Gaze", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+		appItem.submenu = appMenu
+		let windowItem = NSMenuItem()
+		bar.addItem(windowItem)
+		let windowMenu = NSMenu(title: "Window")
+		windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+		windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+		windowItem.submenu = windowMenu
+		return bar
 	}
 }
 
@@ -193,10 +237,39 @@ final class Installer {
 				try files.trashItem(at: destination, resultingItemURL: nil)
 			}
 			try files.copyItem(at: source, to: destination)
+			clearDownloadFlag(destination)
 			return nil
 		} catch {
 			return "Couldn’t copy Gaze into Applications. Drag it there in Finder instead."
 		}
+	}
+
+	/// You already let this installer open, from this disk, so Gaze copied from the same disk
+	/// shouldn't stop you a second time. The "downloaded from the internet" flag comes off the
+	/// copy only when it is intact and signed by the same developer as this installer; anything
+	/// else keeps it, and macOS checks it as usual.
+	nonisolated private static func clearDownloadFlag(_ app: URL) {
+		guard let installed = teamIdentifier(of: app, verify: true),
+			let installer = teamIdentifier(of: Bundle.main.bundleURL, verify: false),
+			installed == installer else { return }
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+		process.arguments = ["-dr", "com.apple.quarantine", app.path]
+		try? process.run()
+		process.waitUntilExit()
+	}
+
+	/// The Team ID a bundle is signed with; with `verify`, only if its signature checks out.
+	nonisolated private static func teamIdentifier(of bundle: URL, verify: Bool) -> String? {
+		var code: SecStaticCode?
+		guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return nil }
+		if verify, SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), nil) != errSecSuccess {
+			return nil
+		}
+		var info: CFDictionary?
+		guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+			let values = info as? [String: Any] else { return nil }
+		return values[kSecCodeInfoTeamIdentifier as String] as? String
 	}
 }
 
