@@ -242,6 +242,8 @@ enum AppActivation {
 	static func bringToFront(userInitiated: Bool = false) {
 		guard userInitiated || !isBackgroundLaunch else { return }
 		NSApp.setActivationPolicy(.regular)
+		// Back in the Dock, where macOS shows the bundle's icon: the coloured one goes back on.
+		AppIconColour.reshow()
 		NSApp.activate()
 		// `activate()` alone can lose the race against a window that is still being
 		// created, so order it up explicitly once it exists.

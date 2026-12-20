@@ -13,6 +13,10 @@ import CoreImage
 /// stays when Gaze isn't running to take it off; one an earlier build put on is removed.
 @MainActor enum AppIconColour {
 	private static var applied: String?
+	/// The turned icon now in the Dock, kept so it can be put back: when Gaze leaves the Dock
+	/// (its last window closed) and comes back, macOS shows the bundle's icon again, and the
+	/// colour stayed off until the colour itself was changed.
+	private static var current: NSImage?
 
 	static func start() {
 		// A custom Finder icon an earlier build put on: off, so macOS styles the icon again.
@@ -28,7 +32,7 @@ import CoreImage
 			MainActor.assumeIsolated { apply() }
 		}
 		NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-			MainActor.assumeIsolated { apply() }
+			MainActor.assumeIsolated { reshow(); apply() }
 		}
 		Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
 			MainActor.assumeIsolated { apply() }
@@ -65,15 +69,34 @@ import CoreImage
 	/// Counts changes, so a turn that finishes after a newer change is dropped.
 	private static var generation = 0
 
+	/// Puts the coloured icon back on a Dock tile macOS has just made again: Gaze coming back to
+	/// the Dock, which shows the bundle's icon. Now, and once the tile is surely up.
+	static func reshow() {
+		guard current != nil else { return }
+		NSApp.applicationIconImage = current
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+			MainActor.assumeIsolated { if let current { NSApp.applicationIconImage = current } }
+		}
+	}
+
 	static func apply() {
 		let colour = Preferences.shared.unlockAnimationColour
 		let target = NSColor(colour.glyphTint).usingColorSpace(.sRGB)
 		let style = drawnStyle
 		let key = "\(colour.rawValue)-\(style ?? "styled")-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
 		guard key != applied else { return }
-		applied = key
 		generation += 1
-		guard let style, let target, let base = baseIcon(for: style), !wears(target, markHue: base.hue) else {
+		guard let style, let target else {
+			applied = key
+			current = nil
+			NSApp.applicationIconImage = nil
+			return
+		}
+		// The icon couldn't be read yet (early at launch): left unapplied, so the next look tries again.
+		guard let base = baseIcon(for: style) else { return }
+		applied = key
+		guard !wears(target, markHue: base.hue) else {
+			current = nil
 			NSApp.applicationIconImage = nil
 			return
 		}
@@ -87,6 +110,7 @@ import CoreImage
 			await MainActor.run {
 				guard made == generation, let turned else { return }
 				let icon = NSImage(cgImage: turned.image, size: NSSize(width: 512, height: 512))
+				current = icon
 				NSApp.applicationIconImage = icon
 			}
 		}
@@ -104,6 +128,14 @@ import CoreImage
 		let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
 		guard let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
 			let hue = markHue(of: cg) else { return nil }
+		// A custom Finder icon an earlier build left is already turned: its mark isn't the bundle's
+		// orange. Not kept; the next look, once it has been taken off, reads the real one.
+		var shippedRect = NSRect(x: 0, y: 0, width: 512, height: 512)
+		if let shipped = NSImage(named: NSImage.applicationIconName)?.cgImage(forProposedRect: &shippedRect, context: nil, hints: nil),
+			let shippedHue = markHue(of: shipped) {
+			let apart = abs(hue - shippedHue)
+			guard min(apart, 1 - apart) < 0.04 else { return nil }
+		}
 		bases[style] = Picture(image: cg, hue: hue)
 		return bases[style]
 	}
