@@ -256,7 +256,10 @@ echo "  ✓ TourKit-LICENSE.txt"
 # told the SDK version explicitly: left alone it stamps the toolchain's newest regardless
 # of -sdk, and that stamp is part of how the loader decides what to allow.
 SDK_FLAGS=()
-if [ "${DIST:-}" = "1" ] && read -r dist_sdk dist_version <<<"$(oldest_usable_sdk)" && [ -n "${dist_sdk:-}" ]; then
+# GAZE_DIST_SDK=current builds a release with the same SDK as everyday builds: needed when the
+# oldest SDK on the Mac belongs to other tools than the compiler (Command Line Tools 26.5 with
+# Xcode 27's compiler can't load SwiftUI's macros).
+if [ "${DIST:-}" = "1" ] && [ "${GAZE_DIST_SDK:-}" != "current" ] && read -r dist_sdk dist_version <<<"$(oldest_usable_sdk)" && [ -n "${dist_sdk:-}" ]; then
 	SDK="$dist_sdk"
 	SDK_FLAGS=(-Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_SDK_MAJOR.0" -Xlinker "$dist_version")
 else
