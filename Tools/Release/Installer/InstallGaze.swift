@@ -184,7 +184,7 @@ final class Installer {
 	/// The Gaze.app on the disk with this installer: in the hidden `.gaze` folder the DMG keeps
 	/// it in, or beside it, or inside it.
 	let source: URL? = {
-		let disk = Bundle.main.bundleURL.deletingLastPathComponent()
+		let disk = Installer.realBundleURL.deletingLastPathComponent()
 		for candidate in [disk.appendingPathComponent(".gaze/Gaze.app"), disk.appendingPathComponent("Gaze.app")]
 		where FileManager.default.fileExists(atPath: candidate.path) {
 			return candidate
@@ -194,6 +194,19 @@ final class Installer {
 	}()
 
 	let destination = URL(fileURLWithPath: "/Applications/Gaze.app")
+
+	/// Where this installer really is. A downloaded app run straight from its disk can be run by
+	/// macOS from a hidden copy instead (App Translocation), where the Gaze beside it isn't; the
+	/// Security framework knows the original.
+	static let realBundleURL: URL = {
+		typealias Original = @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFURL>?
+		if let security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY),
+			let symbol = dlsym(security, "SecTranslocateCreateOriginalPathForURL"),
+			let original = unsafeBitCast(symbol, to: Original.self)(Bundle.main.bundleURL as CFURL, nil)?.takeRetainedValue() {
+			return original as URL
+		}
+		return Bundle.main.bundleURL
+	}()
 
 	/// Gaze's real icon, as a plain picture. The icon itself is drawn live in Liquid Glass, and
 	/// drawn that way inside this view it greyed out everything around it.
