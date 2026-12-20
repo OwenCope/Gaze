@@ -202,25 +202,32 @@ struct ExternalApp: Equatable {
 	let bundleIDs: [String]
 	let url: URL?
 	let isRunning: Bool
+	/// Its icon, kept in Gaze for when the app isn't on this Mac (`Art/<name>.png`).
+	var fallbackIcon: String?
 
 	static let droppyIDs = ["iordv.Droppy", "app.getdroppy.Droppy"]
 	static let droppyWebsite = URL(string: "https://getdroppy.app")!
 	static let atollWebsite = URL(string: "https://github.com/Ebullioscopic/Atoll")!
 	static let statusFeedGuide = URL(string: "https://github.com/OwenCope/Gaze/blob/main/docs/status-notifications.md")!
 
-	static var droppy: ExternalApp { ExternalApp(bundleIDs: droppyIDs) }
-	static var atoll: ExternalApp { ExternalApp(bundleIDs: AtollBridge.atollBundleIDs) }
+	static var droppy: ExternalApp { ExternalApp(bundleIDs: droppyIDs, fallbackIcon: "external-droppy") }
+	static var atoll: ExternalApp { ExternalApp(bundleIDs: AtollBridge.atollBundleIDs, fallbackIcon: "external-atoll") }
 
-	init(bundleIDs: [String]) {
+	init(bundleIDs: [String], fallbackIcon: String? = nil) {
 		self.bundleIDs = bundleIDs
+		self.fallbackIcon = fallbackIcon
 		url = bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
 		isRunning = bundleIDs.contains { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
 	}
 
-	/// Its icon as Finder shows it; the plain app icon when it isn't installed, so the rows
-	/// still line up.
+	/// Its icon as Finder shows it; when it isn't installed, the copy Gaze keeps, so the row still
+	/// says which app it is (the plain app icon was a blank tile).
 	var icon: NSImage {
-		url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle)
+		if let url { return NSWorkspace.shared.icon(forFile: url.path) }
+		// Not on this Mac: its icon as Gaze keeps it, so the row still says which app it is.
+		if let fallbackIcon, let path = Bundle.main.path(forResource: fallbackIcon, ofType: "png", inDirectory: "Art"),
+			let image = NSImage(contentsOfFile: path) { return image }
+		return NSWorkspace.shared.icon(for: .applicationBundle)
 	}
 
 	/// One line: open, installed, or not on this Mac.
@@ -237,6 +244,13 @@ struct ExternalApp: Equatable {
 
 	/// Droppy's own page for the Gaze droplet, in its Droplet Store.
 	static func openDroppyStore() {
-		if let url = URL(string: "droppy://droplet/gaze") { NSWorkspace.shared.open(url) }
+		// In the Mac app itself: Droppy Companion (the iPhone app on a Mac) answers droppy://
+		// links too, and macOS handed them to it.
+		guard let link = URL(string: "droppy://droplet/gaze") else { return }
+		if let app = droppy.url {
+			NSWorkspace.shared.open([link], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+		} else {
+			NSWorkspace.shared.open(droppyWebsite)
+		}
 	}
 }
