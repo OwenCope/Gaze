@@ -241,7 +241,9 @@ extension SettingsView {
 	// MARK: - Appearance
 
 	var updatesSection: some View {
-		UpdatesCard(version: updates.currentVersion, releases: releases) { SettingsDesk() }
+		// The desktop picture only softened, not blurred down to its colours: the card's own
+		// shade already keeps the words readable.
+		UpdatesCard(version: updates.currentVersion, releases: releases) { AboutDesk(blur: 5, dim: 0) }
 	}
 
 	// MARK: - Actions

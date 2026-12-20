@@ -1,7 +1,10 @@
 import Foundation
 
 enum ReleaseURLPolicy {
-	static let feed = URL(string: "https://gazeunlock.com/api/latest")!
+	/// Version 2 of the feed, for Gaze 1.3 and later. The first feed stays for 0.1.x, whose
+	/// updater can't install a Developer ID build: for those it offers the release without a
+	/// download, so their button opens gazeunlock.com/releases and its one-time download.
+	static let feed = URL(string: "https://gazeunlock.com/api/v2/latest")!
 	static let releases = URL(string: "https://gazeunlock.com/releases")!
 	static let maximumFeedBytes = 512 * 1024
 

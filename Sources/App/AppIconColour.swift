@@ -7,6 +7,10 @@ import CoreImage
 ///
 /// Only while Gaze runs: changing the icon file on disk would break the app's signature, so
 /// Finder keeps the orange one. A colour close to the mark's own puts the bundle's icon back.
+///
+/// Only in the Mac's default icon style, in Light. A turned icon is a finished picture, and the
+/// Dock can't restyle a picture: under Tinted, Clear or Dark icons it stayed full colour among
+/// all the styled ones. In those styles the bundle's icon goes back, for macOS to style.
 @MainActor enum AppIconColour {
 	private static var applied: String?
 
@@ -15,15 +19,40 @@ import CoreImage
 		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
 			MainActor.assumeIsolated { apply() }
 		}
+		// Light and Dark switching, and coming back to Gaze. Changing the icon style in System
+		// Settings tells no one, so it is also read again every few seconds: one string.
+		DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+			object: nil, queue: .main) { _ in
+			MainActor.assumeIsolated { apply() }
+		}
+		NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+			MainActor.assumeIsolated { apply() }
+		}
+		Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+			MainActor.assumeIsolated { apply() }
+		}
+	}
+
+	/// Whether the Dock shows icons as they are: the default (Regular) style, in Light. Tinted,
+	/// Clear and Dark styles are drawn by macOS from the bundle's icon, which a picture can't join.
+	private static var iconsAsDrawn: Bool {
+		// Read through Gaze's own defaults, which fall back to the Mac's global ones.
+		let global = UserDefaults.standard
+		let style = global.string(forKey: "AppleIconAppearanceTheme") ?? "RegularAutomatic"
+		guard style.hasPrefix("Regular") else { return false }
+		if style.hasSuffix("Dark") { return false }
+		if style.hasSuffix("Automatic") { return global.string(forKey: "AppleInterfaceStyle") != "Dark" }
+		return true
 	}
 
 	static func apply() {
 		let colour = Preferences.shared.unlockAnimationColour
 		let target = NSColor(colour.glyphTint).usingColorSpace(.sRGB)
-		let key = "\(colour.rawValue)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
+		let asDrawn = iconsAsDrawn
+		let key = "\(colour.rawValue)-\(asDrawn)-\(target.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "")"
 		guard key != applied else { return }
 		applied = key
-		guard let target, let base = NSImage(named: NSImage.applicationIconName), !wears(target, base) else {
+		guard asDrawn, let target, let base = NSImage(named: NSImage.applicationIconName), !wears(target, base) else {
 			NSApp.applicationIconImage = nil
 			return
 		}
