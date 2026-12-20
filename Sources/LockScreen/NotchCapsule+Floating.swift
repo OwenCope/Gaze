@@ -347,8 +347,9 @@ extension NotchCapsule {
 
 			NotchFaceMark(phase: model.phase, usesNativeAnimation: model.usesNativeAnimation,
 				colour: model.animationColour, active: markPlays)
-				.frame(width: DynamicIslandMetrics.squareMark, height: DynamicIslandMetrics.squareMark)
-				.scaleEffect(at.markSide / DynamicIslandMetrics.squareMark)
+				// Laid out at the size it shows at. Drawn at 62 points and scaled up, the mark was
+				// magnified as a picture: on a Mac without a notch, about 1.8 times, its edges stepped.
+				.frame(width: at.markSide, height: at.markSide)
 				.position(at.mark)
 				// Out with the square, and gone in a tenth of a second going back in, before it
 				// reaches the notch, as round the camera.

@@ -223,7 +223,7 @@ struct NativeUnlockDrawing: View {
 				.scaleEffect(look.pop)
 				.modifier(ShakeOffset(amount: look.shift))
 		}
-		.scaleEffect(Self.overscale)
+		.modifier(DrawnLarger(factor: Self.overscale))
 		.onChange(of: key, initial: true) { old, new in
 			let now = Date.timeIntervalSinceReferenceDate
 			origin = old == new ? nil : look(at: now)
@@ -299,10 +299,16 @@ struct NativeUnlockAnimation: View {
 
 	var body: some View {
 		media
-			.scaleEffect(Self.overscale)
+			.modifier(DrawnLarger(factor: Self.overscale))
 			.accessibilityElement(children: .ignore)
 			.accessibilityHidden(false)
 			.accessibilityLabel(phase.markAccessibilityLabel)
+	}
+
+	/// A colour as sRGB red, green and blue, for the player's filters.
+	private static func components(of colour: Color) -> [Double]? {
+		guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return nil }
+		return [Double(rgb.redComponent), Double(rgb.greenComponent), Double(rgb.blueComponent)]
 	}
 
 	@ViewBuilder
@@ -316,8 +322,11 @@ struct NativeUnlockAnimation: View {
 		} else if let url = clip.url(colour: colour) {
 			// No `.screen` blend: the player's own filters clear the clip's black ground, and a
 			// screen blend on top lightened the mark against a bright wallpaper behind glass.
+			// The tick is Apple's clip, drawn teal whatever the face's colour: a blue or orange
+			// face resolved into a teal check. It is painted in the face's own colour instead.
 			NativeUnlockPlayer(url: url, looping: clip.isLooping, active: active,
-				recolour: recolour.map { [$0.angle, $0.saturation] })
+				recolour: clip == .success ? nil : recolour.map { [$0.angle, $0.saturation] },
+				paint: clip == .success ? Self.components(of: colour.glyphTint) : nil)
 		} else if let still = clip.stillURL(colour: colour) {
 			NativeUnlockStill(url: still)
 				.hueRotation(.radians(recolour?.angle ?? 0)).saturation(recolour?.saturation ?? 1)
@@ -339,13 +348,16 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 	/// Turns the blue clips into Gaze's colour: [hue turn in radians, saturation]; nil leaves
 	/// them as they are.
 	var recolour: [Double]? = nil
+	/// Paints the whole clip in one colour, [red, green, blue], its brightness kept as how
+	/// solid each pixel is. For the tick, whose teal matches no face colour.
+	var paint: [Double]? = nil
 
 	func makeCoordinator() -> Coordinator { Coordinator() }
 
 	func makeNSView(context: Context) -> NSView {
 		let view = PlayerHostingView()
 		view.wantsLayer = true
-		Self.apply(recolour, to: view)
+		Self.apply(recolour, paint: paint, to: view)
 
 		context.coordinator.host = view
 		context.coordinator.load(url: url, looping: looping)
@@ -360,7 +372,7 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 		// Paused, never torn down. The panel goes compact between phases, and a rebuild
 		// on every one of those would restart the clip from frame zero each time.
 		if active { coordinator.player?.play() } else { coordinator.player?.pause() }
-		Self.apply(recolour, to: nsView)
+		Self.apply(recolour, paint: paint, to: nsView)
 	}
 
 	/// The colour turn, as Core Image filters on the layer that holds the clips: applied by the
@@ -370,9 +382,28 @@ private struct NativeUnlockPlayer: NSViewRepresentable {
 	/// filters is drawn on its own first, which kept that blend from reaching what is under it
 	/// and left a black square on a dark tile. So the chain also turns the black itself clear:
 	/// each pixel as opaque as its brightest channel, the mark solid, its glow soft, the ground gone.
-	private static func apply(_ recolour: [Double]?, to view: NSView) {
+	/// An sRGB component in linear light.
+	private static func linear(_ value: Double) -> CGFloat {
+		CGFloat(value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4))
+	}
+
+	private static func apply(_ recolour: [Double]?, paint: [Double]?, to view: NSView) {
 		guard let layer = view.layer else { return }
 		view.layerUsesCoreImageFilters = true
+		// One colour throughout, the ground clear: each pixel the paint's colour, as opaque as
+		// the clip was bright there. The ring and the tick solid, their glow soft at the edge.
+		if let paint, paint.count == 3 {
+			let solidity: CGFloat = 0.8
+			layer.filters = [CIFilter(name: "CIColorMatrix", parameters: [
+				"inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+				"inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+				"inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+				"inputAVector": CIVector(x: solidity, y: solidity, z: solidity, w: 0),
+				// Core Image works in linear light: the colour goes in linear, or it comes out pale.
+				"inputBiasVector": CIVector(x: linear(paint[0]), y: linear(paint[1]), z: linear(paint[2]), w: 0),
+			])].compactMap { $0 }
+			return
+		}
 		// The black ground made clear for every clip, recoloured or not: inside a glass tile the
 		// `.screen` blend never reached the tile either.
 		let clear = CIFilter(name: "CIColorMatrix", parameters: [
@@ -543,6 +574,20 @@ private struct NativeUnlockStill: View {
 				.aspectRatio(1, contentMode: .fit)
 				// The still is drawn on black, for the same reason the clips are.
 				.blendMode(.screen)
+		}
+	}
+}
+
+/// A mark shown larger than its frame, overflowing it, and drawn at that size. Scaled up with
+/// `scaleEffect` instead, a Canvas or a video is magnified as a picture and its edges step.
+struct DrawnLarger: ViewModifier {
+	let factor: CGFloat
+
+	func body(content: Content) -> some View {
+		GeometryReader { proxy in
+			content
+				.frame(width: proxy.size.width * factor, height: proxy.size.height * factor)
+				.position(x: proxy.size.width / 2, y: proxy.size.height / 2)
 		}
 	}
 }

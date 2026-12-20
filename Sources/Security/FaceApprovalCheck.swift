@@ -208,6 +208,8 @@ final class FaceApprovalCheck {
 		let absenceTimeout: Duration = .seconds(10)
 		let deadline = ContinuousClock.now.advanced(by: .seconds(30))
 		var returning = false
+		/// Whether a stalled camera has already been started again in this check.
+		var restartedStalledCamera = false
 		/// The movement asked for, with what it approves under it.
 		func consentPrompt() -> String { "\(challenge.guidancePrompt) · \(subject)" }
 		func restart() {
@@ -223,8 +225,24 @@ final class FaceApprovalCheck {
 			}
 			switch frames.observe(id: camera.frameID, capturedAt: camera.lastFrameCapturedAt, now: .now) {
 			case .stalled:
-				Self.logger.notice("Face approval stopped: the camera stopped sending frames.")
-				return .cancelled
+				// Once, a camera that stopped is started again and the check begins afresh: the
+				// match, the movements and the frame continuity all start over. Apple's prompt
+				// appearing can hold the camera up for a moment, and that ended the whole check.
+				guard !restartedStalledCamera else {
+					Self.logger.notice("Face approval stopped: the camera stopped sending frames again.")
+					return .cancelled
+				}
+				restartedStalledCamera = true
+				Self.logger.notice("Face approval: the camera stopped sending frames; starting it again once.")
+				camera.stop()
+				await camera.start(pinnedDeviceID: pinnedCamera)
+				guard current(), camera.state == .running, camera.boundDeviceID == pinnedCamera else {
+					Self.logger.notice("Face approval stopped: the camera didn't come back.")
+					return .cancelled
+				}
+				frames = RecognitionFrameGate()
+				restart()
+				continue
 			case .waiting: continue
 			case .fresh(let continuous): if !continuous { restart() }
 			}

@@ -2,14 +2,15 @@ import SwiftUI
 
 /// Gaze's face on a tile, the way a page says how things stand.
 ///
-/// One object with the state in its colour: blue while it is on, grey while it is off, and a
-/// symbol in its place when something else has to be said first. It used to be the app icon with
+/// One object with the state in its colour: the owner's unlock colour while it is on (the colour
+/// the Dock icon and the lock screen's face wear, so all three are the same face), grey while it
+/// is off, and a symbol in its place when something else has to be said first. It used to be the app icon with
 /// a badge on its corner, which was two things, and the badge sat on top of the face.
 struct GazeTile: View {
 	var side: CGFloat = 46
 	/// Shown instead of the face.
 	var symbol: String?
-	/// Nil is the face's own blue.
+	/// Nil is the owner's unlock colour.
 	var tint: Color?
 	/// The face looks gently about, the way the notch's resting face does: a slow sway and
 	/// nothing else, no blinking or mouth. For the one tile on a page that says Gaze is here.
@@ -22,7 +23,7 @@ struct GazeTile: View {
 	var body: some View {
 		let dark = colorScheme == .dark
 		let shape = RoundedRectangle(cornerRadius: side * 0.27, style: .continuous)
-		let colour = tint ?? Preferences.UnlockAnimationColour.blue.glyphTint
+		let colour = tint ?? Preferences.shared.unlockAnimationColour.glyphTint
 		ZStack {
 			if let symbol {
 				// A glass icon, like the sidebar's: the colour as a lit body, its symbol in white.

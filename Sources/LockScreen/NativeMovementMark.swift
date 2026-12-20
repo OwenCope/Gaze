@@ -319,7 +319,7 @@ struct NativeMovementMark: View {
 		TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !canAnimate)) { context in
 			NativeGlyph(face: pose(at: context.date.timeIntervalSinceReferenceDate).face, tint: colour.glyphTint)
 		}
-		.scaleEffect(Self.overscale)
+		.modifier(DrawnLarger(factor: Self.overscale))
 		.task(id: key) {
 			let time = Date.timeIntervalSinceReferenceDate
 			if playback != nil { playback?.retarget(to: motion, at: time) }

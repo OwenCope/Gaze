@@ -216,12 +216,28 @@ final class LockScreenLight {
 		return (get, set)
 	}
 
-	/// Saves the built-in display's brightness and ramps it to full. Built-in only —
-	/// the main display is the lamp; external monitors are never touched. Never runs
-	/// while the display is asleep.
+	/// The Mac's own screen, while it is on: the only one the light changes. An external display
+	/// is never touched (with the lid closed it is the "main" one, which this used to brighten),
+	/// and with the lid closed there is nothing to change.
+	private static var builtInDisplay: CGDirectDisplayID? {
+		var count: UInt32 = 0
+		guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return nil }
+		var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+		guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return nil }
+		return ids.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
+	}
+
+	/// How bright the light takes the screen: enough to light a face in a dark room, short of
+	/// the glare of full brightness. Never darker than it was.
+	static func boosted(from level: Float) -> Float {
+		max(level, min(0.85, max(level + 0.4, 0.6)))
+	}
+
+	/// Saves the built-in display's brightness and raises it (`boosted(from:)`). Built-in
+	/// only: external monitors are never touched. Never runs while the display is asleep.
 	private func boostBrightness() {
-		guard let fns = Self.brightnessFunctions() else { return }
-		guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return }
+		guard let fns = Self.brightnessFunctions(), let display = Self.builtInDisplay else { return }
+		guard CGDisplayIsAsleep(display) == 0 else { return }
 		if savedBrightness == nil, let pending = restoringTo {
 			savedBrightness = pending
 			restoringTo = nil
@@ -229,16 +245,18 @@ final class LockScreenLight {
 		}
 		if savedBrightness == nil {
 			var current: Float = 0
-			guard fns.get(CGMainDisplayID(), &current) == 0 else { return }
-			// Already full: nothing to save and nothing to undo later.
-			guard current < 1 else { return }
+			guard fns.get(display, &current) == 0 else { return }
+			// Already bright enough: nothing to save and nothing to undo later.
+			guard Self.boosted(from: current) > current + 0.01 else { return }
 			savedBrightness = current
 			UserDefaults.standard.set(Double(current), forKey: Self.brightnessKey)
 		}
+		guard let saved = savedBrightness else { return }
+		let target = Self.boosted(from: saved)
 		if reduceMotion {
-			fns.set(CGMainDisplayID(), 1)
+			fns.set(display, target)
 		} else {
-			startRamp(to: 1, clearingKeyOnCompletion: false)
+			startRamp(to: target, clearingKeyOnCompletion: false)
 		}
 	}
 
@@ -249,12 +267,12 @@ final class LockScreenLight {
 			savedBrightness ?? (UserDefaults.standard.object(forKey: Self.brightnessKey) as? NSNumber)?.floatValue
 		guard let saved else { return }
 		savedBrightness = nil
-		guard let fns = Self.brightnessFunctions() else {
+		guard let fns = Self.brightnessFunctions(), let display = Self.builtInDisplay else {
 			UserDefaults.standard.removeObject(forKey: Self.brightnessKey)
 			return
 		}
 		if reduceMotion {
-			fns.set(CGMainDisplayID(), saved)
+			fns.set(display, saved)
 			UserDefaults.standard.removeObject(forKey: Self.brightnessKey)
 		} else {
 			restoringTo = saved
@@ -264,19 +282,19 @@ final class LockScreenLight {
 
 	/// A dozen small steps over about 0.4 s, the way the keys feel.
 	private func startRamp(to target: Float, clearingKeyOnCompletion: Bool) {
-		guard let fns = Self.brightnessFunctions() else { return }
+		guard let fns = Self.brightnessFunctions(), let display = Self.builtInDisplay else { return }
 		rampTask?.cancel()
 		rampGeneration += 1
 		let generation = rampGeneration
 		var start = target
-		_ = fns.get(CGMainDisplayID(), &start)
+		_ = fns.get(display, &start)
 		rampTask = Task { [weak self] in
 			let steps = 12
 			for step in 1...steps {
 				try? await Task.sleep(for: .milliseconds(33))
 				guard !Task.isCancelled else { return }
 				let t = Float(step) / Float(steps)
-				fns.set(CGMainDisplayID(), start + (target - start) * t)
+				fns.set(display, start + (target - start) * t)
 			}
 			guard !Task.isCancelled else { return }
 			// Only the latest ramp clears the key: a show() that landed mid-restore
@@ -295,9 +313,10 @@ final class LockScreenLight {
 		else { return }
 		guard
 			let fns = Self.brightnessFunctions(),
-			CGDisplayIsAsleep(CGMainDisplayID()) == 0
+			let display = Self.builtInDisplay,
+			CGDisplayIsAsleep(display) == 0
 		else { return }
-		fns.set(CGMainDisplayID(), saved.floatValue)
+		fns.set(display, saved.floatValue)
 		UserDefaults.standard.removeObject(forKey: Self.brightnessKey)
 	}
 

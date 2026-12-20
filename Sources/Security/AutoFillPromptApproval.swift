@@ -198,7 +198,10 @@ final class AutoFillPromptApproval {
 			if !busy { handled.removeAll() }
 			return
 		}
-		handled.removeAll { !Self.isOpen($0) }
+		// Forgotten once off screen, not only once gone: Apple's agent hides a cancelled prompt
+		// and shows the same window again for the next one, which stayed "handled" until Gaze
+		// restarted. Shown again, it is a new request and gets a new face check.
+		handled.removeAll { !Self.isOpen($0) || !Self.isOnScreen($0) }
 
 		// 1. LocalAuthentication agent (coreautha) prompts.
 		for agent in NSRunningApplication.runningApplications(withBundleIdentifier: Self.agentIdentifier) {
@@ -1032,6 +1035,38 @@ final class AutoFillPromptApproval {
 	// MARK: - Accessibility helpers
 
 	/// Whether the window still exists: a closed window's element stops answering.
+	/// Whether the window is on screen now: one of its process's on-screen windows has its frame.
+	/// Window positions and sizes are readable without Screen Recording.
+	private static func isOnScreen(_ window: AXUIElement) -> Bool {
+		var pid: pid_t = 0
+		guard AXUIElementGetPid(window, &pid) == .success,
+			let frame = frame(of: window) else { return false }
+		let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+			as? [[String: Any]] ?? []
+		return listed.contains { info in
+			guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
+				let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+				let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+			return abs(rect.minX - frame.minX) < 3 && abs(rect.minY - frame.minY) < 3
+				&& abs(rect.width - frame.width) < 3 && abs(rect.height - frame.height) < 3
+		}
+	}
+
+	/// A window's frame in screen points, top left origin, as Core Graphics lists windows.
+	private static func frame(of window: AXUIElement) -> CGRect? {
+		var position: CFTypeRef?
+		var size: CFTypeRef?
+		guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+			AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
+			let position, let size,
+			CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+		var origin = CGPoint.zero
+		var extent = CGSize.zero
+		guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+			AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+		return CGRect(origin: origin, size: extent)
+	}
+
 	private static func isOpen(_ window: AXUIElement) -> Bool {
 		var value: CFTypeRef?
 		return AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &value) == .success

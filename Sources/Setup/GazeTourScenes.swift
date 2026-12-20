@@ -24,7 +24,7 @@ struct UnlockMark: View {
 				let beat = (time - start).truncatingRemainder(dividingBy: 3.2)
 				return beat < 2.6 ? beat - 0.5 : 0.6 - (beat - 2.6) * 2.2
 			}
-			NativeGlyph(face: pose.face, tint: Preferences.UnlockAnimationColour.blue.glyphTint,
+			NativeGlyph(face: pose.face, tint: Preferences.shared.unlockAnimationColour.glyphTint,
 				morph: done.map { min(1, max(0, $0 / 0.34)) } ?? 0,
 				tick: done.map { min(1, max(0, ($0 - 0.26) / 0.3)) } ?? 0)
 		}
@@ -476,7 +476,7 @@ struct TourPrivacyScene: View {
 					.blur(radius: locked ? 6 : 0)
 				Image(systemName: "lock.fill")
 					.font(.system(size: 78, weight: .semibold))
-					.foregroundStyle(Preferences.UnlockAnimationColour.blue.glyphTint)
+					.foregroundStyle(Preferences.shared.unlockAnimationColour.glyphTint)
 					.scaleEffect(locked ? 1 : 1.4)
 					.opacity(locked ? 1 : 0)
 					.blur(radius: locked ? 0 : 6)

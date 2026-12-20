@@ -81,7 +81,7 @@ private struct TourFollowLightScene: View {
 			let along = reduceMotion ? 1 : Self.side(at: timeline.date)
 			ZStack {
 				TourTile(side: 220) {
-					NativeGlyph(face: Self.looking(along), tint: Preferences.UnlockAnimationColour.blue.glyphTint)
+					NativeGlyph(face: Self.looking(along), tint: Preferences.shared.unlockAnimationColour.glyphTint)
 						.frame(width: 132, height: 132)
 				}
 				Circle().fill(.white)

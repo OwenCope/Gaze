@@ -656,10 +656,11 @@ final class LockWatcher {
 					self.attemptID = nil
 				}
 			}
-			// If the last look needed the light a few minutes ago, the room is still dark:
-			// light it straight away instead of waiting a second and a half to find out.
+			// If the last look needed the light very recently, the room is likely still dark:
+			// light it straight away instead of waiting a second and a half to find out. Only
+			// for a few minutes: after fifteen, a room that had brightened still got the glare.
 			if Preferences.shared.screenGlowInDark, let at = Self.lightNeededAt,
-				Date().timeIntervalSince(at) < 15 * 60, !LockScreenLight.shared.isShowing {
+				Date().timeIntervalSince(at) < 3 * 60, !LockScreenLight.shared.isShowing {
 				LockScreenLight.shared.show()
 			}
 			// Open the panel now, while the camera starts, rather than on its first frame:
