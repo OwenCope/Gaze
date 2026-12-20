@@ -507,6 +507,27 @@ final class AutoFillPromptApproval {
 		return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
 	}
 
+	/// The identifier a process is signed with: part of its signature, so it can't be faked
+	/// without breaking it.
+	private static func signingIdentifier(pid: pid_t) -> String? {
+		var code: SecCode?
+		var staticCode: SecStaticCode?
+		var information: CFDictionary?
+		let attributes = [kSecGuestAttributePid: pid] as CFDictionary
+		guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code,
+			SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+			SecCodeCopySigningInformation(staticCode, [], &information) == errSecSuccess,
+			let info = information as? [String: Any] else { return nil }
+		return info[kSecCodeInfoIdentifier as String] as? String
+	}
+
+	/// Apple's own sign-in UI: signed by Apple ("anchor apple", so no notarized third party
+	/// passes) and identified as part of LocalAuthentication or AuthenticationServices.
+	private static func isAppleAuthenticationUI(pid: pid_t) -> Bool {
+		guard isAppleSigned(pid: pid), let identifier = signingIdentifier(pid: pid) else { return false }
+		return identifier.hasPrefix("com.apple.LocalAuthentication") || identifier.hasPrefix("com.apple.AuthenticationServices")
+	}
+
 	/// Apple-signed only: no notarized third-party passes.
 	private static func isAppleSigned(pid: pid_t) -> Bool {
 		var code: SecCode?
@@ -908,15 +929,27 @@ final class AutoFillPromptApproval {
 	private func fill(_ prompt: Prompt) -> Bool {
 		guard let field = prompt.field else { return false }
 		var owner: pid_t = 0
-		guard AXUIElementGetPid(field, &owner) == .success, owner == prompt.pid,
-			Self.string(field, kAXSubroleAttribute) == kAXSecureTextFieldSubrole else {
-			Self.logger.notice("The Apple password prompt's field isn't a password field in the checked process; not filling.")
+		let subrole = Self.string(field, kAXSubroleAttribute)
+		// A password field, in the process that passed the checks, or in Apple's own sign-in UI
+		// drawn inside that prompt: newer macOS draws a passkey prompt's field in a separate
+		// LocalAuthentication or AuthenticationServices process, and refusing it stopped every
+		// passkey fill after the face had passed. That process is checked by Apple's signature
+		// and its signed identifier, never by its name.
+		guard AXUIElementGetPid(field, &owner) == .success, subrole == kAXSecureTextFieldSubrole,
+			owner == prompt.pid || Self.isAppleAuthenticationUI(pid: owner) else {
+			let ownerID = Self.signingIdentifier(pid: owner) ?? "unknown"
+			let promptID = Self.signingIdentifier(pid: prompt.pid) ?? "unknown"
+			Self.logger.notice("The Apple password prompt's field isn't a password field in a trusted process; not filling. field owner=\(ownerID, privacy: .public) prompt=\(promptID, privacy: .public) subrole=\(subrole ?? "none", privacy: .public)")
 			return false
 		}
-		switch prompt.kind {
-		case .localAuthenticationAgent: guard Self.isAppleAgent(pid: owner) else { return false }
-		case .authenticationHelper: guard Self.isAppleHelper(pid: owner) else { return false }
-		case .hostSheet: guard Self.isAppleSigned(pid: owner) else { return false }
+		// In the prompt's own process, the checks for that kind of prompt; in Apple's sign-in UI,
+		// the signature check it has just passed.
+		if owner == prompt.pid {
+			switch prompt.kind {
+			case .localAuthenticationAgent: guard Self.isAppleAgent(pid: owner) else { return false }
+			case .authenticationHelper: guard Self.isAppleHelper(pid: owner) else { return false }
+			case .hostSheet: guard Self.isAppleSigned(pid: owner) else { return false }
+			}
 		}
 		do {
 			guard let password = try PasswordVault.password() else { return false }
