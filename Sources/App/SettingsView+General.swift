@@ -29,6 +29,54 @@ extension SettingsView {
 		}
 	}
 
+	/// One switch, and while it's on, the way into General › Developer. At the foot of General,
+	/// above Getting Started, where someone who never wants it won't trip over it.
+	var developerSection: some View {
+		SettingsSection(title: tr("Developer", "开发者")) {
+			SettingToggle(
+				title: tr("Developer mode", "开发者模式"),
+				detail: tr("Tools for testing Gaze, and a guide for AI agents that work with it",
+					"用于测试 Gaze 的工具，以及给使用它的 AI 智能体的指南"),
+				symbol: "hammer",
+				isOn: $settings.developerMode.animation(.smooth(duration: 0.3)))
+			if settings.developerMode {
+				RowDivider()
+				Button { open(.developer) } label: {
+					SettingRow(
+						title: tr("Developer tools", "开发者工具"),
+						detail: tr("Test recognition, pictures, the agent guide and recent events",
+							"测试识别、图片、智能体指南和最近的事件"),
+						symbol: "wrench.and.screwdriver"
+					) {
+						Image(systemName: "chevron.right")
+							.font(Typography.detail.weight(.semibold))
+							.foregroundStyle(Theme.tertiaryLabel)
+							.accessibilityHidden(true)
+					}
+					.contentShape(.rect)
+				}
+				.buttonStyle(.plain)
+				.accessibilityLabel(tr("Developer tools", "开发者工具"))
+				.transition(.opacity)
+			}
+		}
+	}
+
+	/// General › Developer: a page inside General, laid out like a face's page.
+	var developerPage: some View {
+		ScrollView {
+			DeveloperPage(canTest: store.isEnrolled)
+				.frame(maxWidth: Self.contentWidth, alignment: .leading)
+				.frame(maxWidth: .infinity)
+				.padding(.horizontal, 24)
+				// Inside a page the toolbar always carries the breadcrumb, so it keeps clear of it.
+				.padding(.top, 62)
+				.padding(.bottom, 24)
+		}
+		.scrollIndicators(.never)
+		.mask { ScrollEdgeFade(underTitle: true) }
+	}
+
 	@ViewBuilder var behaviourSection: some View {
 		SettingsSection(title: tr("This Mac", "这台 Mac"),
 			footer: behaviourFooter) {

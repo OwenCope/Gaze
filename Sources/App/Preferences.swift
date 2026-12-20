@@ -265,6 +265,7 @@ final class Preferences {
 		static let notchWidthAdjust = "notchWidthAdjust"
 		static let broadcastStatus = "broadcastStatus"
 		static let showInAtoll = "showInAtoll"
+		static let developerMode = "developerMode"
 		static let touchIDFallback = "touchIDFallback"
 		static let tamperProtection = "tamperProtection"
 		static let requireBuiltInCamera = "requireBuiltInCamera"
@@ -729,6 +730,12 @@ final class Preferences {
 		didSet { defaults.set(showInAtoll, forKey: Key.showInAtoll) }
 	}
 
+	/// Opens General › Developer: tools for testing Gaze and a guide for AI agents. Off by
+	/// default. Nothing it shows can unlock, scan on its own or change a security setting.
+	var developerMode: Bool {
+		didSet { defaults.set(developerMode, forKey: Key.developerMode) }
+	}
+
 	private convenience init() {
 		self.init(defaults: .standard)
 	}
@@ -825,6 +832,7 @@ final class Preferences {
 		notchWidthAdjust = defaults.double(forKey: Key.notchWidthAdjust)
 		broadcastStatus = defaults.bool(forKey: Key.broadcastStatus)
 		showInAtoll = defaults.bool(forKey: Key.showInAtoll)
+		developerMode = defaults.bool(forKey: Key.developerMode)
 	}
 }
 

@@ -55,6 +55,9 @@ enum GazeStatusBroadcast {
 	/// or not the public feed is on, since each listener has its own switch, and given
 	/// exactly what the feed would post, so it can say no more than the feed does.
 	static var onTransition: ((Event, [String: Any]) -> Void)?
+	/// The Developer page's list of recent events: the same events and values as the feed,
+	/// kept in memory while Developer mode is on, never posted anywhere.
+	static var onRecord: ((Event, [String: Any]) -> Void)?
 
 	private static var phase: Phase = .idle
 	private static var extras: [String: Any] = [:]
@@ -148,6 +151,7 @@ enum GazeStatusBroadcast {
 		guard signature != lastSignature else { return }
 		lastSignature = signature
 		onTransition?(event, info)
+		onRecord?(event, info)
 		emit(event, info)
 	}
 

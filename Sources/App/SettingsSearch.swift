@@ -313,6 +313,14 @@ struct SettingsSearchItem: Identifiable, Hashable, Sendable {
 			section: "behaviourSection"
 		),
 		SettingsSearchItem(
+			id: "developer-mode",
+			title: tr("Developer mode", "开发者模式"),
+			subtitle: tr("Tools for testing Gaze, and a guide for AI agents", "用于测试 Gaze 的工具，以及给 AI 智能体的指南"),
+			keywords: ["developer", "debug", "agent", "ai", "test", "claude", "codex"],
+			pane: "general",
+			section: "developerSection"
+		),
+		SettingsSearchItem(
 			id: "onboarding",
 			title: tr("Getting Started", "上手指引"),
 			subtitle: tr("Review setup and onboarding", "回顾设置与引导流程"),

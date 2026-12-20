@@ -562,6 +562,8 @@ struct SettingsView: View {
 			return PlaceLabel(pane: .face, title: store.faces.first { $0.id == id }?.name ?? "", icon: store.portrait(for: id), inside: true, isPhoto: true)
 		case .app(let bundleID):
 			return PlaceLabel(pane: .apps, title: Self.appName(for: bundleID), icon: Self.appIcon(for: bundleID), inside: true)
+		case .developer:
+			return PlaceLabel(pane: .general, title: tr("Developer", "开发者"), inside: true)
 		}
 	}
 
@@ -582,6 +584,8 @@ struct SettingsView: View {
 			facePage(id)
 		case .app(let bundleID):
 			appPage(bundleID)
+		case .developer:
+			developerPage
 		}
 	}
 
@@ -821,6 +825,7 @@ struct SettingsView: View {
 					// Updates first, so a waiting update is the first thing General shows.
 					updatesSection.id("updatesSection").modifier(searchDestination("updatesSection"))
 					behaviourSection.id("behaviourSection").modifier(searchDestination("behaviourSection"))
+					developerSection.id("developerSection").modifier(searchDestination("developerSection"))
 					onboardingSection.id("onboardingSection").modifier(searchDestination("onboardingSection"))
 				case .notch:
 					appearanceSection.id("appearanceSection").modifier(searchDestination("appearanceSection"))
@@ -1273,6 +1278,8 @@ enum SettingsPlace: Hashable {
 	case login(UUID)
 	case face(UUID)
 	case app(String)
+	/// General › Developer, there while Developer mode is on.
+	case developer
 
 	/// The sidebar page a page inside one belongs to.
 	var parent: SettingsPane? {
@@ -1281,6 +1288,7 @@ enum SettingsPlace: Hashable {
 		case .login: .autofill
 		case .face: .face
 		case .app: .apps
+		case .developer: .general
 		}
 	}
 
@@ -1289,7 +1297,7 @@ enum SettingsPlace: Hashable {
 		switch self {
 		case .pane(let page): page == .apps || page == .autofill
 		case .login, .app: true
-		case .face: false
+		case .face, .developer: false
 		}
 	}
 }

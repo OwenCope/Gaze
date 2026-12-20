@@ -29,7 +29,7 @@ enum SettingsSearchTests {
 		try expect(Set(all.map(\.pane)) == panes, "every pane is reachable from search")
 		let sections: Set<String> = [
 			"hero", "unlockSection", "movementsSection", "permissionsSection", "securitySection", "placesSection",
-			"behaviourSection", "onboardingSection", "updatesSection",
+			"behaviourSection", "developerSection", "onboardingSection", "updatesSection",
 			"appearanceSection", "NotchSettingsSection", "creditsSection", "aboutSection",
 			"appLockSection", "appLockListSection", "appLockOptionsSection", "unlockAttemptsSection", "autofillSection",
 		]

@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			StartupTiming.measure(label: "app-lock") { AppServices.shared.syncAppLock() }
 			StartupTiming.measure(label: "autofill") { AppServices.shared.syncAutofill() }
 			GazeStatusBroadcast.start { Preferences.shared.broadcastStatus }
+			GazeStatusBroadcast.onRecord = { DeveloperEvents.shared.record($0, $1) }
 			AtollBridge.shared.start()
 			// Looks for a new release shortly after launch, then daily. See
 			// `startScheduledChecks` for why this is not left to the button in Settings.
