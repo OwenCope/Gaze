@@ -52,6 +52,9 @@ final class GlassMenuPresenter {
 	fileprivate(set) var hot: Int?
 	fileprivate(set) var anchor = CGRect.zero
 	fileprivate(set) var menu = CGRect.zero
+	/// For a menu opened beside another: the neck of glass joining it to the row it came from,
+	/// fused with the menu's glass so the two read as one liquid shape.
+	fileprivate(set) var bridge: CGRect?
 
 	@ObservationIgnored private var panel: NSPanel?
 	@ObservationIgnored private var monitors: [Any] = []
@@ -90,6 +93,46 @@ final class GlassMenuPresenter {
 		return CGRect(origin: origin, size: size)
 	}
 
+	/// Beside a row, as a submenu: flush with the row's side, to the right unless the screen ends
+	/// first, the first (or chosen) choice level with the row.
+	static func placeBeside(size: CGSize, items: [GlassMenuItem], row: CGRect, edge: CGFloat, screen: CGRect) -> (frame: CGRect, trailing: Bool) {
+		let first = items.first(where: \.isChosen).map { middle(of: $0.id, in: items) }
+			?? GlassMenuStyle.inset + GlassMenuStyle.row / 2
+		var trailing = true
+		var x = edge + 1
+		if x + size.width > screen.maxX - 8 {
+			trailing = false
+			x = row.minX - 1 - size.width
+		}
+		var y = row.midY + first - size.height
+		y = min(max(y, screen.minY + 12), screen.maxY - 12 - size.height)
+		return (CGRect(x: x, y: y, width: size.width, height: size.height), trailing)
+	}
+
+	/// Opens a menu beside `row` (screen space, y up) of a menu whose right edge is `edge`: out
+	/// of the row's end as a capsule of glass, stretching into the menu, joined to it by a neck.
+	func showBeside(_ items: [GlassMenuItem], from source: UUID, row: CGRect, edge: CGFloat, in window: NSWindow) {
+		let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? row
+		let size = CGSize(width: Self.width(of: items, atLeast: 0), height: Self.height(of: items))
+		let (frame, trailing) = Self.placeBeside(size: size, items: items, row: row, edge: edge, screen: screen)
+		// The glass starts as the row's end and the neck stays there, over the seam.
+		let start = trailing
+			? CGRect(x: edge - 34, y: row.minY + 3, width: 34, height: row.height - 6)
+			: CGRect(x: row.minX, y: row.minY + 3, width: 34, height: row.height - 6)
+		let neck = trailing
+			? CGRect(x: edge - 14, y: row.minY + 4, width: frame.minX - edge + 14 + GlassMenuStyle.radius, height: row.height - 8)
+			: CGRect(x: frame.maxX - GlassMenuStyle.radius, y: row.minY + 4, width: row.minX - frame.maxX + 14 + GlassMenuStyle.radius, height: row.height - 8)
+		present(items, from: source, anchor: start, frame: frame, bridge: neck, in: window)
+	}
+
+	private static func width(of items: [GlassMenuItem], atLeast minimum: CGFloat) -> CGFloat {
+		let text = items.map { item -> CGFloat in
+			let width = (item.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
+			return width + (item.symbol == nil ? 0 : 28)
+		}.max() ?? 0
+		return max(minimum, text + GlassMenuStyle.inset * 2 + GlassMenuStyle.lead * 2 + 46).rounded(.up)
+	}
+
 	func show(_ items: [GlassMenuItem], from source: UUID, anchor: CGRect, in window: NSWindow) {
 		dismiss(animated: false)
 		guard !items.isEmpty else { return }
@@ -102,7 +145,13 @@ final class GlassMenuPresenter {
 		let width = max(anchor.width, text + GlassMenuStyle.inset * 2 + GlassMenuStyle.lead * 2 + 46)
 		let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? anchor
 		let frame = Self.place(size: CGSize(width: width.rounded(.up), height: Self.height(of: items)), items: items, anchor: anchor, screen: screen)
-		let stage = frame.union(anchor).insetBy(dx: -GlassMenuStyle.margin, dy: -GlassMenuStyle.margin)
+		present(items, from: source, anchor: anchor, frame: frame, bridge: nil, in: window)
+	}
+
+	private func present(_ items: [GlassMenuItem], from source: UUID, anchor: CGRect, frame: CGRect, bridge: CGRect?, in window: NSWindow) {
+		var stage = frame.union(anchor)
+		if let bridge { stage = stage.union(bridge) }
+		stage = stage.insetBy(dx: -GlassMenuStyle.margin, dy: -GlassMenuStyle.margin)
 		// Into the panel's own space, y down.
 		func local(_ rect: CGRect) -> CGRect {
 			CGRect(x: rect.minX - stage.minX, y: stage.maxY - rect.maxY, width: rect.width, height: rect.height)
@@ -112,6 +161,7 @@ final class GlassMenuPresenter {
 		self.source = source
 		self.anchor = local(anchor)
 		self.menu = local(frame)
+		self.bridge = bridge.map(local)
 		hot = items.first(where: \.isChosen)?.id
 		isOpen = false
 
@@ -203,29 +253,69 @@ final class GlassMenuPresenter {
 /// The clear kind, for every dropdown: the page shows through, bent at the edges, rather than
 /// frosted over. It fills the panel and moves its glass itself, on the curve of the menu's own
 /// spring: out of the button with a little overshoot, back in without one.
+private final class FlippedView: NSView {
+	override var isFlipped: Bool { true }
+}
+
 private struct MenuGlass: NSViewRepresentable {
 	var rect: CGRect
 	var cornerRadius: CGFloat
 	var opening: Bool
+	/// A neck of glass joining a side menu to its row; fused with the menu's glass.
+	var bridge: CGRect? = nil
 
 	func makeNSView(context: Context) -> Host { Host() }
 
 	func updateNSView(_ host: Host, context: Context) {
-		host.move(to: rect, cornerRadius: cornerRadius, opening: opening,
-			animated: context.transaction.animation != nil && !context.transaction.disablesAnimations)
+		let animated = context.transaction.animation != nil && !context.transaction.disablesAnimations
+		host.move(to: rect, cornerRadius: cornerRadius, opening: opening, animated: animated)
+		host.moveBridge(to: bridge, opening: opening, animated: animated)
 	}
 
 	final class Host: NSView {
 		private let glass = NSGlassEffectView()
+		/// The neck, in the same container as the menu's glass: glass that close together
+		/// melts into one shape, which is what joins a side menu to its row.
+		private let neck = NSGlassEffectView()
+		private let container = NSGlassEffectContainerView()
 		private var placed = false
 
 		override var isFlipped: Bool { true }
 
 		init() {
 			super.init(frame: .zero)
-			glass.style = .clear
-			if let tint = GlassMenuStyle.tint { glass.tintColor = tint.withAlphaComponent(0.22) }
-			addSubview(glass)
+			for piece in [glass, neck] {
+				piece.style = .clear
+				if let tint = GlassMenuStyle.tint { piece.tintColor = tint.withAlphaComponent(0.22) }
+			}
+			neck.isHidden = true
+			container.spacing = 16
+			let holder = FlippedView()
+			holder.addSubview(neck)
+			holder.addSubview(glass)
+			container.contentView = holder
+			addSubview(container)
+		}
+
+		override func layout() {
+			super.layout()
+			container.frame = bounds
+			container.contentView?.frame = bounds
+		}
+
+		func moveBridge(to rect: CGRect?, opening: Bool, animated: Bool) {
+			guard let rect else { neck.isHidden = true; return }
+			neck.isHidden = false
+			neck.cornerRadius = rect.height / 2
+			guard animated, !neck.frame.isEmpty else { neck.frame = rect; return }
+			NSAnimationContext.runAnimationGroup { context in
+				context.allowsImplicitAnimation = true
+				context.duration = opening ? 0.42 : 0.18
+				context.timingFunction = opening
+					? CAMediaTimingFunction(controlPoints: 0.24, 1.12, 0.38, 1)
+					: CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
+				neck.animator().frame = rect
+			}
 		}
 
 		required init?(coder: NSCoder) { nil }
@@ -333,7 +423,8 @@ private struct GlassMenuStage: View {
 				// itself between the button and the menu: SwiftUI does not animate a view of
 				// AppKit's, which left the glass appearing at its full size at once.
 				MenuGlass(rect: frame, cornerRadius: presenter.isOpen ? GlassMenuStyle.radius : presenter.anchor.height / 2,
-					opening: presenter.isOpen)
+					opening: presenter.isOpen,
+					bridge: presenter.bridge.map { presenter.isOpen ? $0 : presenter.anchor })
 					.frame(maxWidth: .infinity, maxHeight: .infinity)
 			}
 

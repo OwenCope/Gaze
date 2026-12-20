@@ -431,8 +431,9 @@ private struct LanguageMenu: View {
 }
 
 /// A row whose choices open in glass beside the menu, the way Droppy's menus cascade, instead
-/// of in macOS's own submenu: pointing at it opens them level with the row (a choice already
-/// made sits right beside it), and pointing at another row closes them.
+/// of in macOS's own submenu: pointing at it pours them out of the row's end to the right,
+/// joined to it, level with the row (a choice already made sits right beside it); pointing at
+/// another row closes them.
 private struct MenuSubmenuRow: View {
 	let id: String
 	let symbol: String
@@ -482,15 +483,11 @@ private struct MenuSubmenuRow: View {
 
 	private func open() {
 		guard let window, presenter.source != source else { return }
-		let list = items()
-		// The row in screen space, y up. The glass opens out of the menu's left edge.
-		let rowTop = window.frame.maxY - frame.minY
-		let rowMiddle = rowTop - frame.height / 2
-		let edge = window.frame.minX - 6
-		let anchor = list.contains(where: \.isChosen)
-			? CGRect(x: edge, y: rowMiddle, width: 0, height: 0)
-			: CGRect(x: edge, y: rowTop + 6 - GlassMenuStyle.inset, width: 0, height: 0)
-		presenter.show(list, from: source, anchor: anchor, in: window)
+		// The row in screen space, y up. The glass comes out of the row's end at the menu's right
+		// edge, liquid, and stays joined to it.
+		let row = CGRect(x: window.frame.minX + frame.minX, y: window.frame.maxY - frame.maxY,
+			width: frame.width, height: frame.height)
+		presenter.showBeside(items(), from: source, row: row, edge: window.frame.maxX, in: window)
 	}
 }
 
