@@ -3,13 +3,13 @@
 #
 #     brew install --cask owencope/gaze/gaze
 #
-# Gaze is not notarized, so macOS would block the first launch. The postflight
-# clears the quarantine flag on install and on every upgrade, which is what the
-# manual `xattr` step in the README does. Homebrew's official cask repository
-# only accepts notarized apps, which is why this is a separate tap.
+# From 1.0 Gaze is signed with a Developer ID and notarized, so macOS opens it
+# without any extra step. The disk image's visible item is the Install Gaze
+# app; Gaze itself sits in the image's hidden .gaze folder, which is what this
+# installs into Applications.
 cask "gaze" do
-  version "0.1.12"
-  sha256 "7ca8b375dc3c9f59426c6d4206f3028139303766e907cc1a76f9b68fbbf62c94"
+  version "1.0"
+  sha256 "fae7104a56924566233966e3b673b9e1d109e96007028dc7eddd654bbc6f3c95"
 
   url "https://github.com/OwenCope/Gaze/releases/download/v#{version}/Gaze.dmg"
   name "Gaze"
@@ -19,12 +19,7 @@ cask "gaze" do
   auto_updates true
   depends_on macos: :tahoe
 
-  app "Gaze.app"
-
-  postflight_steps do
-    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Gaze.app"],
-                          writable_paths: ["Gaze.app"], writable_base: :appdir
-  end
+  app ".gaze/Gaze.app", target: "Gaze.app"
 
   uninstall quit: "com.gazeunlock.Gaze"
 
