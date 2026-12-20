@@ -19,10 +19,15 @@ IDENTITY="$(gaze_signing_identity "${DIST:-0}" "${GAZE_SIGNING_IDENTITY:-}" "$ID
 DEFAULT_OUTPUT="$ROOT/build/Gaze.app"
 SIGNING_FLAGS=(--options runtime)
 if [ "${DIST:-}" = "1" ]; then
-	python3 "$ROOT/Tools/Release/ModelClearance/validate.py" || {
-		echo "Release model/asset clearance is incomplete (see NOTICE.md); the existing app was not replaced." >&2
-		exit 1
-	}
+	# Owen's choice per build: GAZE_SKIP_MODEL_CLEARANCE=1 builds a release without the check.
+	if [ "${GAZE_SKIP_MODEL_CLEARANCE:-}" = "1" ]; then
+		echo "! Model/asset clearance skipped for this build (GAZE_SKIP_MODEL_CLEARANCE=1)." >&2
+	else
+		python3 "$ROOT/Tools/Release/ModelClearance/validate.py" || {
+			echo "Release model/asset clearance is incomplete (see NOTICE.md); the existing app was not replaced." >&2
+			exit 1
+		}
+	fi
 	DEFAULT_OUTPUT="$ROOT/build/release/Gaze.app"
 	SIGNING_FLAGS+=(--timestamp)
 fi

@@ -137,6 +137,8 @@ def main():
     parser.add_argument("--local-preview", action="store_true",
                         help="Create a local design candidate; not a cleared distribution build")
     parser.add_argument("--notary-profile", help="Keychain profile for Apple notarization; required for release")
+    parser.add_argument("--skip-model-clearance", action="store_true",
+                        help="Make the release without the model/asset clearance check (the owner's choice, per build)")
     parser.add_argument("--classic", action="store_true",
                         help="Finder's own window (Gaze and an Applications alias) instead of the Install Gaze app")
     args = parser.parse_args()
@@ -161,7 +163,10 @@ def main():
 
     authority = None
     if not args.local_preview:
-        run("python3", str(ROOT / "Tools/Release/ModelClearance/validate.py"))
+        if args.skip_model_clearance:
+            print("! Model/asset clearance skipped for this release (--skip-model-clearance).", flush=True)
+        else:
+            run("python3", str(ROOT / "Tools/Release/ModelClearance/validate.py"))
         if not args.notary_profile:
             parser.error("A --notary-profile is required to notarize the release DMG")
         notarize_bundle(app, args.notary_profile)
