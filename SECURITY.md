@@ -9,7 +9,8 @@ macOS version.
 
 ## What Gaze stores
 
-Everything stays on your Mac. Nothing is uploaded or synced.
+Gaze keeps your face measurements, login password and optional profile pictures on this Mac.
+It does not upload or sync them.
 
 | Item | How it's kept |
 | --- | --- |
@@ -19,6 +20,14 @@ Everything stays on your Mac. Nothing is uploaded or synced.
 
 The encryption key comes from this Mac's Secure Enclave and never leaves it, so the data
 can't be read on another Mac or restored from a backup.
+
+## Optional usage reports
+
+You can turn off **Share anonymous usage** in **Settings → General**. The switch defaults to on.
+Builds configured with a TelemetryDeck app ID can send a daily report containing the app version
+and build, macOS version, selected feature settings and a hashed random installation ID. Reports
+exclude faces, unlock attempts, passwords, app names and locations. The [source build](Sources/App/Telemetry.swift)
+leaves the app ID empty, so it sends no usage reports.
 
 ## How unlocking is protected
 

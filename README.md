@@ -1,61 +1,68 @@
 <div align="center">
-  <img src="docs/images/icon.png" width="128" alt="Gaze app icon" />
+  <a href="https://gazeunlock.com/"><img src="docs/images/gaze-icon.webp" width="88" alt="Gaze website" /></a>
   <h1>Gaze</h1>
-  <p>Gaze is an app that brings the Face ID feature of your iPhone to your Mac.</p>
-  <p>Look at your Mac to unlock it. Private, on-device, and free.</p>
+  <p><strong>Unlock your Mac with your face.</strong><br />Free and open source · macOS 26 or later</p>
   <p>
-    <a href="https://gazeunlock.com"><img src="docs/images/badge-macos.png" width="179" alt="macOS 26 or later" /></a>
-    <a href="https://www.swift.org"><img src="docs/images/badge-swift.png" width="112" alt="Swift 6" /></a>
-    <a href="LICENSE"><img src="docs/images/badge-license.png" width="143" alt="License: MIT" /></a>
-    <a href="https://gazeunlock.com"><img src="docs/images/badge-website.png" width="222" alt="gazeunlock.com" /></a>
+    <strong><a href="https://gazeunlock.com/download">Download for Mac</a></strong> ·
+    <a href="https://gazeunlock.com/home/gaze-film-1080.mp4" title="Watch the 32-second film">Watch film</a> ·
+    <a href="https://github.com/OwenCope/Gaze/releases/tag/v1.0" title="Gaze 1.0 release notes">v1.0</a>
   </p>
-  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
+  <p>English · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 </div>
 
 <p align="center">
-  <a href="https://gazeunlock.com"><img src="docs/images/hero.png" width="100%" alt="A MacBook lock screen with Gaze's panel open under the notch, recognising its owner" /></a>
+  <a href="https://gazeunlock.com/#screenshots">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/gaze-dark.jpg" />
+      <img src="docs/images/gaze-light.jpg" width="100%" alt="Gaze’s setup window and menu bar controls on the orange Mac desktop" />
+    </picture>
+  </a>
 </p>
 
-<p align="center">
-  <a href="https://gazeunlock.com"><img src="docs/images/download-button.png" width="253" alt="Download for Mac" /></a>
-</p>
+Wake your Mac and look at the camera. With automatic unlocking on, Gaze recognises you locally and enters your saved login password. For an extra check, you can ask it to wait for a head turn or a blink.
 
-## Features
+## Install Gaze
 
-Face ID for Mac, with nothing leaving your computer.
+You need **macOS Tahoe 26 or later** and a Mac with Apple silicon or an Intel Mac with a T2 chip. Gaze 1.0 is signed with a Developer ID and notarised by Apple.
 
-<p align="center">
-  <img src="docs/images/card-unlock.png" width="49%" alt="Unlocks as you look. On the lock screen, Gaze finds your face and unlocks. The notch shows it smiling as it recognises you." />
-  <img src="docs/images/card-local.png" width="49%" alt="Stays on your Mac. Your password is stored with a key from this Mac's Secure Enclave. Nothing leaves your computer." />
-  <img src="docs/images/card-recognition.png" width="49%" alt="Knows it is you. Before it unlocks, Gaze can ask for a quick head movement, and it rejects photos and screens." />
-  <img src="docs/images/card-choice.png" width="49%" alt="Your choice, always. Switch unlocking on or off, add another face, or test recognition whenever you like." />
-</p>
+1. [Download Gaze.dmg](https://gazeunlock.com/download) and open it.
+2. Open **Install Gaze** and drag Gaze onto **Applications**, or press Return.
+3. Choose **Open Gaze**, allow camera access and add your face. To unlock automatically, save your Mac login password and grant Accessibility access when prompted.
 
-## Simple to install.
-
-Install with Homebrew, and it opens without any warning.
+Prefer Homebrew? Install the app with this command, then open Gaze from Applications.
 
 ```sh
 brew install --cask owencope/gaze/gaze
 ```
 
-Or download it from [gazeunlock.com](https://gazeunlock.com) and drag Gaze to Applications. The first time you open it, go to System Settings, then Privacy & Security, and click Open Anyway.
+Gaze uses the built-in camera by default. If you use your Mac with the lid closed, turn on **Settings → Security → Allow USB cameras** and add your face again with that camera.
 
-## Unlocks as you look.
+> [!IMPORTANT]
+> **Upgrading from 0.1.x?** The app’s signing certificate changed. [Download the new version](https://gazeunlock.com/download) once and replace the old copy in Applications. Allow Camera and Accessibility again. If Keychain asks whether Gaze can read its previously saved items, choose **Always Allow**. Future updates install inside Gaze.
 
-When your Mac locks, Gaze turns on the camera and looks for you. It compares your face with the one you set up, may ask you to turn your head, then enters your password and unlocks. If anything doesn’t match, you sign in as usual.
+## What you can do
 
-## Private by design.
+- **Choose where to unlock.** Use Places to limit face unlock to trusted Wi-Fi networks or locations.
+- **Lock individual apps.** App Lock covers the apps you choose until Gaze recognises you or you enter your password.
+- **Approve prompts.** You can opt in to face checks for supported macOS password prompts, administrator requests and `sudo`.
+- **Customise the panel.** Pick Notch, Wide notch, Floating or Camera. Choose solid black or Liquid Glass and match the accent colour to your wallpaper.
+- **Use the menu bar.** Pause Gaze, lock the screen, test recognition or switch between English and Simplified Chinese. You can also show Gaze’s status in Droppy and Atoll.
 
-Recognition runs on your Mac and nothing is uploaded. Your face data is encrypted, and your password is protected by a key from the Secure Enclave. A Mac camera can’t measure depth like Face ID, so Gaze rejects photos and screens, and your password always works. To report a security issue, see [SECURITY.md](SECURITY.md).
+[Try the panel styles](https://gazeunlock.com/#make-it-yours) · [See the app](https://gazeunlock.com/#screenshots) · [Ask on Discord](https://discord.gg/2yNr5fWUEy)
 
-## What you need.
+## Privacy and security
 
-A Mac with macOS 26 Tahoe or later, a built-in or connected camera, and your login password.
+Gaze turns camera frames into a set of numbers on your Mac. It encrypts these measurements and your saved password using a key protected by the Secure Enclave, then stores them in the local Keychain. Your face data and password stay on your Mac.
 
-## Open source.
+**A Mac camera can’t measure depth like Apple’s Face ID.** Photos or video can fool camera-based recognition, even with movement checks. You can always use your password or Touch ID. After a restart, sign in with your password first.
 
-Gaze is built in the open. You’ll need Xcode 26 to build it.
+**Share anonymous usage** is on by default. You can turn it off in **Settings → General**. On builds configured for reporting, Gaze can send TelemetryDeck a daily summary of app and macOS versions, feature settings and a hashed installation ID. It excludes faces, passwords, app names and locations.
+
+[Privacy details](https://gazeunlock.com/privacy) · [Security and limitations](https://gazeunlock.com/security) · [Report a vulnerability privately](SECURITY.md)
+
+## Build from source
+
+Use Xcode 26 or later and an Apple Development signing identity. **The recognition model is separate.** A fresh clone lets you practise recognition without unlocking your Mac. To unlock a Mac, supply a compatible model before building. See the [build guide](CONTRIBUTING.md#the-recognition-model) and [model licensing notes](NOTICE.md).
 
 ```sh
 git clone https://github.com/OwenCope/Gaze.git
@@ -64,12 +71,14 @@ cd Gaze
 open build/Gaze.app
 ```
 
-Source archives don’t include the recognition model; [NOTICE.md](NOTICE.md) explains why. Pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+Pull requests are welcome. See [Contributing](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Thanks.
+## Credits
 
-Gaze wouldn’t exist without [Harsh Vardhan Goswami](https://github.com/theboringhumane), creator of TheBoringNotch, whose GPT-6 Astra API key powered much of its development.
+Made by [Owen Cope](https://owencope.is-a.dev), [u.nxnown](https://unxnown.is-a.dev) and [Benteltje](https://github.com/Benteltje), with help from [the Gaze community](https://gazeunlock.com/credits).
 
-It also builds on [InsightFace](https://github.com/deepinsight/insightface) for recognition, [Sapphire](https://sapphire-app.tech) for the Core ML model, [TourKit](https://github.com/rampatra/TourKit) for the welcome tour, [Atoll](https://github.com/Ebullioscopic/Atoll) and [SkyLightWindow](https://github.com/Lakr233/SkyLightWindow) for the lock-screen panel, and the [Face Spoof Detection](https://universe.roboflow.com/mohammeds-workspace-ft3sn/face-spoof-detection-liika) dataset. [Glance](https://github.com/jonnyoo/glance) and [DynamicLake](https://dynamiclake.com) inspired its design.
+Special thanks to [Harsh Vardhan Goswami](https://github.com/theboringhumane), creator of TheBoringNotch, for providing the API access that supported much of Gaze’s development.
 
-<sub>Available under the [MIT license](LICENSE). Some models, code and data have their own terms, listed in [NOTICE.md](NOTICE.md). Gaze is not affiliated with Apple. Face ID, iPhone and Mac are trademarks of Apple Inc.</sub>
+Gaze uses [InsightFace](https://github.com/deepinsight/insightface), [Sapphire](https://sapphire-app.tech), [TourKit](https://github.com/rampatra/TourKit), [Atoll](https://github.com/Ebullioscopic/Atoll), [SkyLightWindow](https://github.com/Lakr233/SkyLightWindow) and the [Face Spoof Detection dataset](https://universe.roboflow.com/mohammeds-workspace-ft3sn/face-spoof-detection-liika). [Glance](https://github.com/jonnyoo/glance) and [DynamicLake](https://dynamiclake.com) inspired the design.
+
+<sub>Gaze’s source code is available under the [MIT licence](LICENSE). Third-party models, code and data have [separate terms](NOTICE.md). Gaze is independent of Apple. Face ID, Touch ID and Mac are trademarks of Apple Inc.</sub>
