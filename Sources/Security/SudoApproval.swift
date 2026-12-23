@@ -183,9 +183,19 @@ final class SudoApproval {
 			logger.notice("Rejected a sudo request from pid \(peerPid, privacy: .public): not /usr/bin/sudo.")
 			return nil
 		}
+		// Darwin copies the listener's O_NONBLOCK flag onto accepted sockets,
+		// while PAM verifies Gaze's signature before writing the request. Set
+		// timeouts and clear O_NONBLOCK so the first read waits briefly instead
+		// of failing with EAGAIN and closing the connection.
 		var timeout = timeval(tv_sec: 2, tv_usec: 0)
-		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+		let size = socklen_t(MemoryLayout<timeval>.size)
+		let flags = fcntl(fd, F_GETFL, 0)
+		guard flags >= 0,
+			setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, size) == 0,
+			setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, size) == 0,
+			fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == 0 else {
+			return nil
+		}
 		var bytes: [UInt8] = []
 		bytes.reserveCapacity(128)
 		while bytes.count < 512 {
